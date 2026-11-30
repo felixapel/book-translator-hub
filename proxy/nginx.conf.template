@@ -47,7 +47,15 @@ server {
     # We strip upstream Accept-Encoding so sub_filter can see the HTML;
     # re-compress on the way out so clients still get gzip.
     gzip on;
-    gzip_types text/css application/javascript application/json;
+    # Requests relayed by an edge proxy (Via header) must stay compressible,
+    # and compressed responses must be labelled with Vary for caches, since
+    # /bt-static/ responses are immutable for a year.
+    gzip_proxied any;
+    gzip_vary on;
+    # Kavita serves its JS bundle as text/javascript and its reader icons as
+    # image/svg+xml; the readers also serve wasm. Already-compressed web
+    # fonts are deliberately excluded.
+    gzip_types text/css application/javascript text/javascript application/json application/wasm image/svg+xml;
 
     location = /bt-api/session {
         client_max_body_size 1k;
@@ -155,7 +163,7 @@ server {
         # The whole plugin injection: one tag before </head> on HTML responses.
         # loader.js self-guards to supported CWA or Kavita EPUB routes.
         proxy_set_header Accept-Encoding "";
-        sub_filter '</head>' '<script src="/bt-static/loader.js?v=${BT_UI_VERSION}"></script></head>';
+        sub_filter '</head>' '<script src="/bt-static/loader.js?v=${BT_UI_VERSION}" defer></script></head>';
         sub_filter_once on;
     }
 }

@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 RENDERER = ROOT / "proxy" / "render_config.py"
 TEMPLATE = ROOT / "proxy" / "nginx.conf.template"
+UI_VERSION = "2.1.4"
 
 
 class ProxyConfigRendererTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class ProxyConfigRendererTests(unittest.TestCase):
             "CWA_UPSTREAM": "http://calibre-web:8083",
             "BT_API_UPSTREAM": "http://book-translator-api:8390",
             "BT_PROXY_PORT": "8080",
-            "BT_UI_VERSION": "2.1.4",
+            "BT_UI_VERSION": UI_VERSION,
             "BT_PUBLIC_ORIGIN": "https://books.example.test:8443",
             "BT_CWA_MAX_BODY_SIZE": "2g",
             "BT_CWA_IDENTITY_HEADER": "Remote-User",
@@ -213,6 +214,62 @@ class ProxyConfigRendererTests(unittest.TestCase):
             "X-authentik-groups",
         ):
             self.assertIn(f'proxy_set_header {header} "";', rendered)
+
+    def test_via_bearing_clients_still_get_proxied_compression(self):
+        result, output, _ = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text()
+        # Clients behind an edge proxy send Via, and stock nginx refuses to
+        # compress proxied requests unless gzip_proxied explicitly allows
+        # it, so the injected reader assets would transit uncompressed.
+        self.assertIn("gzip_proxied any;", [line.strip() for line in rendered.splitlines()])
+
+    def test_compressed_responses_advertise_accept_encoding_in_vary(self):
+        result, output, _ = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text()
+        # /bt-static/ responses are immutable for a year, so a shared cache
+        # must never serve a compressed representation to a client that
+        # cannot decode it.
+        self.assertIn("gzip_vary on;", [line.strip() for line in rendered.splitlines()])
+
+    def test_gzip_types_cover_reader_asset_mime_types(self):
+        result, output, _ = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text()
+        types_lines = [
+            line for line in rendered.splitlines()
+            if line.strip().startswith("gzip_types")
+        ]
+        self.assertEqual(len(types_lines), 1, rendered)
+        types_line = types_lines[0]
+        # Kavita serves its JS bundle as text/javascript and its icons as
+        # image/svg+xml; the readers serve wasm. Already-compressed web
+        # fonts must stay out of the list: "woff" is the common stem, so
+        # its absence also rejects woff2.
+        for mime_type in (
+            "text/css",
+            "application/javascript",
+            "text/javascript",
+            "application/json",
+            "application/wasm",
+            "image/svg+xml",
+        ):
+            self.assertIn(mime_type, types_line)
+        self.assertNotIn("woff", types_line)
+
+    def test_injected_loader_script_defers_until_dom_is_parsed(self):
+        result, output, _ = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text()
+        # loader.js reads document.currentScript (still set for deferred
+        # classic scripts) and defers its own DOM work, so the injected tag
+        # must not block HTML parsing (docs/operations/troubleshooting.md).
+        self.assertIn(
+            "sub_filter '</head>' "
+            f"'<script src=\"/bt-static/loader.js?v={UI_VERSION}\" defer></script></head>';",
+            rendered,
+        )
 
     def test_forwarded_browser_contract_sends_cookie_only_to_identity_edge(self):
         result, output, browser_output = self.render({
