@@ -305,7 +305,7 @@ derive those internal values and their ownership policy.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `BT_CLIENT_PREFETCH_GAP_MS` | `1000` | Lookahead prefetch pacing delay to prevent upstream thundering herds. |
+| `BT_CLIENT_PREFETCH_GAP_MS` | `0` | Delay between starts of opt-in background prefetch requests (`0..10000`); `0` means no pacing. Visible translation is never paced by this setting. |
 | `BT_MAX_UPSTREAM_INFLIGHT` | `2` | Process-wide provider concurrency cap (can be raised to 4–8 for high-throughput GPU inference). |
 | `BT_CACHE_TTL_DAYS` | `90` | Automatic expiration window for SQLite translation cache entries. |
 | `BT_CACHE_MAX_ENTRIES` | `100000` | Hard cap on total cached segments before oldest entries are pruned. |
