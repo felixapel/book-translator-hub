@@ -188,6 +188,22 @@ class CIContractTests(unittest.TestCase):
             long_identifiers["SMOKE_PREFIX"], r"^bt-ci-[0-9a-f]{20}$")
         self.assertLessEqual(len(long_identifiers["SMOKE_PREFIX"]), 49)
 
+    def test_self_hosted_smoke_image_is_removed_after_passing_runs(self):
+        # The weebdb-docker runner shares one Docker daemon across runs, so a
+        # run-scoped bt-audit image must not outlive a passing job. Workflows
+        # stay free of conditionals; failed runs rely on host-side pruning.
+        cleanup_step = (
+            "      - name: Remove the run-scoped smoke image\n"
+        )
+        for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
+            with self.subTest(workflow=workflow):
+                text = workflow.read_text()
+                self.assertEqual(text.count(cleanup_step), 1)
+                step = text.split(cleanup_step, 1)[1]
+                self.assertNotIn("      - name:", step)
+                self.assertNotIn("if:", step)
+                self.assertIn('run: docker image rm "$SMOKE_IMAGE" || true\n', step)
+
     def test_derived_ci_prefix_fits_the_managed_hub_smoke_contract(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             env_file = Path(temp_dir) / "github-env"

@@ -120,3 +120,8 @@ jobs:
         run: ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
       - name: Exercise the managed hub fresh and retained lifecycle
         run: ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
+      - name: Remove the run-scoped smoke image
+        # Self-hosted runners share one Docker daemon across runs. Workflows
+        # avoid conditionals, so failed runs rely on host-side image pruning.
+        # Cleanup must not fail a run whose gates passed; errors stay visible.
+        run: docker image rm "$SMOKE_IMAGE" || true
