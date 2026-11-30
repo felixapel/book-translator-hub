@@ -1,4 +1,5 @@
 """No provider body, URL, or exception detail may cross public/log boundaries."""
+import json
 import os
 import unittest
 import uuid
@@ -69,6 +70,35 @@ class ErrorPrivacyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.get_json()["error"], "provider_unavailable")
         self.assert_private_details_absent(response, captured.output)
+
+    def test_stream_deadline_frame_exposes_only_the_stable_public_contract(self):
+        with mock.patch.object(
+            server, "translate_text_stream", return_value=[("delta", "local")]
+        ), mock.patch.object(
+            server, "BT_STREAM_TOTAL_DEADLINE_SECONDS", -1.0
+        ), mock.patch.object(
+            server, "_cache_lookup", return_value=None
+        ), mock.patch.object(server, "put_cache") as put_cache:
+            response = self.client.post(
+                "/translate/stream",
+                json={"text": f"privacy-deadline-{uuid.uuid4()}"},
+            )
+            data = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        frames = [
+            json.loads(line[len("data: "):])
+            for line in data.splitlines()
+            if line.startswith("data: ") and "stream_deadline_exceeded" in line
+        ]
+        self.assertEqual(len(frames), 1)
+        # The public deadline frame is a stable closed contract: exactly the
+        # error, its code, and the request id. No elapsed time, byte size,
+        # provider reason, or other timing detail may be added to it.
+        self.assertEqual(set(frames[0]), {"error", "error_code", "request_id"})
+        self.assertEqual(frames[0]["error"], "stream_deadline_exceeded")
+        self.assertEqual(frames[0]["error_code"], "stream_deadline_exceeded")
+        put_cache.assert_not_called()
 
     def test_deep_health_never_returns_provider_exception_details(self):
         with mock.patch.object(

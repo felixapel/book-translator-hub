@@ -104,6 +104,68 @@ class StreamEndpointTests(unittest.TestCase):
     @patch("server._cache_lookup", return_value=None)
     @patch("server.translate_text_stream")
     @patch("server.put_cache")
+    def test_stream_enforces_total_deadline_before_any_event(self, mock_put_cache, mock_stream, mock_lookup):
+        mock_stream.return_value = [("Uno", "local"), ("Dos", "local"), ("Tres", "local")]
+        # A negative cap is already exceeded at the stream's first clock
+        # check, so the stream must terminate before any delta is emitted.
+        with patch.object(server, "BT_STREAM_TOTAL_DEADLINE_SECONDS", -1.0):
+            resp = self.app.post("/translate/stream", json={"text": "Hello world", "source_lang": "English", "target_lang": "Spanish"})
+            data = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("event: error", data)
+        self.assertIn("stream_deadline_exceeded", data)
+        self.assertNotIn("event: done", data)
+        self.assertNotIn("Uno", data)
+        mock_put_cache.assert_not_called()
+
+    @patch("server._cache_lookup", return_value=None)
+    @patch("server.translate_text_stream")
+    @patch("server.put_cache")
+    def test_stream_stops_emitting_once_the_deadline_passes_mid_stream(self, mock_put_cache, mock_stream, mock_lookup):
+        clock = {"now": 0.0}
+
+        def scripted_provider(*args, **kwargs):
+            # Each resumed provider iteration advances the fake clock past
+            # the previous chunk: the first two deltas sit inside the 10s
+            # cap and the third crosses it. The stream runs on scripted
+            # time only — no real sleeps, no timing margin anywhere.
+            yield "Uno", "local"
+            clock["now"] = 5.0
+            yield "Dos", "local"
+            clock["now"] = 100.0
+            yield "Tres", "local"
+
+        mock_stream.side_effect = scripted_provider
+        with patch.object(server, "BT_STREAM_TOTAL_DEADLINE_SECONDS", 10.0), \
+             patch("server.time.monotonic", new=lambda: clock["now"]):
+            resp = self.app.post("/translate/stream", json={"text": "Hello world", "source_lang": "English", "target_lang": "Spanish"})
+            data = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Uno", data)
+        self.assertIn("Dos", data)
+        self.assertNotIn("Tres", data)
+        self.assertIn("stream_deadline_exceeded", data)
+        self.assertNotIn("event: done", data)
+        mock_put_cache.assert_not_called()
+
+    @patch("server._cache_lookup", return_value=None)
+    @patch("server.translate_text_stream")
+    @patch("server.put_cache")
+    def test_stream_full_sequence_survives_a_generous_deadline(self, mock_put_cache, mock_stream, mock_lookup):
+        mock_stream.return_value = [("Hola", "local"), (" mundo", "local")]
+        with patch.object(server, "BT_STREAM_TOTAL_DEADLINE_SECONDS", 3600.0):
+            resp = self.app.post("/translate/stream", json={"text": "Hello world", "source_lang": "English", "target_lang": "Spanish"})
+            data = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Hola", data)
+        self.assertIn(" mundo", data)
+        self.assertIn("event: done", data)
+        self.assertNotIn("event: error", data)
+        self.assertTrue(mock_put_cache.called)
+
+    @patch("server._cache_lookup", return_value=None)
+    @patch("server.translate_text_stream")
+    @patch("server.put_cache")
     def test_stream_never_caches_blank_output(self, mock_put_cache, mock_stream, mock_lookup):
         mock_stream.return_value = [(" ", "local"), ("\n", "local")]
         resp = self.app.post("/translate/stream", json={"text": "Hello world", "source_lang": "English", "target_lang": "Spanish"})
