@@ -909,6 +909,22 @@ def init_db() -> None:
     _store().init()
 
 
+def shutdown_store() -> None:
+    """Best-effort flush and close of the default store for process exit.
+
+    Never raises: interpreter teardown, repeated calls, and test processes
+    that already closed the database must all stay quiet. The buffered hit
+    counters are the only data at stake — an unbuilt store is a no-op.
+    """
+    store = _default_store
+    if store is None:
+        return
+    try:
+        store.close()
+    except Exception:
+        log.exception("Cache shutdown flush failed")
+
+
 def _get_conn() -> sqlite3.Connection:
     """Backward-compatible maintenance hook; request code should use helpers."""
     return _store().connection()

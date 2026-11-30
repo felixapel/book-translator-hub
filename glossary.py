@@ -49,7 +49,18 @@ def _normalize_term(value: str, field: str) -> str:
             f"glossary {field} exceeds the "
             f"{GLOSSARY_MAX_TERM_CHARS}-character limit"
         )
-    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+    # U+0085 (NEL), U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH
+    # SEPARATOR) survive strip() mid-term, and json.dumps with
+    # ensure_ascii=False renders them raw — degrading the one JSON data
+    # object per line the system prompt's glossary block promises. They
+    # are rejected at this storage boundary like the other control
+    # characters, with the same operator-facing message.
+    if any(
+        ord(c) < 32
+        or ord(c) == 127
+        or ord(c) in (0x85, 0x2028, 0x2029)
+        for c in value
+    ):
         raise ValueError(f"glossary {field} contains control characters")
     return value
 

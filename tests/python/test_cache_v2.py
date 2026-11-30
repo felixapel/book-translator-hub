@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import gc
 import os
 import sqlite3
@@ -15,6 +16,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from cache import CACHE_SCHEMA_VERSION, CacheScope, CacheStore
+
+os.environ.setdefault("BT_AUTH_MODE", "disabled")
+os.environ.setdefault("BT_ALLOW_INSECURE_AUTH", "true")
+
+import cache
+import server
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -729,6 +736,94 @@ class CacheV2Tests(unittest.TestCase):
                     self.assertEqual(path.stat().st_mode & 0o777, 0o640)
         finally:
             store.close()
+
+
+class CacheShutdownHookTests(unittest.TestCase):
+    """A gunicorn worker exits through sys.exit, which runs atexit hooks.
+
+    Hit counters and LRU recency are buffered in memory until the flush
+    threshold, so without a registered shutdown hook a graceful worker
+    restart silently discards every buffered hit below that threshold.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.db_path = Path(self.directory.name) / "translations.db"
+        self.store = CacheStore(
+            self.db_path,
+            ttl_days=90,
+            max_entries=1000,
+            hit_flush_threshold=100,
+            now=MutableClock(),
+        )
+        patcher = mock.patch.object(cache, "_default_store", self.store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def db_rows(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute(
+                "SELECT cache_key, hit_count, last_accessed_at"
+                " FROM translations_v2"
+            ).fetchall()
+        finally:
+            conn.close()
+
+    def test_server_shutdown_hook_flushes_buffered_hits(self):
+        self.assertTrue(
+            hasattr(server, "_shutdown_cache"),
+            "server.py must expose a cache shutdown hook",
+        )
+        # The hook must actually be registered with atexit (gunicorn's
+        # graceful exit runs those): unregistering a registered callback
+        # drops the count, and re-registering restores the process state.
+        # atexit._ncallbacks is a CPython private counter — there is no
+        # public API for querying registration — so this proof is skipped
+        # honestly on interpreters that do not provide it.
+        count_callbacks = getattr(atexit, "_ncallbacks", None)
+        if not callable(count_callbacks):
+            self.skipTest("atexit._ncallbacks is CPython-specific")
+        before = count_callbacks()
+        atexit.unregister(server._shutdown_cache)
+        self.assertEqual(count_callbacks(), before - 1)
+        atexit.register(server._shutdown_cache)
+
+        cache.put_cache("hello", "English", "Spanish", "hola", scope=scope())
+        for _ in range(7):
+            self.assertIsNotNone(
+                cache.get_cached("hello", "English", "Spanish", scope=scope())
+            )
+        # Seven hits sit below the 100-hit flush threshold, so the database
+        # has not seen them yet — exactly what a worker restart discards.
+        rows = self.db_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], 0)
+
+        server._shutdown_cache()
+
+        rows = self.db_rows()
+        self.assertEqual(rows[0][1], 7)
+        self.assertIsNotNone(rows[0][2])
+
+    def test_server_shutdown_hook_is_safe_on_an_already_closed_store(self):
+        self.assertTrue(
+            hasattr(server, "_shutdown_cache"),
+            "server.py must expose a cache shutdown hook",
+        )
+        cache.put_cache("hello", "English", "Spanish", "hola", scope=scope())
+        self.assertIsNotNone(
+            cache.get_cached("hello", "English", "Spanish", scope=scope())
+        )
+        # Test processes may already have closed the database by the time
+        # the interpreter reaches the hook: it must stay idempotent, quiet,
+        # and must never apply a buffered counter twice.
+        self.store.close()
+        server._shutdown_cache()
+        server._shutdown_cache()
+        rows = self.db_rows()
+        self.assertEqual(rows[0][1], 1)
 
 
 class CacheDeploymentContractTests(unittest.TestCase):
