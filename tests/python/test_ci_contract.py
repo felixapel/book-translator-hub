@@ -70,6 +70,15 @@ class CIContractTests(unittest.TestCase):
                 self.assertIn(PY_COMPILE_COMMAND, source)
                 self.assertIn(BACKEND_DISCOVERY_COMMAND, source)
 
+    def test_docs_contract_is_an_explicit_gate_in_every_backend_workflow(self):
+        # The documentation contract otherwise runs only indirectly, buried
+        # in unittest discovery via tests.python.test_docs_contract. An
+        # explicit, clearly-attributed step fails fast on docs drift.
+        for workflow in BACKEND_WORKFLOWS:
+            source = workflow.read_text()
+            with self.subTest(workflow=workflow):
+                self.assertIn("python3 scripts/check_docs.py", source)
+
     def test_node_install_and_audit_include_locked_dev_tree(self):
         self.assertRegex(self.workflow, r"(?m)^\s*- run: npm ci\s*$")
         self.assertNotRegex(self.workflow, r"(?m)^\s*- run: npm install\s*$")
