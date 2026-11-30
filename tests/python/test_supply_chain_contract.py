@@ -37,12 +37,12 @@ BASE_IMAGE = (
 OPERATOR_DOCKERFILE = ROOT / "Dockerfile.btctl"
 NODE_VERSION = "24.18.0"
 APK_PACKAGES = {
-    "libcrypto3": "3.5.9-r0",
-    "libssl3": "3.5.9-r0",
+    "libcrypto3": "3.5.9-r1",
+    "libssl3": "3.5.9-r1",
     "libuuid": "2.42.3-r1",
     "libgomp": "15.2.0-r5",
-    "libxml2": "2.13.9-r2",
-    "nginx": "1.30.6-r0",
+    "libxml2": "2.13.9-r5",
+    "nginx": "1.30.8-r0",
     "pcre2": "10.49-r0",
 }
 
@@ -127,9 +127,9 @@ class SupplyChainContractTests(unittest.TestCase):
             for addition in additions
             for token in addition.split()
         }
-        self.assertEqual(installed["git"], "2.54.0-r0")
-        self.assertEqual(installed["libexpat"], "2.9.0-r0")
-        self.assertEqual(installed["docker-cli"], "29.9.2-r0")
+        self.assertEqual(installed["git"], "2.54.1-r0")
+        self.assertEqual(installed["libexpat"], "2.11.0-r0")
+        self.assertEqual(installed["docker-cli"], "29.9.3-r1")
         self.assertEqual(installed["docker-cli-buildx"], "0.38.1-r0")
         self.assertEqual(installed["bash"], "5.3.9-r1")
         self.assertTrue(all("=" in token for addition in additions for token in addition.split()))
