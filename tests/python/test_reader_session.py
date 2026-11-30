@@ -5,11 +5,16 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
+
+import requests
+from urllib3.util import SKIP_HEADER
 
 from auth import CwaSessionBinding, RequestAuthenticator
 from reader_session import (
@@ -56,7 +61,7 @@ class ReaderSessionBrokerTests(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
         self.calls = []
-        self.tokens = iter(("A" * 43, "B" * 43, "C" * 43))
+        self.tokens = iter(tuple(letter * 43 for letter in "ABCDEF"))
 
     def transport(self, body, *, status=200, content_type="application/json"):
         def get(url, **kwargs):
@@ -493,6 +498,521 @@ class ReaderSessionBrokerTests(unittest.TestCase):
                     load_or_create_session_key(path)
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
 
+    def test_public_origin_rejects_dirty_ambiguous_or_non_http_authorities(self):
+        common = dict(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            secret_key=b"s" * 32,
+        )
+        cases = (
+            ("one clean origin", " http://127.0.0.1:8385"),
+            ("one clean origin", "http://127.0.0.1:8385\n"),
+            ("one clean origin", "http://127.0.0.1:8385é"),
+            ("one http(s) origin", "http://[::1:8385"),
+            ("one http(s) origin", "http://127.0.0.1:notaport"),
+            ("one http(s) origin", "ftp://127.0.0.1:8385"),
+            ("one http(s) origin", "//127.0.0.1:8385"),
+            ("one http(s) origin", "http://127.0.0.1:8385/path"),
+            ("one http(s) origin", "http://127.0.0.1:8385?query=1"),
+            ("one exact authority", "http://127.0.0.1:08385"),
+        )
+        for fragment, origin in cases:
+            with self.subTest(origin=origin), self.assertRaisesRegex(
+                BrokerConfigError, re.escape(fragment)
+            ):
+                ReaderSessionBroker(**common, public_origin=origin)
+
+    def test_reader_auth_url_must_target_the_exact_reader_endpoint(self):
+        common = dict(
+            reader_type="cwa",
+            reader_version="4.0.6",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+        )
+        cases = (
+            ("BT_READER_AUTH_URL is invalid", "http://[::1:8083/ajax/emailstat"),
+            ("BT_READER_AUTH_URL is invalid", "http://calibre-web:bad/ajax/emailstat"),
+            ("must target exact /ajax/emailstat", " http://calibre-web:8083/ajax/emailstat"),
+            ("must target exact /ajax/emailstat", "http://calibre-web:8083/wrong"),
+            ("must target exact /ajax/emailstat", "ftp://calibre-web:8083/ajax/emailstat"),
+            (
+                "must target exact /ajax/emailstat",
+                "http://user:pass@calibre-web:8083/ajax/emailstat",
+            ),
+        )
+        for fragment, auth_url in cases:
+            with self.subTest(auth_url=auth_url), self.assertRaisesRegex(
+                BrokerConfigError, re.escape(fragment)
+            ):
+                ReaderSessionBroker(**common, auth_url=auth_url)
+
+    def test_broker_configuration_is_bounded_and_fail_closed(self):
+        kavita = dict(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+        )
+        cwa = dict(
+            reader_type="cwa",
+            auth_url="http://calibre-web:8083/ajax/emailstat",
+            reader_version="4.0.6",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+        )
+        cases = (
+            (kavita, "BT_READER_TYPE must be cwa or kavita", dict(reader_type="unknown")),
+            (kavita, "not certified", dict(reader_version="0.9.9.9")),
+            (cwa, "BT_READER_VERSION is required", dict(reader_version="")),
+            (kavita, "BT_READER_CONNECTOR_ID must be a canonical UUID", dict(connector_id="not-a-uuid")),
+            (kavita, "session key must contain at least 256 bits", dict(secret_key=b"s" * 31)),
+            (kavita, "reader tenant key must contain at least 256 bits", dict(tenant_key=b"t" * 31)),
+            (kavita, "BT_SESSION_TTL_SECONDS must be a positive integer", dict(ttl_seconds="soon")),
+            (kavita, "must not exceed 300", dict(ttl_seconds=301)),
+            (kavita, "BT_SESSION_MAX_ENTRIES must be a positive integer", dict(max_entries="many")),
+            (kavita, "BT_READER_AUTH_TIMEOUT_SECONDS must be finite and positive", dict(timeout_seconds="soon")),
+            (kavita, "BT_READER_AUTH_TIMEOUT_SECONDS must be finite and positive", dict(timeout_seconds="0")),
+            (kavita, "BT_READER_AUTH_MAX_RESPONSE_BYTES must be a positive integer", dict(max_response_bytes="big")),
+            (kavita, "BT_SESSION_COOKIE_NAME is invalid", dict(cookie_name="bad name")),
+        )
+        for base, fragment, overrides in cases:
+            with self.subTest(fragment=fragment, overrides=overrides), \
+                    self.assertRaisesRegex(BrokerConfigError, re.escape(fragment)):
+                ReaderSessionBroker(**{**base, **overrides})
+
+    def test_hostile_request_bindings_fail_before_the_upstream_probe(self):
+        broker = self.broker()
+        headers = {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"}
+        hostile = (
+            CwaSessionBinding("", "Reader/1.0"),
+            CwaSessionBinding(" 203.0.113.9", "Reader/1.0"),
+            CwaSessionBinding("203.0.113.9, 198.51.100.7", "Reader/1.0"),
+            CwaSessionBinding("203.0.113.9%", "Reader/1.0"),
+            CwaSessionBinding("not-an-ip", "Reader/1.0"),
+            CwaSessionBinding("203.0.113.9", "Reader\rInjected"),
+            CwaSessionBinding("203.0.113.9", "Reader-☃"),
+            CwaSessionBinding("203.0.113.9", "A" * 4097),
+        )
+        for binding in hostile:
+            with self.subTest(binding=binding), self.assertRaises(BrokerRejected):
+                broker.exchange(headers, binding)
+        self.assertEqual(self.calls, [])
+
+    def test_binding_without_a_user_agent_is_accepted_and_bound(self):
+        broker = self.broker()
+        issue = broker.exchange(
+            {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+            CwaSessionBinding("203.0.113.9", None),
+        )
+        # An absent user agent must stay absent on the wire, never synthesized.
+        self.assertEqual(self.calls[0][1]["headers"]["User-Agent"], SKIP_HEADER)
+        self.assertEqual(
+            broker.authenticate(
+                {"Cookie": f"__Host-bt-session={issue.token}"},
+                CwaSessionBinding("203.0.113.9", None),
+            ),
+            issue.subject,
+        )
+        with self.assertRaises(BrokerRejected):
+            broker.authenticate(
+                {"Cookie": f"__Host-bt-session={issue.token}"},
+                CwaSessionBinding("203.0.113.9", "Reader/1.0"),
+            )
+
+    def test_bearer_and_chunked_credentials_are_validated_before_the_probe(self):
+        origin = {"Origin": "https://books.example.test"}
+        calls_before = len(self.calls)
+        # Cross-site browser contexts never reach the reader.
+        with self.assertRaises(BrokerRejected):
+            self.broker().exchange(
+                {
+                    **origin,
+                    "Sec-Fetch-Site": "cross-site",
+                    "Authorization": "Bearer access-token",
+                },
+                self.binding(),
+            )
+        # Malformed bearer headers are rejected without a probe.
+        for authorization in (
+            "Basic credentials",
+            "Bearer  spaced",
+            "Bearer ",
+            "Bearer bad\x7f",
+        ):
+            with self.subTest(authorization=authorization), self.assertRaises(BrokerRejected):
+                self.broker().exchange({**origin, "Authorization": authorization}, self.binding())
+        # Chunked OIDC cookies must be exactly bounded.
+        for cookie in (
+            ".AspNetCore.Cookies=chunks-17",
+            ".AspNetCore.Cookies=plain; .AspNetCore.CookiesC1=orphan",
+        ):
+            with self.subTest(cookie=cookie), self.assertRaises(BrokerRejected):
+                self.broker().exchange({**origin, "Cookie": cookie}, self.binding())
+        self.assertEqual(len(self.calls), calls_before)
+
+    def test_cookie_header_parsing_is_bounded_and_skips_hostile_entries(self):
+        origin = {"Origin": "https://books.example.test"}
+        # Hostile raw headers are rejected outright.
+        for cookie in ("session=one\x7f", "session=" + "a" * 16_400):
+            with self.subTest(cookie=cookie[:24]), self.assertRaises(BrokerRejected):
+                self.broker().exchange({**origin, "Cookie": cookie}, self.binding())
+        # Invalid cookie names and duplicate names are skipped; the
+        # well-formed credential still forwards alone.
+        cwa_broker = self.broker(
+            reader_type="cwa", transport=self.transport(b"[]")
+        )
+        cwa_broker.exchange(
+            {
+                **origin,
+                "Cookie": "bad name!=skipped; session=two; session=one",
+            },
+            self.binding(),
+        )
+        self.assertEqual(
+            self.calls[-1][1]["headers"]["Cookie"], "session=two"
+        )
+
+    def test_authority_response_body_is_validated_and_bounded(self):
+        headers = {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"}
+        # A non-JSON authority response proves nothing about credentials.
+        with self.assertRaises(BrokerRejected):
+            self.broker(transport=self.transport(b"<html>", content_type="text/html")).exchange(
+                headers, self.binding()
+            )
+        # A non-integer Content-Length is an unavailable authority.
+        def garbled(url, **kwargs):
+            self.calls.append((url, kwargs))
+            response = FakeResponse(b"{}")
+            response.headers["Content-Length"] = "many"
+            return response
+
+        with self.assertRaises(BrokerUnavailable):
+            self.broker(transport=garbled).exchange(headers, self.binding())
+
+        # No Content-Length at all still streams the bounded body.
+        def unspecified(url, **kwargs):
+            self.calls.append((url, kwargs))
+            response = FakeResponse(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            )
+            del response.headers["Content-Length"]
+            return response
+
+        issue = self.broker(transport=unspecified).exchange(headers, self.binding())
+        self.assertEqual(issue.token, "A" * 43)
+
+        # Streaming past the deadline is cut off mid-body.
+        def slow(url, **kwargs):
+            self.calls.append((url, kwargs))
+            response = FakeResponse(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            )
+
+            def dripping(chunk_size=8192):
+                yield b'{"id'
+                self.clock.value = 103.0  # the probe deadline was 102.0
+                yield b': 7, "kavitaVersion": "0.9.0.2"}'
+
+            response.iter_content = dripping
+            return response
+
+        with self.assertRaises(BrokerUnavailable):
+            self.broker(transport=slow).exchange(headers, self.binding())
+
+        # Non-bytes chunks are an unavailable authority, never a parsed body.
+        def poisoned(url, **kwargs):
+            self.calls.append((url, kwargs))
+            response = FakeResponse(b'{"id": 7}')
+            response.iter_content = lambda chunk_size=8192: iter([b'{"id', "not-bytes"])
+            return response
+
+        with self.assertRaises(BrokerUnavailable):
+            self.broker(transport=poisoned).exchange(headers, self.binding())
+
+    def test_authority_that_answers_after_the_deadline_is_unavailable(self):
+        def late(url, **kwargs):
+            self.calls.append((url, kwargs))
+            self.clock.value = 103.0  # the probe deadline was 102.0
+            return FakeResponse(json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode())
+
+        with self.assertRaises(BrokerUnavailable):
+            self.broker(transport=late).exchange(
+                {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+                self.binding(),
+            )
+        self.assertEqual(len(self.calls), 1)
+
+    def test_authority_payload_shape_is_the_identity_contract(self):
+        # CWA answers with a task list, never a bare object.
+        with self.assertRaises(BrokerRejected):
+            self.broker(
+                reader_type="cwa", transport=self.transport(b'{"authenticated": true}')
+            ).exchange(
+                {"Origin": "https://books.example.test", "Cookie": "session=opaque"},
+                self.binding(),
+            )
+        # Kavita answers with an account object, never a list.
+        with self.assertRaises(BrokerRejected):
+            self.broker(transport=self.transport(b"[7]")).exchange(
+                {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+                self.binding(),
+            )
+
+    def test_probe_failures_are_sanitized_as_unavailable(self):
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("private authority detail")
+
+        with self.assertRaises(BrokerUnavailable) as captured:
+            self.broker(transport=broken).exchange(
+                {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+                self.binding(),
+            )
+        self.assertNotIn("private authority detail", str(captured.exception))
+
+    def test_cleanup_failures_never_change_the_probe_outcome(self):
+        class UnclosableResponse(FakeResponse):
+            def close(self):
+                raise RuntimeError("close failed")
+
+        issue = self.broker(
+            transport=lambda url, **kwargs: UnclosableResponse(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            )
+        ).exchange(
+            {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+            self.binding(),
+        )
+        self.assertEqual(issue.token, "A" * 43)
+
+        fake_session = mock.Mock()
+        fake_session.trust_env = True
+        fake_session.get.return_value = FakeResponse(
+            json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+        )
+        fake_session.close.side_effect = RuntimeError("close failed")
+        broker = ReaderSessionBroker(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+            http_get=None,
+            clock=self.clock,
+            token_factory=lambda: next(self.tokens),
+        )
+        with mock.patch.object(requests, "Session", return_value=fake_session):
+            issue = broker.exchange(
+                {
+                    "Origin": "https://books.example.test",
+                    "Authorization": "Bearer access-token",
+                },
+                self.binding(),
+            )
+        self.assertEqual(issue.token, "B" * 43)
+
+    def test_default_transport_is_proxy_isolated_and_user_agent_honest(self):
+        fake_session = mock.Mock()
+        fake_session.trust_env = True
+        fake_session.get.return_value = FakeResponse(
+            json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+        )
+        broker = ReaderSessionBroker(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+            http_get=None,
+            clock=self.clock,
+            token_factory=lambda: next(self.tokens),
+        )
+        with mock.patch.object(requests, "Session", return_value=fake_session):
+            issue = broker.exchange(
+                {
+                    "Origin": "https://books.example.test",
+                    "Authorization": "Bearer access-token",
+                },
+                CwaSessionBinding("203.0.113.9", None),
+            )
+        self.assertFalse(fake_session.trust_env)
+        self.assertEqual(
+            fake_session.get.call_args.kwargs["headers"],
+            {
+                "Accept": "application/json",
+                "Authorization": "Bearer access-token",
+                "X-Forwarded-For": "203.0.113.9",
+                "User-Agent": SKIP_HEADER,
+            },
+        )
+        fake_session.close.assert_called()
+        self.assertEqual(issue.token, "A" * 43)
+
+    def test_generated_session_token_must_match_the_wire_contract(self):
+        weak = ReaderSessionBroker(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+            http_get=self.transport(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            ),
+            clock=self.clock,
+            token_factory=lambda: "short",
+        )
+        with self.assertRaisesRegex(
+            BrokerUnavailable, "session credential generation failed"
+        ):
+            weak.exchange(
+                {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+                self.binding(),
+            )
+
+    def test_session_store_evicts_expired_and_overflow_records(self):
+        headers = {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"}
+        broker = self.broker()
+        first = broker.exchange(headers, self.binding())
+        self.clock.value += 301
+        second = broker.exchange(headers, self.binding())
+        # The expired session is gone for good: its token never
+        # authenticates again, while the newest one still works.
+        with self.assertRaises(BrokerRejected):
+            broker.authenticate(
+                {"Cookie": f"__Host-bt-session={first.token}"}, self.binding()
+            )
+        self.assertEqual(
+            broker.authenticate(
+                {"Cookie": f"__Host-bt-session={second.token}"}, self.binding()
+            ),
+            second.subject,
+        )
+
+        bounded = ReaderSessionBroker(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+            max_entries=2,
+            http_get=self.transport(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            ),
+            clock=self.clock,
+            token_factory=lambda: next(self.tokens),
+        )
+        first = bounded.exchange(headers, self.binding())
+        bounded.exchange(headers, self.binding())
+        third = bounded.exchange(headers, self.binding())
+        with self.assertRaises(BrokerRejected):
+            bounded.authenticate(
+                {"Cookie": f"__Host-bt-session={first.token}"}, self.binding()
+            )
+        self.assertEqual(
+            bounded.authenticate(
+                {"Cookie": f"__Host-bt-session={third.token}"}, self.binding()
+            ),
+            third.subject,
+        )
+
+    def test_loopback_development_cookie_contract(self):
+        local = ReaderSessionBroker(
+            reader_type="kavita",
+            auth_url="http://kavita:5000/api/Account",
+            reader_version="0.9.0.2",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="http://127.0.0.1:8385",
+            secret_key=b"s" * 32,
+            http_get=self.transport(
+                json.dumps({"id": 7, "kavitaVersion": "0.9.0.2"}).encode()
+            ),
+            clock=self.clock,
+            token_factory=lambda: next(self.tokens),
+        )
+        self.assertEqual(local.cookie_name, "bt-session")
+        issue = local.exchange(
+            {"Origin": "http://127.0.0.1:8385", "Authorization": "Bearer access-token"},
+            self.binding(),
+        )
+        self.assertIn("bt-session=", issue.set_cookie)
+        self.assertNotIn("Secure", issue.set_cookie)
+        self.assertIn("HttpOnly", issue.set_cookie)
+        self.assertIn("SameSite=Strict", issue.set_cookie)
+        # clear_cookie mirrors the issue flags for logout.
+        clear = local.clear_cookie
+        self.assertTrue(clear.startswith("bt-session="))
+        self.assertIn("Max-Age=0", clear)
+        self.assertIn("HttpOnly", clear)
+        self.assertIn("SameSite=Strict", clear)
+        self.assertNotIn("Secure", clear)
+        secure_clear = self.broker().clear_cookie
+        self.assertTrue(secure_clear.startswith("__Host-bt-session="))
+        self.assertIn("Secure", secure_clear)
+        self.assertIn("Max-Age=0", secure_clear)
+        # Malformed tokens never authenticate.
+        with self.assertRaises(BrokerRejected):
+            local.authenticate({"Cookie": "bt-session=short"}, self.binding())
+        # A malformed revoke cookie is a silent no-op and destroys nothing.
+        local.revoke({"Cookie": "bt-session=garbage"}, self.binding())
+        self.assertEqual(
+            local.authenticate(
+                {"Cookie": f"bt-session={issue.token}"}, self.binding()
+            ),
+            issue.subject,
+        )
+        # Revoking with a foreign cookie set is rejected outright.
+        with self.assertRaises(BrokerRejected):
+            local.revoke({"Cookie": "theme=dark"}, self.binding())
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks")
+    def test_session_key_loading_rejects_symlinks_and_unwritable_parents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real-key"
+            real.write_bytes(b"k" * 32)
+            os.chmod(real, 0o600)
+            link = root / "linked-key"
+            os.symlink(real, link)
+            with self.assertRaisesRegex(BrokerConfigError, "symbolic link"):
+                load_or_create_session_key(link)
+
+            real_dir = root / "real-dir"
+            real_dir.mkdir()
+            linked_dir = root / "linked-dir"
+            os.symlink(real_dir, linked_dir)
+            with self.assertRaisesRegex(BrokerConfigError, "symbolic link"):
+                load_or_create_session_key(linked_dir / "key")
+
+            blocker = root / "blocker"
+            blocker.write_text("regular file", encoding="utf-8")
+            with self.assertRaisesRegex(BrokerConfigError, "unavailable"):
+                load_or_create_session_key(blocker / "key")
+
+    def test_key_creation_survives_directory_fsync_failure_and_cleans_up_after_write_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = root / "reader_session_key"
+            # The directory fsync is best-effort: its failure must not fail startup.
+            with mock.patch("os.fsync", side_effect=[None, OSError("no dir fsync")]):
+                load_or_create_session_key(key)
+            self.assertEqual(len(key.read_bytes()), 32)
+            # A failed write never leaves a partial key behind.
+            key.unlink()
+            with mock.patch("os.fsync", side_effect=OSError("disk full")), \
+                    self.assertRaisesRegex(BrokerConfigError, "unavailable"):
+                load_or_create_session_key(key)
+            self.assertFalse(key.exists())
+            self.assertEqual(list(root.iterdir()), [])
+
 
 class TenantKeyTests(unittest.TestCase):
     """Cache and glossary tenants must survive reinstall/upgrade."""
@@ -581,6 +1101,22 @@ class TenantKeyTests(unittest.TestCase):
                 "BT_READER_AUTH_URL": "http://kavita:80/api/Account",
             })._subject("7"),
         )
+
+    def test_ipv6_authorities_keep_one_bracketed_tenant_identity(self):
+        common = dict(
+            reader_type="kavita",
+            reader_version="0.9.1.4",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab",
+            public_origin="https://books.example.test",
+            secret_key=b"s" * 32,
+        )
+        explicit = ReaderSessionBroker(
+            auth_url="http://[2001:db8::7]:80/api/Account", **common
+        )
+        implicit = ReaderSessionBroker(
+            auth_url="http://[2001:db8::7]/api/Account", **common
+        )
+        self.assertEqual(explicit._subject("7"), implicit._subject("7"))
 
     def test_installs_with_separate_data_keep_separate_tenants(self):
         with tempfile.TemporaryDirectory() as other:
@@ -845,6 +1381,14 @@ class CwaStableIdentityTests(unittest.TestCase):
                 self.exchange(broker, f"session={value}")
                 # No user id was extracted, so only the legacy probe ran.
                 self.assertEqual(self.calls, [f"session={value}"])
+
+    def test_empty_compressed_cookie_payload_stays_opaque(self):
+        self.calls.clear()
+        broker = self.broker(lambda cookie: True)
+        # "." marks a compressed cookie with an empty payload segment.
+        self.exchange(broker, "session=.")
+        # Nothing decodes to a user, so only the combined probe ran.
+        self.assertEqual(self.calls, ["session=."])
 
 
 class ReaderSessionEndpointTests(unittest.TestCase):

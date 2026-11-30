@@ -17,6 +17,7 @@ from auth import (
     AuthUnavailable,
     CwaSessionBinding,
     RequestAuthenticator,
+    _ValidationCache,
 )
 from tests.python.test_cwa_strong_fixture import create_cwa_strong_app, session_cookie_from
 
@@ -101,6 +102,99 @@ class AuthenticationConfigTests(unittest.TestCase):
                 "BT_IDENTITY_TRUSTED_PROXIES": "",
             })
 
+    def test_startup_configuration_rejects_unsafe_or_malformed_values(self):
+        cwa = "http://calibre-web:8083/ajax/emailstat"
+        cases = (
+            # Operator-supplied budgets must be finite positive numbers.
+            ("BT_CWA_AUTH_TIMEOUT_SECONDS must be a finite positive number", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session", cwa_auth_url=cwa, cwa_timeout_seconds="soon"
+                )
+            )),
+            ("BT_CWA_AUTH_TIMEOUT_SECONDS must be a finite positive number", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session", cwa_auth_url=cwa, cwa_timeout_seconds="0"
+                )
+            )),
+            ("BT_CWA_AUTH_TIMEOUT_SECONDS must be a finite positive number", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session", cwa_auth_url=cwa, cwa_timeout_seconds="inf"
+                )
+            )),
+            # Dirty authority URLs never reach a probe.
+            ("BT_CWA_AUTH_URL must be a clean absolute URL", lambda: (
+                RequestAuthenticator(mode="cwa_session", cwa_auth_url=f" {cwa}")
+            )),
+            ("BT_CWA_AUTH_URL must be a clean absolute URL", lambda: (
+                RequestAuthenticator(mode="cwa_session", cwa_auth_url=f"{cwa}\n")
+            )),
+            # A short or non-binary tenant key cannot silently weaken tenants.
+            ("CWA tenant key must contain at least 256 bits", lambda: (
+                RequestAuthenticator(
+                    mode="token", api_token="correct-horse", tenant_key=b"short"
+                )
+            )),
+            ("CWA tenant key must contain at least 256 bits", lambda: (
+                RequestAuthenticator(
+                    mode="token", api_token="correct-horse", tenant_key="k" * 33
+                )
+            )),
+            # reader_session without a broker is a startup error, not a fallback.
+            ("reader_session mode requires a configured session broker", lambda: (
+                RequestAuthenticator(mode="reader_session")
+            )),
+            ("BT_CWA_AUTH_URL is required in cwa_session mode", lambda: (
+                RequestAuthenticator(mode="cwa_session")
+            )),
+            # Cookie names stay bounded and injectable-free.
+            ("BT_CWA_AUTH_COOKIE_NAMES must contain 1-16 safe cookie names", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session", cwa_auth_url=cwa, cwa_cookie_names=()
+                )
+            )),
+            ("BT_CWA_AUTH_COOKIE_NAMES must contain 1-16 safe cookie names", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session",
+                    cwa_auth_url=cwa,
+                    cwa_cookie_names=tuple(f"cookie-{index}" for index in range(17)),
+                )
+            )),
+            ("BT_CWA_AUTH_COOKIE_NAMES must contain 1-16 safe cookie names", lambda: (
+                RequestAuthenticator(
+                    mode="cwa_session", cwa_auth_url=cwa, cwa_cookie_names=("bad name!",)
+                )
+            )),
+            # Trusted-proxy networks must parse before any identity is honored.
+            ("BT_IDENTITY_TRUSTED_PROXIES contains an invalid IP or CIDR", lambda: (
+                RequestAuthenticator(
+                    mode="token",
+                    api_token="correct-horse",
+                    identity_trusted_proxies=("not-an-ip",),
+                )
+            )),
+            # Forwarded identity headers are bounded HTTP names.
+            ("BT_FORWARDED_SUBJECT_HEADER must be a bounded HTTP header name", lambda: (
+                RequestAuthenticator(
+                    mode="token",
+                    api_token="correct-horse",
+                    forwarded_subject_header="Bad Header",
+                )
+            )),
+            ("BT_FORWARDED_ROLES_HEADER must be empty or a bounded HTTP header name", lambda: (
+                RequestAuthenticator(
+                    mode="token",
+                    api_token="correct-horse",
+                    forwarded_roles_header="Bad Header",
+                )
+            )),
+        )
+        for fragment, construct in cases:
+            with self.subTest(fragment=fragment), self.assertRaises(
+                AuthConfigError
+            ) as captured:
+                construct()
+            self.assertIn(fragment, str(captured.exception))
+
     def test_cors_configuration_accepts_only_exact_origins(self):
         self.assertEqual(
             server._validate_cors_origin("https://books.example.test:8443"),
@@ -142,6 +236,10 @@ class TokenAuthenticationTests(unittest.TestCase):
         self.assertTrue(identity.subject.startswith("token:"))
         self.assertNotIn("correct-horse", identity.subject)
         self.assertEqual(identity.roles, frozenset({"operator"}))
+
+    def test_header_names_are_matched_case_insensitively(self):
+        identity = self.auth.authenticate({"x-bt-token": "correct-horse"}, "127.0.0.1")
+        self.assertTrue(identity.subject.startswith("token:"))
 
 
 class ForwardedIdentityTests(unittest.TestCase):
@@ -212,6 +310,17 @@ class ForwardedIdentityTests(unittest.TestCase):
         ):
             with self.subTest(headers=headers), self.assertRaises(AuthRejected):
                 self.auth.authenticate(headers, "127.0.0.1")
+
+    def test_unparseable_peer_and_oversized_roles_header_are_rejected(self):
+        with self.assertRaises(AuthRejected):
+            self.auth.authenticate({"X-BT-Subject": "user@example.test"}, "not-an-ip")
+        with self.assertRaises(AuthRejected):
+            self.auth.authenticate({"X-BT-Subject": "user@example.test"}, None)
+        with self.assertRaises(AuthRejected):
+            self.auth.authenticate(
+                {"X-BT-Subject": "user@example.test", "X-BT-Roles": "r" * 2049},
+                "10.42.8.9",
+            )
 
 
 class CWASessionAuthenticationTests(unittest.TestCase):
@@ -380,6 +489,14 @@ class CWASessionAuthenticationTests(unittest.TestCase):
         )
         with self.assertRaises(AuthUnavailable):
             self.authenticate(auth, {"Cookie": "session=streamed-oversized"})
+        self.assertTrue(response.closed)
+
+    def test_garbled_content_length_is_an_unavailable_authority(self):
+        response = FakeResponse()
+        response.headers["Content-Length"] = "many"
+        auth = self.make_auth(mock.Mock(return_value=response))
+        with self.assertRaises(AuthUnavailable):
+            self.authenticate(auth, {"Cookie": "session=garbled-length"})
         self.assertTrue(response.closed)
 
     def test_streamed_body_has_an_absolute_deadline(self):
@@ -662,6 +779,110 @@ class CWASessionAuthenticationTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(len({identity.subject for identity in identities}), 1)
 
+    def test_cookie_header_without_a_selected_cookie_is_rejected_before_the_probe(self):
+        get = mock.Mock(return_value=FakeResponse())
+        auth = self.make_auth(get)
+        with self.assertRaises(AuthRejected):
+            self.authenticate(auth, {"Cookie": "unrelated=cookie"})
+        get.assert_not_called()
+
+    def test_absent_user_agent_probe_sends_no_user_agent_header(self):
+        get = mock.Mock(return_value=FakeResponse())
+        auth = self.make_auth(get)
+        identity = self.authenticate(auth, {"Cookie": "session=no-ua"}, user_agent=None)
+        self.assertTrue(identity.subject.startswith("cwa-session:"))
+        self.assertNotIn("User-Agent", get.call_args.kwargs["headers"])
+
+    def test_slow_authority_response_exceeds_the_probe_deadline(self):
+        def slow_get(*_args, **_kwargs):
+            time.sleep(0.35)
+            return FakeResponse()
+
+        auth = self.make_auth(slow_get, cwa_timeout_seconds=0.3)
+        with self.assertRaises(AuthUnavailable):
+            self.authenticate(auth, {"Cookie": "session=slow"})
+
+    def test_streamed_chunks_are_validated_until_the_stream_completes(self):
+        class EmptyChunkResponse(FakeResponse):
+            def iter_content(self, chunk_size=8192):
+                yield b"["
+                yield b""
+                yield b"]"
+
+        response = EmptyChunkResponse()
+        auth = self.make_auth(mock.Mock(return_value=response))
+        identity = self.authenticate(auth, {"Cookie": "session=empty-chunk"})
+        self.assertTrue(identity.subject.startswith("cwa-session:"))
+        self.assertTrue(response.closed)
+
+        class TextChunkResponse(FakeResponse):
+            def iter_content(self, chunk_size=8192):
+                yield b"["
+                yield "not-bytes"
+
+        response = TextChunkResponse()
+        auth = self.make_auth(mock.Mock(return_value=response))
+        with self.assertRaises(AuthUnavailable):
+            self.authenticate(auth, {"Cookie": "session=text-chunk"})
+        self.assertTrue(response.closed)
+
+    def test_streaming_past_the_deadline_is_cut_off_after_the_last_chunk(self):
+        class DanglingStreamResponse(FakeResponse):
+            def iter_content(self, chunk_size=8192):
+                yield b"[]"
+                time.sleep(0.35)
+
+        response = DanglingStreamResponse()
+        auth = self.make_auth(mock.Mock(return_value=response), cwa_timeout_seconds=0.3)
+        with self.assertRaises(AuthUnavailable):
+            self.authenticate(auth, {"Cookie": "session=dangling-stream"})
+        self.assertTrue(response.closed)
+
+    def test_cleanup_failures_never_change_the_probe_outcome(self):
+        class UnclosableResponse(FakeResponse):
+            def close(self):
+                raise RuntimeError("close failed")
+
+        response = UnclosableResponse()
+        auth = self.make_auth(mock.Mock(return_value=response))
+        identity = self.authenticate(auth, {"Cookie": "session=unclosable"})
+        self.assertTrue(identity.subject.startswith("cwa-session:"))
+
+        fake_session = mock.Mock()
+        fake_session.trust_env = True
+        fake_session.get.return_value = FakeResponse()
+        fake_session.close.side_effect = RuntimeError("close failed")
+        auth = self.make_auth(None)
+        with mock.patch.object(requests, "Session", return_value=fake_session):
+            identity = self.authenticate(auth, {"Cookie": "session=direct"})
+        self.assertTrue(identity.subject.startswith("cwa-session:"))
+
+    def test_flight_layer_failures_surface_as_unavailable(self):
+        from singleflight import SingleFlightCapacityError, SingleFlightTimeout
+
+        for error in (
+            SingleFlightTimeout("follower deadline expired"),
+            SingleFlightCapacityError("flight table full"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                auth = self.make_auth(mock.Mock(return_value=FakeResponse()))
+                auth._validation_flights = mock.Mock()
+                auth._validation_flights.run.side_effect = error
+                with self.assertRaises(AuthUnavailable):
+                    self.authenticate(auth, {"Cookie": "session=flight-failure"})
+                auth._http_get.assert_not_called()
+
+    def test_expired_validation_decisions_require_a_fresh_probe(self):
+        expired = _ValidationCache(ttl_seconds=0.0, max_entries=4)
+        expired.put("decision", True)
+        self.assertIsNone(expired.get("decision"))
+        self.assertEqual(len(expired), 0)
+
+        retained = _ValidationCache(ttl_seconds=60.0, max_entries=4)
+        retained.put("decision", False)
+        self.assertFalse(retained.get("decision"))
+        self.assertEqual(len(retained), 1)
+
 
 class CWASessionStableTenantTests(unittest.TestCase):
     """CWA re-signs its session on every response; the tenant must not move."""
@@ -822,6 +1043,23 @@ class CWASessionStableTenantTests(unittest.TestCase):
                 })
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_unwritable_data_directory_fails_closed_without_a_tenant_key(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            blocker = Path(directory) / "blocker"
+            blocker.write_text("regular file", encoding="utf-8")
+            with self.assertRaisesRegex(
+                AuthConfigError, "CWA tenant key is unavailable"
+            ):
+                RequestAuthenticator.from_environment({
+                    "BT_AUTH_MODE": "cwa_session",
+                    "BT_CWA_AUTH_URL": "http://calibre-web:8083/ajax/emailstat",
+                    "DB_PATH": str(blocker / "translations.db"),
+                })
+            self.assertEqual(list(Path(directory).iterdir()), [blocker])
+
     @unittest.skipIf(os.name == "nt", "POSIX modes")
     def test_operator_group_access_creates_a_group_readable_key(self):
         import tempfile
@@ -927,6 +1165,75 @@ class CWASessionProbeSelectionTests(unittest.TestCase):
 
         self.assertTrue(subject.startswith("cwa-session:"))
         self.assertEqual(self.probes, [custom])
+
+
+class ReaderSessionModeTests(unittest.TestCase):
+    """The reader-session broker's outcomes define the API identity contract."""
+
+    READER_ENV = {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_READER_TYPE": "cwa",
+        "BT_READER_AUTH_URL": "http://calibre-web:8083/ajax/emailstat",
+        "BT_READER_VERSION": "4.0.6",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_PUBLIC_ORIGIN": "https://books.example.test",
+    }
+
+    def test_broker_outcomes_map_to_opaque_identities_or_fail_closed(self):
+        from reader_session import BrokerRejected, BrokerUnavailable
+
+        class StubBroker:
+            def __init__(self, outcome):
+                self.outcome = outcome
+
+            def authenticate(self, _headers, _binding):
+                if self.outcome == "rejected":
+                    raise BrokerRejected("private reader detail")
+                if self.outcome == "unavailable":
+                    raise BrokerUnavailable("private authority detail")
+                return "reader-session:cwa:opaque"
+
+        accepted = RequestAuthenticator(
+            mode="reader_session", reader_session_broker=StubBroker("accepted")
+        )
+        identity = accepted.authenticate({"Cookie": "bt-session=token"}, "127.0.0.1")
+        self.assertEqual(identity.subject, "reader-session:cwa:opaque")
+        self.assertEqual(identity.roles, frozenset())
+        self.assertEqual(identity.mode, "reader_session")
+
+        rejected = RequestAuthenticator(
+            mode="reader_session", reader_session_broker=StubBroker("rejected")
+        )
+        with self.assertRaisesRegex(
+            AuthRejected, "authentication rejected"
+        ) as captured:
+            rejected.authenticate({}, "127.0.0.1")
+        self.assertNotIn("private reader detail", str(captured.exception))
+
+        unavailable = RequestAuthenticator(
+            mode="reader_session", reader_session_broker=StubBroker("unavailable")
+        )
+        with self.assertRaises(AuthUnavailable):
+            unavailable.authenticate({}, "127.0.0.1")
+
+    def test_environment_wires_a_real_broker_or_fails_closed_as_config(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            env = {
+                **self.READER_ENV,
+                "BT_SESSION_KEY_PATH": str(Path(directory) / "reader_session_key"),
+            }
+            authenticator = RequestAuthenticator.from_environment(env)
+            self.assertEqual(authenticator.mode, "reader_session")
+            self.assertIsNotNone(authenticator.reader_session_broker)
+
+            with self.assertRaisesRegex(AuthConfigError, "BT_READER_TYPE"):
+                RequestAuthenticator.from_environment({
+                    **env,
+                    "BT_READER_TYPE": "unsupported",
+                })
 
 
 class ServerAuthenticationIntegrationTests(unittest.TestCase):
