@@ -1,4 +1,5 @@
 """Security contracts for the built image and recommended topology."""
+import os
 import re
 import shutil
 import subprocess
@@ -38,6 +39,24 @@ def run_entrypoint_ui_version(version, assets, missing=None, root=None):
     return subprocess.run(
         [shell, shell_options, "-c", block + '\nprintf "%s" "$BT_UI_VERSION"'],
         text=True, capture_output=True, check=False,
+    )
+
+
+def _snippet_environment(**overrides):
+    """A fresh environment for an extracted entrypoint snippet."""
+    environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    environment.update(overrides)
+    return environment
+
+
+def run_entrypoint_snippet(block, environment):
+    """Execute an exact docker-entrypoint.sh snippet under plain POSIX sh."""
+    shell = shutil.which("sh") or r"C:\Program Files\Git\bin\bash.exe"
+    shell_options = "-leu" if shell.lower().endswith("bash.exe") else "-eu"
+    return subprocess.run(
+        [shell, shell_options, "-c", block],
+        text=True, capture_output=True, check=False,
+        env=environment,
     )
 
 
@@ -151,6 +170,154 @@ class ContainerContractTests(unittest.TestCase):
         # The split topology reaches the API container over its network.
         api_branch = entrypoint.split("    api)", 1)[1].split("        ;;", 1)[0]
         self.assertIn('--bind "0.0.0.0:${PORT}"', api_branch)
+
+    def test_entrypoint_local_url_normalization_appends_only_to_bare_origins(self):
+        entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+        block = entrypoint[
+            entrypoint.index("# Local LLM URL aliases & normalization"):
+            entrypoint.index("# Auto-derive auth endpoints if missing")
+        ]
+        # Only a bare origin may gain /v1/chat/completions — port or portless,
+        # trailing slash allowed, IPv6 bracket literal included. The four
+        # explicit /v1 spellings stay normalized, and every other input is
+        # left untouched for the API to reject fail-closed by name.
+        matrix = (
+            ("http://host:8000/v1/chat/completions",
+             "http://host:8000/v1/chat/completions"),
+            ("http://host:8000/v1/chat/completions/",
+             "http://host:8000/v1/chat/completions"),
+            ("http://host:8000/v1",
+             "http://host:8000/v1/chat/completions"),
+            ("http://host:8000/v1/",
+             "http://host:8000/v1/chat/completions"),
+            ("http://host:8000",
+             "http://host:8000/v1/chat/completions"),
+            ("http://host:8000/",
+             "http://host:8000/v1/chat/completions"),
+            ("https://llm.example.internal",
+             "https://llm.example.internal/v1/chat/completions"),
+            ("http://[::1]:8000",
+             "http://[::1]:8000/v1/chat/completions"),
+            ("http://host:8000/v2",
+             "http://host:8000/v2"),
+            ("http://host:8000/chat/completions",
+             "http://host:8000/chat/completions"),
+            ("http://host:8000/custom/llm/",
+             "http://host:8000/custom/llm/"),
+        )
+        for given, expected in matrix:
+            with self.subTest(local_url=given):
+                completed = run_entrypoint_snippet(
+                    block + '\nprintf "%s" "$BT_LOCAL_URL"',
+                    _snippet_environment(BT_LOCAL_URL=given),
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, expected)
+
+    def test_entrypoint_auth_urls_never_double_the_upstream_slash(self):
+        entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+        block = entrypoint[
+            entrypoint.index("# Auto-derive auth endpoints if missing"):
+            entrypoint.index("\nexport PORT API_PORT")
+        ]
+        cases = (
+            ("cwa_session", "cwa", "http://calibre-web:8083",
+             "BT_CWA_AUTH_URL", "http://calibre-web:8083/ajax/emailstat"),
+            ("cwa_session", "cwa", "http://calibre-web:8083/",
+             "BT_CWA_AUTH_URL", "http://calibre-web:8083/ajax/emailstat"),
+            ("reader_session", "cwa", "http://calibre-web:8083",
+             "BT_READER_AUTH_URL", "http://calibre-web:8083/ajax/emailstat"),
+            ("reader_session", "cwa", "http://calibre-web:8083/",
+             "BT_READER_AUTH_URL", "http://calibre-web:8083/ajax/emailstat"),
+            ("reader_session", "kavita", "http://kavita:5000",
+             "BT_READER_AUTH_URL", "http://kavita:5000/api/Account"),
+            ("reader_session", "kavita", "http://kavita:5000/",
+             "BT_READER_AUTH_URL", "http://kavita:5000/api/Account"),
+        )
+        for mode, reader_type, upstream, variable, expected in cases:
+            with self.subTest(mode=mode, upstream=upstream):
+                completed = run_entrypoint_snippet(
+                    block + f'\nprintf "%s" "${variable}"',
+                    _snippet_environment(
+                        BT_AUTH_MODE=mode,
+                        BT_READER_TYPE=reader_type,
+                        BT_READER_UPSTREAM=upstream,
+                    ),
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, expected)
+
+    def test_entrypoint_worker_timeout_tracks_the_request_deadline(self):
+        entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+        start = entrypoint.index(
+            "# The combined role's nginx reaches the API on loopback"
+        )
+        function_start = entrypoint.index("start_api() {", start)
+        block = entrypoint[start:entrypoint.index("\n}\n", function_start) + 3]
+        with tempfile.TemporaryDirectory() as raw_dir:
+            gunicorn = Path(raw_dir) / "gunicorn"
+            gunicorn.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8"
+            )
+            gunicorn.chmod(0o755)
+            for deadline, expected in (
+                (None, "120"),
+                ("90", "120"),
+                ("300", "330"),
+                # The app accepts these spellings as decimal (env_float),
+                # but POSIX shells read leading-zero integers as octal;
+                # they must keep the stock floor instead of aborting the
+                # entrypoint with an arithmetic syntax error.
+                ("090", "120"),
+                ("08", "120"),
+                ("09", "120"),
+                ("0", "120"),
+            ):
+                with self.subTest(deadline=deadline):
+                    overrides = {"PORT": "8390"}
+                    if deadline is not None:
+                        overrides["BT_REQUEST_DEADLINE_SECONDS"] = deadline
+                    completed = run_entrypoint_snippet(
+                        block + "\nstart_api",
+                        _snippet_environment(
+                            PATH=str(gunicorn.parent) + os.pathsep
+                                 + os.environ.get("PATH", ""),
+                            **overrides,
+                        ),
+                    )
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    arguments = completed.stdout.splitlines()
+                    self.assertIn("--timeout", arguments)
+                    self.assertEqual(
+                        arguments[arguments.index("--timeout") + 1], expected
+                    )
+
+    def test_entrypoint_api_role_uses_the_derived_worker_timeout(self):
+        entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+        api_branch = entrypoint.split("    api)", 1)[1].split("        ;;", 1)[0]
+        self.assertIn('exec gunicorn --bind "0.0.0.0:${PORT}"', api_branch)
+        self.assertIn('--timeout "$worker_timeout"', api_branch)
+        self.assertNotIn("--timeout 120", api_branch)
+
+    def test_combined_role_stop_signals_match_each_exit_path(self):
+        entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+        stop_children = entrypoint.split("stop_children() {", 1)[1].split("\n}", 1)[0]
+        shutdown = entrypoint.split("shutdown() {", 1)[1].split("\n}", 1)[0]
+        watchdog = entrypoint.split("while :; do", 1)[1]
+        # gunicorn always gets SIGTERM: that is its graceful-drain signal.
+        self.assertIn('kill -TERM "$API_PID"', stop_children)
+        # The deliberate trap path (docker stop) lets nginx drain with
+        # SIGQUIT, bounded by the orchestrator's stop grace period...
+        self.assertIn('drain) kill -QUIT "$NGINX_PID"', stop_children)
+        # ...while the watchdog path (a child already died) TERMs nginx:
+        # a reader passthrough could hold a QUIT drain open indefinitely
+        # and no docker SIGKILL is pending for that path.
+        self.assertIn('*) kill -TERM "$NGINX_PID"', stop_children)
+        # Both paths still reap both children before exiting.
+        self.assertIn('wait "$API_PID"', stop_children)
+        self.assertIn('wait "$NGINX_PID"', stop_children)
+        self.assertIn("stop_children drain", shutdown)
+        self.assertEqual(watchdog.count("stop_children fast"), 2)
 
     def test_non_root_nginx_writes_only_below_tmp(self):
         config = (ROOT / "proxy" / "nginx-main.conf").read_text()

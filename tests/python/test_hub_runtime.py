@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import signal
 import stat
 import subprocess
 import tempfile
@@ -263,6 +264,19 @@ class HubConfigTests(unittest.TestCase):
         self.assertEqual(specs[1].environment["BT_READER_TYPE"], "kavita")
         self.assertNotIn("BT_KAVITA_LLM_API_KEY", specs[0].environment)
 
+    def test_process_specs_derive_gunicorn_timeout_from_the_request_deadline(self):
+        specs = process_specs(HubConfig.from_environment(dual_reader_environment()))
+        for spec in specs[:2]:
+            timeout = spec.argv[spec.argv.index("--timeout") + 1]
+            self.assertEqual(timeout, "120", spec.name)
+
+        raised = dual_reader_environment()
+        raised["BT_REQUEST_DEADLINE_SECONDS"] = "300"
+        specs = process_specs(HubConfig.from_environment(raised))
+        for spec in specs[:2]:
+            timeout = spec.argv[spec.argv.index("--timeout") + 1]
+            self.assertEqual(timeout, "330", spec.name)
+
     def test_healthcheck_maps_http_framing_fault_to_unhealthy(self):
         config = HubConfig.from_environment(dual_reader_environment())
         with mock.patch(
@@ -375,6 +389,7 @@ class HubConfigTests(unittest.TestCase):
 
     def test_supervisor_terminates_every_child_when_one_exits(self):
         processes = []
+        received = []
 
         class FakeProcess:
             def __init__(self, name):
@@ -386,6 +401,11 @@ class HubConfigTests(unittest.TestCase):
                 return 7 if self.name == "api-cwa" else None
 
             def terminate(self):
+                received.append((self.name, signal.SIGTERM))
+                self.terminated = True
+
+            def send_signal(self, sig):
+                received.append((self.name, sig))
                 self.terminated = True
 
             def wait(self, timeout=None):
@@ -412,6 +432,27 @@ class HubConfigTests(unittest.TestCase):
         self.assertEqual(len(processes), 3)
         self.assertTrue(all(process.terminated for process in processes))
         self.assertTrue(all(process.waited for process in processes))
+        # gunicorn children drain on SIGTERM; nginx gets SIGQUIT so proxied
+        # responses are not cut at the front door while the APIs drain.
+        self.assertEqual(
+            received,
+            [
+                ("api-cwa", signal.SIGTERM),
+                ("api-kavita", signal.SIGTERM),
+                ("nginx", signal.SIGQUIT),
+            ],
+        )
+
+    def test_process_specs_rejects_a_malformed_request_deadline(self):
+        for value in ("abc", "-5", "nan", "inf", ""):
+            with self.subTest(deadline=value):
+                env = dual_reader_environment()
+                env["BT_REQUEST_DEADLINE_SECONDS"] = value
+                with self.assertRaisesRegex(
+                    HubConfigError,
+                    "BT_REQUEST_DEADLINE_SECONDS must be a number greater than zero",
+                ):
+                    process_specs(HubConfig.from_environment(env))
 
 
 if __name__ == "__main__":
