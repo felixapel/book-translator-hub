@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.3] - 2026-12-01
+
+### Fixed
+
+- Docker & supply chain (#88, includes #87): re-pinned the Alpine packages that Alpine withdrew upstream, so images build again from a clean cache — runtime `libcrypto3`/`libssl3` `3.5.9-r0` → `3.5.9-r1` (the withdrawal-plus-rerevision OpenSSL security supersession; the already-published `2.5.2` image still carries the superseded `r0`), `libxml2` `2.13.9-r2` → `2.13.9-r5`, `nginx` `1.30.6-r0` → `1.30.8-r0`, and the operator image's `git`/`git-init-template`, `libexpat`, `zstd-libs` and `docker-cli` pins, with the embedded `btctl` stock-Unraid bootstrap bumped in lockstep (enforced by the supply-chain contract's dispatcher cross-check). The audit lock regenerated `cachecontrol` with the pinned compiler so the CI runner's pip restores `--require-hashes` backend installs.
+- Proxy & runtime reliability (#91, #92, #93, #94): proxied reader assets are compressed behind an edge proxy (`gzip_proxied any`, `Vary: Accept-Encoding`, `text/javascript`/`application/wasm`/`image/svg+xml` added to `gzip_types`) and the `sub_filter`-injected loader tag gained `defer`, matching the documented loader contract (#91). `BT_LOCAL_URL` and the auto-derived reader auth URLs normalize path-suffixed and slash-terminated spellings instead of corrupting them, Gunicorn's worker timeout derives from `BT_REQUEST_DEADLINE_SECONDS`, and combined-mode shutdown distinguishes deliberate drain from the child-death watchdog so a dead reader connection cannot hold the container in a no-restart limbo (#92). The SSE stream's client-drain phase is bounded by a total deadline so eight slow clients cannot pin every worker thread and starve `/ping` and `/health` (#93). Buffered cache hits flush at graceful worker exit via an atexit hook instead of being discarded, and glossary terms render as one JSON data object per line — never raw instructions — closing a per-tenant prompt-injection channel; storage also rejects Unicode line-boundary codepoints in glossary terms (#94).
+- Frontend, docs & configuration (#95, #96): the interface reached full locale parity — the 15 missing `es`/`fr`/`de`/`pt` strings, the source picker's "Auto (detect)", its optgroup label and the EPUB export title fallback are localized in all five interface languages, with a locale key-set parity contract and four dead keys removed (#95). `BT_CLIENT_PREFETCH_GAP_MS` is documented once with its real default (`0`, not `1000`), and `.env.example`'s alias variables are annotated with exactly who reads them (`docker-entrypoint.sh` container-side and hub-role fallbacks; `btctl` reads only the canonical names) (#96).
+
+### Changed
+
+- CI & hardening (#86, #97, #98): the run-scoped smoke image is removed after `docker-smoke` (#86); the documentation contract runs as an explicit, fail-fast gate before the coverage run in all three backend workflows, with the published-digest edge-trust smoke deliberately not duplicated post-push (the release workflow already runs it against the exact tag, per ADR-012) (#97); and the high-risk failure paths of `auth.py`, `reader_session.py` and `proxy/render_config.py` are pinned by behavior tests — auth/session/config validation matrices, fail-closed ordering, eviction and TTL invariants, hostile binding rejection, value-privacy exit codes — raising branch coverage to 99.6% / 98.1% / 98.1% respectively (#98).
+
 ## [2.5.2] - 2026-10-26
 
 ### Changed
