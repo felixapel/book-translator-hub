@@ -46,6 +46,56 @@ assert(/window\.requestAnimationFrame\(\(\) => target\.focus\(\)\)/.test(code)
         && /gear\.focus\(\)/.test(code),
     'The settings dialog must move and restore keyboard focus');
 
+// Locale parity: the English base is merged under every locale, so a key
+// missing from a locale silently renders English and a key missing from
+// the base is untested rot. Every locale's key set must exactly equal the
+// base's, in both directions, against the real dictionary source.
+{
+    const dictionaryStart = code.indexOf('const strings = {');
+    const dictionaryEnd = code.indexOf('// English is the base', dictionaryStart);
+    assert(dictionaryStart !== -1 && dictionaryEnd !== -1,
+        'translator.js must keep the locale dictionary followed by its merge comment');
+    const strings = eval('(' + code.slice(code.indexOf('{', dictionaryStart),
+        code.lastIndexOf('}', dictionaryEnd) + 1) + ')');
+    const base = Object.keys(strings.en).sort();
+    for (const locale of ['es', 'fr', 'de', 'pt']) {
+        const keys = Object.keys(strings[locale] || {});
+        const missing = base.filter(key => !keys.includes(key));
+        const extra = keys.filter(key => !base.includes(key));
+        assert(missing.length === 0,
+            `locale ${locale} is missing English base keys: ${missing.join(', ')}`);
+        assert(extra.length === 0,
+            `locale ${locale} defines keys the English base lacks: ${extra.join(', ')}`);
+    }
+    for (const key of ['autoDetect', 'autoGroup', 'exportTitleFallback']) {
+        assert(base.includes(key), `the English base must define ${key}`);
+    }
+    for (const dead of ['retrying', 'restoring', 'langLabel', 'fbThanks']) {
+        assert(!base.includes(dead), `the unused dictionary key ${dead} must stay removed`);
+    }
+    assert(!/\(t\.autoDetect \|\|/.test(code),
+        'the source picker must take the auto-detect label from the dictionary');
+    assert(!/label="Auto"/.test(code),
+        'the source picker auto group label must not be hardcoded English');
+    assert(/label="\$\{t\.autoGroup\}"/.test(code),
+        'the source picker auto group label must come from the dictionary');
+    assert(!/\|\| 'Translated chapter'/.test(code),
+        'the EPUB export title fallback must not be hardcoded English');
+    // A bare positive regex could be satisfied by a comment. Slice the real
+    // line, strip any // comment first, and require the export request's
+    // title property shape — only executable code can satisfy that.
+    {
+        const fallbackLines = code.split('\n')
+            .map(line => line.replace(/\/\/.*$/, ''))
+            .filter(line => line.includes('t.exportTitleFallback'));
+        assert(fallbackLines.length === 1,
+            'the EPUB export title fallback must appear exactly once in code');
+        assert(/^\s*title:\s*\(document\.title \|\| t\.exportTitleFallback\)/
+            .test(fallbackLines[0]),
+            'the EPUB export title fallback must be the export request\'s title property');
+    }
+}
+
 let fetchCalls = [];
 let fetchResponses = [];
 let activeFetches = 0;
@@ -332,6 +382,37 @@ async function assertPositionControlsFollowTheInterfaceLanguage() {
     assert.strictEqual(spanish.move, '↕ Mover arriba');
     const spanishCustom = await renderPositionMenu('es-ES', JSON.stringify({ x: 40, y: 60 }));
     assert.strictEqual(spanishCustom.position, 'Libre (arrastrada)');
+}
+
+async function assertSourcePickerFollowsTheInterfaceLanguage() {
+    const dom = new JSDOM(
+        '<!DOCTYPE html><html><body><div id="viewer"><iframe></iframe></div></body></html>',
+        { url: 'http://reader.example.test/read/1', runScripts: 'dangerously' }
+    );
+    Object.defineProperty(dom.window.navigator, 'language', { value: 'es-ES' });
+    dom.window.BOOK_TRANSLATOR = { apiUrl: '/bt-api', authMode: 'cwa_session' };
+    dom.window.localStorage.setItem('bt_mode', 'off');
+    dom.window.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef' }),
+        headers: { get: () => null }
+    });
+    const script = dom.window.document.createElement('script');
+    script.textContent = code;
+    dom.window.document.body.appendChild(script);
+    const deadline = Date.now() + 2000;
+    while (!dom.window.document.querySelector('#bt-source-lang') && Date.now() < deadline) await wait(10);
+    await wait(20);
+    const select = dom.window.document.querySelector('#bt-source-lang');
+    assert(select, 'the settings menu must render the source-language picker');
+    const autoOption = select.querySelector('option[value="Auto"]');
+    const autoGroup = select.querySelector('optgroup');
+    assert(autoOption && autoOption.textContent.trim() === 'Auto (detectar)',
+        `the Spanish UI must label auto-detection from the dictionary (got ${autoOption && autoOption.textContent.trim()})`);
+    assert(autoGroup && autoGroup.label === 'Automático',
+        `the auto group label must come from the dictionary (got ${autoGroup && autoGroup.label})`);
+    dom.window.close();
 }
 
 async function assertStalePolicyIsRefetchedWithoutTranslationReplay() {
@@ -2245,6 +2326,7 @@ async function runTest() {
 
     await assertProviderPolicyControls();
     await assertPositionControlsFollowTheInterfaceLanguage();
+    await assertSourcePickerFollowsTheInterfaceLanguage();
     await assertStalePolicyIsRefetchedWithoutTranslationReplay();
     await assertAmbiguous429IsTerminal();
     await assertConfiguredBatchSizeIsUsed();
