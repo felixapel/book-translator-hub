@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import math
 import os
 import re
 import signal
@@ -146,6 +147,22 @@ def _bounded_int(
             f"{name} must be an integer from {minimum} to {maximum}"
         )
     return value
+
+
+def _worker_timeout(environment: Mapping[str, str]) -> int:
+    """Keep each gunicorn worker above the request deadline it frontends."""
+    raw = environment.get("BT_REQUEST_DEADLINE_SECONDS", "90")
+    try:
+        deadline = float(raw)
+    except ValueError:
+        raise HubConfigError(
+            "BT_REQUEST_DEADLINE_SECONDS must be a number greater than zero"
+        ) from None
+    if not math.isfinite(deadline) or deadline <= 0:
+        raise HubConfigError(
+            "BT_REQUEST_DEADLINE_SECONDS must be a number greater than zero"
+        )
+    return max(120, math.ceil(deadline + 30))
 
 
 def _origin(source: Mapping[str, str], name: str, *, upstream_port: int | None = None) -> str:
@@ -533,7 +550,7 @@ def process_specs(config: HubConfig) -> tuple[ProcessSpec, ...]:
                 "--worker-tmp-dir",
                 "/dev/shm",
                 "--timeout",
-                "120",
+                str(_worker_timeout(reader.environment)),
                 "server:app",
             ),
             environment=dict(reader.environment),
@@ -646,10 +663,11 @@ def prepare_runtime(
     )
 
 
-def _stop_processes(processes: list[object]) -> None:
-    for process in processes:
+def _stop_processes(processes: list[object], stop_signals: list[int]) -> None:
+    """Stop each child with its per-role signal, then reap with escalation."""
+    for process, stop_signal in zip(processes, stop_signals):
         try:
-            process.terminate()
+            process.send_signal(stop_signal)
         except OSError:
             pass
     for process in processes:
@@ -672,6 +690,7 @@ def supervise(
 ) -> int:
     """Run every enabled reader and fail the whole container on one child exit."""
     processes: list[object] = []
+    stop_signals: list[int] = []
     stopping = False
     old_handlers: dict[signal.Signals, object] = {}
 
@@ -685,6 +704,14 @@ def supervise(
             signal.signal(signum, request_stop)
     try:
         specs = process_specs(config)
+        # gunicorn children drain on SIGTERM; nginx needs SIGQUIT for the
+        # same graceful semantics, or the front door cuts proxied responses
+        # while the API children are still draining them. The bounded wait
+        # and kill escalation in _stop_processes still cap a slow drain.
+        stop_signals = [
+            signal.SIGQUIT if spec.name == "nginx" else signal.SIGTERM
+            for spec in specs
+        ]
         for spec in specs:
             print(f"[hub] event=child_start name={spec.name}", file=sys.stderr)
             processes.append(popen_factory(spec.argv, env=spec.environment))
@@ -696,15 +723,15 @@ def supervise(
                         f"[hub] event=child_exit name={spec.name} status={returncode}",
                         file=sys.stderr,
                     )
-                    _stop_processes(processes)
+                    _stop_processes(processes, stop_signals)
                     return returncode or 1
             sleep(1)
-        _stop_processes(processes)
+        _stop_processes(processes, stop_signals)
         return 0
     except BaseException:
         # A failed spawn or a monitor fault must not orphan children that
         # already started: stop everything before propagating the failure.
-        _stop_processes(processes)
+        _stop_processes(processes, stop_signals)
         raise
     finally:
         if install_signal_handlers:

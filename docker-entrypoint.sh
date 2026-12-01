@@ -36,22 +36,34 @@ if [ -n "$BT_LOCAL_URL" ]; then
         */v1/chat/completions/) BT_LOCAL_URL="${BT_LOCAL_URL%/}" ;;
         */v1) BT_LOCAL_URL="${BT_LOCAL_URL}/chat/completions" ;;
         */v1/) BT_LOCAL_URL="${BT_LOCAL_URL}chat/completions" ;;
-        *:[0-9]*|*:[0-9]*/) BT_LOCAL_URL="${BT_LOCAL_URL%/}/v1/chat/completions" ;;
+        *://*)
+            # Appending is only safe when nothing follows the authority:
+            # a bare origin, with or without a trailing slash, port or
+            # portless, IPv6 bracket literal included. Anything else keeps
+            # its exact spelling for the API to reject fail-closed by name.
+            origin="${BT_LOCAL_URL%/}"
+            case "${origin#*://}" in
+                */*) ;;
+                *) BT_LOCAL_URL="${origin}/v1/chat/completions" ;;
+            esac
+            ;;
     esac
     export BT_LOCAL_URL
 fi
 
-# Auto-derive auth endpoints if missing
+# Auto-derive auth endpoints if missing. The upstream base may carry a
+# trailing slash; strip it per concatenation so the derived URL keeps a
+# single path slash.
 if [ "${BT_AUTH_MODE:-token}" = "cwa_session" ] && [ -z "${BT_CWA_AUTH_URL:-}" ] && [ -n "$BT_READER_UPSTREAM" ]; then
-    BT_CWA_AUTH_URL="${BT_READER_UPSTREAM}/ajax/emailstat"
+    BT_CWA_AUTH_URL="${BT_READER_UPSTREAM%/}/ajax/emailstat"
     export BT_CWA_AUTH_URL
 fi
 
 if [ "${BT_AUTH_MODE:-token}" = "reader_session" ] && [ -z "${BT_READER_AUTH_URL:-}" ] && [ -n "$BT_READER_UPSTREAM" ]; then
     if [ "$BT_READER_TYPE" = "kavita" ]; then
-        BT_READER_AUTH_URL="${BT_READER_UPSTREAM}/api/Account"
+        BT_READER_AUTH_URL="${BT_READER_UPSTREAM%/}/api/Account"
     else
-        BT_READER_AUTH_URL="${BT_READER_UPSTREAM}/ajax/emailstat"
+        BT_READER_AUTH_URL="${BT_READER_UPSTREAM%/}/ajax/emailstat"
     fi
     export BT_READER_AUTH_URL
 fi
@@ -226,10 +238,25 @@ configure_proxy() {
 }
 
 # The combined role's nginx reaches the API on loopback; nothing else may.
+# Gunicorn must outlive the requests it serves: keep the worker timeout
+# above the request deadline so a wedged worker is only reaped after the
+# API has already failed the request itself. Only plain whole seconds
+# derive a value: POSIX shells read leading-zero integers as octal, so
+# zero-padded spellings (08, 090) fall back to the stock floor instead
+# of aborting on an arithmetic syntax error; the API still parses them
+# as decimal, and anything malformed fails closed by name at import.
+worker_timeout=120
+case "${BT_REQUEST_DEADLINE_SECONDS:-}" in
+    *[!0-9]*|0[0-9]*) ;;
+    ?*)
+        worker_timeout=$((BT_REQUEST_DEADLINE_SECONDS + 30))
+        [ "$worker_timeout" -ge 120 ] || worker_timeout=120
+        ;;
+esac
 start_api() {
     gunicorn --bind "127.0.0.1:${PORT}" --workers 1 --threads 8 \
         --worker-tmp-dir /dev/shm \
-        --timeout 120 server:app
+        --timeout "$worker_timeout" server:app
 }
 
 start_proxy() {
@@ -246,7 +273,7 @@ case "$BT_ROLE" in
         echo "[entrypoint] API role on :${PORT}"
         exec gunicorn --bind "0.0.0.0:${PORT}" --workers 1 --threads 8 \
             --worker-tmp-dir /dev/shm \
-            --timeout 120 server:app
+            --timeout "$worker_timeout" server:app
         ;;
     proxy)
         validate_ports
@@ -272,13 +299,23 @@ start_proxy &
 NGINX_PID=$!
 
 stop_children() {
-    kill -TERM "$API_PID" "$NGINX_PID" 2>/dev/null || true
+    # gunicorn always gets SIGTERM: that is its graceful-drain signal.
+    # nginx only drains on the deliberate stop ("$1" = drain); when a
+    # child already died ("$1" = fast) there is nothing left to drain,
+    # and an active reader passthrough could hold a QUIT drain open
+    # indefinitely with no docker stop grace period pending, so nginx
+    # gets a fast TERM there too.
+    kill -TERM "$API_PID" 2>/dev/null || true
+    case "${1:-fast}" in
+        drain) kill -QUIT "$NGINX_PID" 2>/dev/null || true ;;
+        *) kill -TERM "$NGINX_PID" 2>/dev/null || true ;;
+    esac
     wait "$API_PID" 2>/dev/null || true
     wait "$NGINX_PID" 2>/dev/null || true
 }
 
 shutdown() {
-    stop_children
+    stop_children drain
     exit 0
 }
 trap shutdown TERM INT
@@ -286,12 +323,12 @@ trap shutdown TERM INT
 while :; do
     if ! kill -0 "$API_PID" 2>/dev/null; then
         echo "[entrypoint] gunicorn exited; stopping combined container" >&2
-        stop_children
+        stop_children fast
         exit 1
     fi
     if ! kill -0 "$NGINX_PID" 2>/dev/null; then
         echo "[entrypoint] nginx exited; stopping combined container" >&2
-        stop_children
+        stop_children fast
         exit 1
     fi
     sleep 5 &
