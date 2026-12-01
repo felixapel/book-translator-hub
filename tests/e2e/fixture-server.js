@@ -158,7 +158,7 @@ const server = http.createServer((request, response) => {
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8">
           <title>CWA reader fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
         </head><body>
           <main><div id="viewer"><iframe title="Book chapter" src="/chapter/1"></iframe></div></main>
         </body></html>`);
@@ -169,7 +169,7 @@ const server = http.createServer((request, response) => {
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8">
           <title>Delayed CWA reader fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
         </head><body>
           <main><div id="viewer"></div></main>
           <script>
@@ -187,7 +187,7 @@ const server = http.createServer((request, response) => {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8"><title>Wide EPUB viewport fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
           <style>#viewer{width:600px;height:280px;overflow:hidden}#viewer iframe{width:2400px;height:280px;border:0}</style>
         </head><body><main><div id="viewer"><iframe title="Book chapter" src="/chapter/wide"></iframe></div></main></body></html>`);
         return;
@@ -233,7 +233,7 @@ const server = http.createServer((request, response) => {
           document.querySelector('#jump-page').onclick=()=>{
             scroller.scrollTop=document.querySelector('iframe').contentDocument.querySelector('#source-8').offsetTop;
           };
-          </script><script src="/bt-static/loader.js?v=e2e"></script>
+          </script><script src="/bt-static/loader.js?v=e2e" defer></script>
           </body></html>`);
         return;
     }
@@ -242,7 +242,7 @@ const server = http.createServer((request, response) => {
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8">
           <title>Kavita EPUB reader fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
         </head><body>
           <main class="book-container">
             <div class="book-content" data-bt-book-language="en"><p id="kavita-paragraph">A Kavita EPUB paragraph.</p></div>
@@ -255,7 +255,7 @@ const server = http.createServer((request, response) => {
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8">
           <title>Kavita manga fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
         </head><body><main><canvas aria-label="manga page"></canvas></main></body></html>`);
         return;
     }
@@ -263,7 +263,7 @@ const server = http.createServer((request, response) => {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(`<!doctype html><html lang="en"><head>
           <meta charset="utf-8"><title>CWA library fixture</title>
-          <script src="/bt-static/loader.js?v=e2e"></script>
+          <script src="/bt-static/loader.js?v=e2e" defer></script>
         </head><body><main><h1>Library</h1></main></body></html>`);
         return;
     }

@@ -1035,7 +1035,7 @@ async function assertManagedLoaderContract() {
 async function assertLoaderPropagatesCompoundAssetVersion() {
     const version = '2.4.1-0123456789ab';
     const loaderDom = new JSDOM(
-        `<!doctype html><html><head><script src="/bt-static/loader.js?v=${version}"></script></head><body></body></html>`,
+        `<!doctype html><html><head><script src="/bt-static/loader.js?v=${version}" defer></script></head><body></body></html>`,
         {
             url: 'https://books.example.test/read/1', runScripts: 'dangerously',
             resources: {
