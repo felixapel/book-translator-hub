@@ -221,6 +221,8 @@ jobs:
           assert any("slsa.dev/provenance" in predicate for predicate in predicates), predicates
           PY
 
+      # edge-trust-smoke.sh is deliberately not repeated post-push: it requires @playwright/test and a Chromium shell
+      # (see the browser-smoke provisioning in ci.yml/release.yml); the release workflow gates publication and runs it on this tag.
       - name: Prove anonymous pull, scan the digest, and repeat smoke
         working-directory: candidate
         run: |
