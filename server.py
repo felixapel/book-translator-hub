@@ -30,6 +30,7 @@ from translator import (
     translate_text, translate_text_stream, translate_batch_detailed as translate_batch,
     check_backend_health,
     BT_MAX_UPSTREAM_RESPONSE_BYTES,
+    BT_REQUEST_DEADLINE_SECONDS,
     BT_UPSTREAM_QUEUE_TIMEOUT, SegmentProtocolError,
     ProviderUnavailableError, create_work_budget, model_for_provider,
     cache_lookup_backends, translation_groups, batch_cache_contract,
@@ -1840,6 +1841,22 @@ class _StreamResponseTooLarge(RuntimeError):
     """Streamed provider output crossed the configured in-memory boundary."""
 
 
+class _StreamDeadlineExceeded(RuntimeError):
+    """Streamed response outlived the whole-stream wall-clock allowance."""
+
+
+# The provider phase of an SSE stream is already bounded by the work
+# budget's deadline, but every yield is also a socket write that a slow
+# or stalled client can hold open, pinning one of the eight gthread
+# workers and starving /ping and /health. Bound the entire stream: the
+# request deadline plus a fixed 60-second client-drain allowance, so a
+# raised operator deadline raises this cap with it and no new config
+# surface appears. A single yield already blocked inside a full TCP
+# window stays bounded by the proxy path (proxy_read_timeout 180s,
+# send_timeout 60s); that residual is accepted — no socket surgery.
+BT_STREAM_TOTAL_DEADLINE_SECONDS = BT_REQUEST_DEADLINE_SECONDS + 60.0
+
+
 @app.route("/translate/stream", methods=["POST"])
 def translate_stream():
     """
@@ -1945,6 +1962,13 @@ def translate_stream():
                 allow_cloud_fallback=allow_cloud_fallback,
                 glossary=glossary,
             ):
+                # Provider work is bounded by the work budget's deadline;
+                # this bounds the client-drain phase, which that budget
+                # never sees, so the worker is released once the whole
+                # stream allowance is spent.
+                if time.monotonic() - start > BT_STREAM_TOTAL_DEADLINE_SECONDS:
+                    log.warning("req=%s stream exceeded total deadline", req_id)
+                    raise _StreamDeadlineExceeded()
                 streamed_bytes += len(delta.encode("utf-8", errors="strict"))
                 if streamed_bytes > BT_MAX_UPSTREAM_RESPONSE_BYTES:
                     log.warning(
@@ -1954,6 +1978,13 @@ def translate_stream():
                 full_text.append(delta)
                 backend_used = backend
                 yield f"data: {json.dumps({'delta': delta, 'cached': False})}\n\n"
+
+            # The final flush (normalization, cache writes, the terminal
+            # event) still holds the worker; the same clock check ends the
+            # stream before that phase once the allowance is already spent.
+            if time.monotonic() - start > BT_STREAM_TOTAL_DEADLINE_SECONDS:
+                log.warning("req=%s stream exceeded total deadline", req_id)
+                raise _StreamDeadlineExceeded()
 
             # Same normalization and emptiness rule as non-streamed provider
             # text, so every cache contract stores one canonical value.
@@ -2055,6 +2086,11 @@ def translate_stream():
             _record_metric(elapsed_ms, hits=0, misses=1, error=True)
             _record_outcome("translation_failed")
             yield f"event: error\ndata: {json.dumps({'error': 'response_too_large', 'error_code': 'response_too_large', 'request_id': req_id})}\n\n"
+        except _StreamDeadlineExceeded:
+            elapsed_ms = int((time.monotonic() - start) * 1000)
+            _record_metric(elapsed_ms, hits=0, misses=1, error=True)
+            _record_outcome("translation_failed")
+            yield f"event: error\ndata: {json.dumps({'error': 'stream_deadline_exceeded', 'error_code': 'stream_deadline_exceeded', 'request_id': req_id})}\n\n"
         except Exception as exc:
             elapsed_ms = int((time.monotonic() - start) * 1000)
             _record_metric(elapsed_ms, hits=0, misses=1, error=True)
