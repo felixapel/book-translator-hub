@@ -6,6 +6,7 @@ import contextlib
 import io
 import os
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -668,6 +669,18 @@ class EdgeGatewayTrustTests(unittest.TestCase):
         header_only.write_text(self.ROUTES.splitlines(keepends=True)[0])
         self.assertEqual(self.render_config._default_gateways(header_only), set())
 
+    def test_malformed_gateway_entries_are_skipped(self):
+        malformed = self.directory / "malformed-route"
+        malformed.write_text(
+            "Iface\tDestination\tGateway\tFlags\n"
+            "eth0\t00000000\tNOTHEX\t0003\n"
+            "eth0\t00000000\t010019ACAC\t0003\n"
+            "eth0\t00000000\t010019AC\t0003\n"
+        )
+        self.assertEqual(
+            self.render_config._default_gateways(malformed), {"172.25.0.1"}
+        )
+
     def test_render_warns_but_still_writes_the_configuration(self):
         output = self.directory / "proxy.conf"
         env = {
@@ -690,6 +703,412 @@ class EdgeGatewayTrustTests(unittest.TestCase):
             self.render_config.render(TEMPLATE, output, env)
         self.assertIn("set_real_ip_from 172.25.0.1;", output.read_text())
         self.assertIn("[proxy-config] WARNING:", stderr.getvalue())
+
+
+class RenderConfigValidationTests(unittest.TestCase):
+    """Every operator input fails closed before any file is written."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT))
+        self.addCleanup(sys.path.remove, str(ROOT))
+        from proxy import render_config
+
+        self.render_config = render_config
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.output = self.directory / "proxy.conf"
+
+    def environment(self, overrides=None):
+        env = {
+            "CWA_UPSTREAM": "http://calibre-web:8083",
+            "BT_API_UPSTREAM": "http://book-translator-api:8390",
+            "BT_PROXY_PORT": "8080",
+            "BT_UI_VERSION": "2.1.4",
+            "BT_PUBLIC_ORIGIN": "https://books.example.test:8443",
+            "BT_CWA_MAX_BODY_SIZE": "2g",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_BROWSER_AUTH_MODE": "cwa_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+        }
+        for name, value in (overrides or {}).items():
+            if value is None:
+                env.pop(name, None)
+            else:
+                env[name] = value
+        return env
+
+    def render(self, overrides=None, *, template=TEMPLATE):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.render_config.render(
+                template, self.output, self.environment(overrides)
+            )
+        return self.output.read_text(encoding="utf-8")
+
+    def assert_rejected(self, overrides, fragment, *, template=TEMPLATE):
+        output = self.directory / "rejected.conf"
+        output.unlink(missing_ok=True)
+        with self.assertRaisesRegex(
+            self.render_config.ProxyConfigError, re.escape(fragment)
+        ), contextlib.redirect_stderr(io.StringIO()):
+            self.render_config.render(
+                template, output, self.environment(overrides)
+            )
+        self.assertFalse(output.exists())
+
+    def test_required_values_must_be_clean_non_empty_ascii(self):
+        cases = (
+            ({"BT_PROXY_PORT": None}, "BT_PROXY_PORT must be a clean non-empty ASCII value"),
+            (
+                {"BT_BROWSER_AUTH_MODE": " "},
+                "BT_BROWSER_AUTH_MODE must be a clean non-empty ASCII value",
+            ),
+            (
+                {"CWA_UPSTREAM": "http://calibre-web:8083\n"},
+                "CWA_UPSTREAM must be a clean non-empty ASCII value",
+            ),
+        )
+        for overrides, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.assert_rejected(overrides, fragment)
+
+    def test_authorities_must_be_exact_http_origins(self):
+        cases = (
+            (
+                {"BT_API_UPSTREAM": "http://api:bad"},
+                "BT_API_UPSTREAM must be an exact http(s) origin",
+            ),
+            (
+                {"BT_API_UPSTREAM": "http://[::1"},
+                "BT_API_UPSTREAM must be an exact http(s) origin",
+            ),
+            (
+                {"BT_PUBLIC_ORIGIN": "https://books.example.test:bad"},
+                "BT_PUBLIC_ORIGIN must be an exact http(s) origin",
+            ),
+            (
+                {"CWA_UPSTREAM": "ftp://calibre-web:8083"},
+                "CWA_UPSTREAM must be an exact http(s) origin",
+            ),
+            (
+                {"CWA_UPSTREAM": "http://calibre-web:8083/admin"},
+                "CWA_UPSTREAM must be an exact http(s) origin",
+            ),
+            (
+                {"CWA_UPSTREAM": "http://calibre~web:8083/"},
+                "CWA_UPSTREAM contains an invalid hostname",
+            ),
+            (
+                {"CWA_UPSTREAM": "http://calibre-web:0"},
+                "CWA_UPSTREAM contains an invalid port",
+            ),
+            (
+                {"CWA_UPSTREAM": "http://calibre-web:"},
+                "CWA_UPSTREAM must contain only a host and optional port",
+            ),
+        )
+        for overrides, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.assert_rejected(overrides, fragment)
+
+    def test_tokens_are_bounded_against_nginx_injection(self):
+        cases = (
+            (
+                {"BT_PROXY_PORT": "8080.5"},
+                "BT_PROXY_PORT must be an integer from 1 to 65535",
+            ),
+            ({"BT_PROXY_PORT": "65536"}, "BT_PROXY_PORT must be an integer from 1 to 65535"),
+            (
+                {"BT_CWA_MAX_BODY_SIZE": "unlimited"},
+                "BT_CWA_MAX_BODY_SIZE must be a finite positive nginx size",
+            ),
+            ({"BT_UI_VERSION": "../secret"}, "BT_UI_VERSION must be a bounded version token"),
+            ({"BT_CWA_IDENTITY_HEADER": "Remote_User"}, "BT_CWA_IDENTITY_HEADER"),
+            (
+                {"BT_SESSION_COOKIE_NAME": "bt-session"},
+                "BT_SESSION_COOKIE_NAME must match the public origin security boundary",
+            ),
+            (
+                {"BT_PROXY_NAMESPACE": "kavita; include"},
+                "BT_PROXY_NAMESPACE must be a bounded lowercase token",
+            ),
+            (
+                {"BT_BROWSER_CONFIG_PATH": "/etc/passwd"},
+                "BT_BROWSER_CONFIG_PATH is outside the runtime directory",
+            ),
+            (
+                {"BT_BROWSER_CONFIG_PATH": "/tmp/nginx/browser-config.json; include"},
+                "BT_BROWSER_CONFIG_PATH is outside the runtime directory",
+            ),
+        )
+        for overrides, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.assert_rejected(overrides, fragment)
+
+    def test_browser_contract_pairs_and_bounds_fail_closed(self):
+        cases = (
+            (
+                {"BT_BROWSER_AUTH_MODE": "token", "BT_BROWSER_CREDENTIALS": "omit"},
+                "BT_BROWSER_AUTH_MODE and BT_BROWSER_CREDENTIALS are not a supported pair",
+            ),
+            ({"BT_BATCH_SIZE": "1.5"}, "BT_BATCH_SIZE must be an integer from 1 to 50"),
+            ({"BT_BATCH_SIZE": "51"}, "BT_BATCH_SIZE must be an integer from 1 to 50"),
+            (
+                {"BT_CLIENT_PREFETCH_GAP_MS": "-1"},
+                "BT_CLIENT_PREFETCH_GAP_MS must be an integer from 0 to 10000",
+            ),
+            (
+                {"BT_CLIENT_PREFETCH_GAP_MS": "10001"},
+                "BT_CLIENT_PREFETCH_GAP_MS must be an integer from 0 to 10000",
+            ),
+        )
+        for overrides, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.assert_rejected(overrides, fragment)
+
+    def test_reader_session_contract_is_pinned_to_certified_readers(self):
+        reader_env = {
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_UPSTREAM": "http://kavita:5000",
+            "CWA_UPSTREAM": None,
+            "BT_READER_VERSION": "0.9.0.2",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+        }
+        cases = (
+            ({**reader_env, "BT_READER_TYPE": "unknown"}, "BT_READER_TYPE is unsupported"),
+            (
+                {**reader_env, "BT_READER_VERSION": "0.9.9.9"},
+                "BT_READER_VERSION is not certified for Kavita",
+            ),
+            (
+                {**reader_env, "BT_READER_CONTRACT_VERSION": "kavita-latest"},
+                "BT_READER_CONTRACT_VERSION is unsupported",
+            ),
+            (
+                {
+                    **reader_env,
+                    "BT_READER_TYPE": "cwa",
+                    "BT_READER_VERSION": "4.0.6",
+                    "BT_READER_CONTRACT_VERSION": "wrong",
+                },
+                "BT_READER_CONTRACT_VERSION is unsupported",
+            ),
+            (
+                {
+                    **reader_env,
+                    "BT_READER_TYPE": "cwa",
+                    "BT_READER_VERSION": "3.0.0",
+                    "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+                },
+                "BT_READER_VERSION is unsupported for CWA",
+            ),
+        )
+        for overrides, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.assert_rejected(overrides, fragment)
+
+    def test_reader_upstream_aliases_resolve_legacy_names_and_conflicts_fail(self):
+        kavita_env = {
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_VERSION": "0.9.0.2",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+        }
+        # KAVITA_URL keeps legacy installs rendering without a generic name.
+        rendered = self.render({
+            **kavita_env,
+            "BT_READER_UPSTREAM": None,
+            "CWA_UPSTREAM": None,
+            "KAVITA_URL": "http://kavita-legacy:5000",
+        })
+        self.assertIn("http://kavita-legacy:5000", rendered)
+
+        # CWA_URL is a reader fallback for installs predating BT_READER_UPSTREAM.
+        rendered = self.render({
+            "BT_READER_UPSTREAM": None,
+            "CWA_UPSTREAM": None,
+            "CWA_URL": "http://calibre-web-legacy:8083",
+        })
+        self.assertIn("http://calibre-web-legacy:8083", rendered)
+
+        # Conflicting names never render a guess.
+        self.assert_rejected(
+            {**kavita_env, "BT_READER_UPSTREAM": None, "CWA_UPSTREAM": "http://calibre-web:8083"},
+            "CWA_UPSTREAM is forbidden for Kavita",
+        )
+        self.assert_rejected(
+            {
+                "BT_READER_UPSTREAM": "http://calibre-web-a:8083",
+                "CWA_UPSTREAM": "http://calibre-web-b:8083",
+            },
+            "BT_READER_UPSTREAM conflicts with CWA_UPSTREAM",
+        )
+        self.assert_rejected({"BT_READER_TYPE": "unknown"}, "BT_READER_TYPE is unsupported")
+
+    def test_edge_trust_failures_map_to_config_errors_and_quiet_peers_render(self):
+        self.assert_rejected(
+            {"BT_EDGE_TRUSTED_PROXIES": "192.0.2.0/24"}, "BT_EDGE_TRUSTED_PROXIES"
+        )
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.render_config.render(
+                TEMPLATE,
+                self.output,
+                self.environment({"BT_EDGE_TRUSTED_PROXIES": "192.0.2.8"}),
+            )
+        rendered = self.output.read_text(encoding="utf-8")
+        self.assertIn("set_real_ip_from 192.0.2.8;", rendered)
+        self.assertNotIn("WARNING", stderr.getvalue())
+
+    def test_template_contract_is_enforced_fail_closed(self):
+        placeholders = (
+            "${BT_EDGE_REAL_IP_DIRECTIVES}",
+            "${BT_PROXY_NAMESPACE}",
+            "${BT_BROWSER_CONFIG_PATH}",
+            "${BT_READER_UPSTREAM_ROUTING}",
+            "${BT_READER_UPSTREAM}",
+            "${BT_API_UPSTREAM}",
+            "${BT_PROXY_PORT}",
+            "${BT_UI_VERSION}",
+            "${BT_CWA_IDENTITY_HEADER}",
+            "${BT_PUBLIC_SCHEME}",
+            "${BT_PUBLIC_HOST}",
+            "${BT_SESSION_COOKIE_NAME}",
+            "${BT_API_COOKIE_SOURCE}",
+            "${BT_CWA_MAX_BODY_SIZE}",
+        )
+        templates = self.directory / "templates"
+        templates.mkdir()
+        complete = templates / "complete.conf"
+        complete.write_text("\n".join(placeholders), encoding="utf-8")
+        rendered = self.render(template=complete)
+        self.assertIn("http://calibre-web:8083", rendered)
+        self.assertNotRegex(rendered, r"\$\{")
+
+        missing = templates / "missing.conf"
+        missing.write_text(
+            "\n".join(p for p in placeholders if p != "${BT_PROXY_PORT}"),
+            encoding="utf-8",
+        )
+        self.assert_rejected(
+            {}, "proxy template is missing ${BT_PROXY_PORT}", template=missing
+        )
+
+        unresolved = templates / "unresolved.conf"
+        unresolved.write_text(
+            "\n".join([*placeholders, "${BT_BOGUS_PLACEHOLDER}"]),
+            encoding="utf-8",
+        )
+        self.assert_rejected(
+            {},
+            "proxy template contains an unresolved placeholder",
+            template=unresolved,
+        )
+
+    def test_failed_writes_leave_no_temporary_files_behind(self):
+        blocked = self.directory / "blocked"
+        blocked.mkdir()
+        with self.assertRaises(OSError):
+            self.render_config._atomic_write(blocked, "rendered configuration")
+        self.assertEqual(list(self.directory.glob(".blocked.*")), [])
+        self.assertTrue(blocked.is_dir())
+
+
+class RenderConfigEntryTests(unittest.TestCase):
+    """The proxy entrypoint speaks exit codes and never environment values."""
+
+    ENVIRONMENT = {
+        "CWA_UPSTREAM": "http://calibre-web:8083",
+        "BT_API_UPSTREAM": "http://book-translator-api:8390",
+        "BT_PROXY_PORT": "8080",
+        "BT_UI_VERSION": "2.1.4",
+        "BT_PUBLIC_ORIGIN": "https://books.example.test:8443",
+        "BT_CWA_MAX_BODY_SIZE": "2g",
+        "BT_CWA_IDENTITY_HEADER": "Remote-User",
+        "BT_BROWSER_AUTH_MODE": "cwa_session",
+        "BT_BROWSER_CREDENTIALS": "same-origin",
+    }
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT))
+        self.addCleanup(sys.path.remove, str(ROOT))
+        from proxy import render_config
+
+        self.render_config = render_config
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.output = self.directory / "proxy.conf"
+        self.browser_output = self.directory / "browser-config.json"
+
+    def test_main_reports_usage_configuration_and_success_by_exit_code(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.render_config.main(["render_config.py"]), 64)
+        self.assertIn("usage", stderr.getvalue())
+
+        # A configuration failure names the variable, never its value.
+        broken = {**self.ENVIRONMENT, "BT_PROXY_PORT": "seventeen"}
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, broken, clear=True), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(
+                self.render_config.main([
+                    "render_config.py",
+                    str(TEMPLATE),
+                    str(self.output),
+                    str(self.browser_output),
+                ]),
+                78,
+            )
+        self.assertIn("[proxy-config] ERROR:", stderr.getvalue())
+        self.assertIn("BT_PROXY_PORT", stderr.getvalue())
+        self.assertNotIn("seventeen", stderr.getvalue())
+        self.assertFalse(self.output.exists())
+
+        # A write failure reports a generic reason; upstream names stay private.
+        blocker = self.directory / "blocker"
+        blocker.write_text("regular file", encoding="utf-8")
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, self.ENVIRONMENT, clear=True), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(
+                self.render_config.main([
+                    "render_config.py",
+                    str(TEMPLATE),
+                    str(blocker / "proxy.conf"),
+                    str(blocker / "browser.json"),
+                ]),
+                78,
+            )
+        self.assertIn("proxy configuration could not be written", stderr.getvalue())
+        self.assertNotIn("calibre-web", stderr.getvalue())
+
+        with mock.patch.dict(os.environ, self.ENVIRONMENT, clear=True):
+            self.assertEqual(
+                self.render_config.main([
+                    "render_config.py",
+                    str(TEMPLATE),
+                    str(self.output),
+                    str(self.browser_output),
+                ]),
+                0,
+            )
+        self.assertIn("listen 8080;", self.output.read_text(encoding="utf-8"))
+        self.assertEqual(
+            json.loads(self.browser_output.read_text(encoding="utf-8")),
+            {
+                "apiUrl": "/bt-api",
+                "authMode": "cwa_session",
+                "credentials": "same-origin",
+                "batchSize": 5,
+                "prefetchGapMs": 0,
+            },
+        )
 
 
 if __name__ == "__main__":
