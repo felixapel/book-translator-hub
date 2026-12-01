@@ -6,7 +6,10 @@ import gc
 import os
 import sqlite3
 import stat
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 import warnings
 from unittest import mock
@@ -15,6 +18,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from cache import CACHE_SCHEMA_VERSION, CacheScope, CacheStore
+
+os.environ.setdefault("BT_AUTH_MODE", "disabled")
+os.environ.setdefault("BT_ALLOW_INSECURE_AUTH", "true")
+
+import cache
+import server
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -729,6 +738,129 @@ class CacheV2Tests(unittest.TestCase):
                     self.assertEqual(path.stat().st_mode & 0o777, 0o640)
         finally:
             store.close()
+
+
+class CacheShutdownHookTests(unittest.TestCase):
+    """A gunicorn worker exits through sys.exit, which runs atexit hooks.
+
+    Hit counters and LRU recency are buffered in memory until the flush
+    threshold, so without a registered shutdown hook a graceful worker
+    restart silently discards every buffered hit below that threshold.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.db_path = Path(self.directory.name) / "translations.db"
+        self.store = CacheStore(
+            self.db_path,
+            ttl_days=90,
+            max_entries=1000,
+            hit_flush_threshold=100,
+            now=MutableClock(),
+        )
+        patcher = mock.patch.object(cache, "_default_store", self.store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def db_rows(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute(
+                "SELECT cache_key, hit_count, last_accessed_at"
+                " FROM translations_v2"
+            ).fetchall()
+        finally:
+            conn.close()
+
+    def test_server_shutdown_hook_flushes_buffered_hits(self):
+        self.assertTrue(
+            hasattr(server, "_shutdown_cache"),
+            "server.py must expose a cache shutdown hook",
+        )
+        # The hook must actually be registered with atexit, the way a
+        # gunicorn worker experiences it: a child process imports server
+        # (the module import runs atexit.register), buffers hits below
+        # the flush threshold, and exits normally without ever touching
+        # the store itself. Only the registered hook can persist those
+        # buffered hits, so a flushed hit_count proves the registration
+        # end to end. A real child exit is used instead of
+        # atexit._run_exitfuncs() (which would also run, and clear,
+        # coverage's own exit hook when the suite runs under coverage in
+        # CI) and instead of the CPython-private atexit._ncallbacks()
+        # counter, whose unregister semantics differ across CPython
+        # versions (3.11 keeps the high-water count, 3.12+ drops it), so
+        # the count proves nothing portably.
+        child = textwrap.dedent(
+            """
+            import cache
+            import server  # module import registers the atexit hook
+
+            scope = cache.CacheScope(
+                tenant="user:42",
+                book_id="book:7",
+                chapter_id="chapter:3",
+                context_hash="ctx-a",
+                provider="local",
+                model="gemma4-12b",
+                prompt_hash="prompt-a",
+                protocol_version="cwa-translate-segments/v1",
+            )
+            cache.put_cache("hello", "English", "Spanish", "hola", scope=scope)
+            for _ in range(7):
+                assert cache.get_cached(
+                    "hello", "English", "Spanish", scope=scope
+                ) is not None
+            # Exit without flushing: only the registered shutdown hook
+            # can write the buffered hit counters.
+            """
+        )
+        env = os.environ.copy()
+        env.update(
+            {
+                "DB_PATH": str(self.db_path),
+                "BT_CACHE_HIT_FLUSH_THRESHOLD": "100",
+                "BT_AUTH_MODE": "disabled",
+                "BT_ALLOW_INSECURE_AUTH": "true",
+                "PYTHONPATH": str(ROOT),
+            }
+        )
+        subprocess.run(
+            [sys.executable, "-c", child],
+            env=env,
+            timeout=15,
+            check=True,
+        )
+
+        # The child never flushed manually, so the registered shutdown
+        # hook is the only possible writer of this row: seven buffered
+        # hits persisted to the database file.
+        rows = self.db_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], 7)
+        self.assertIsNotNone(rows[0][2])
+        # The in-process store that setUp built stays untouched by the
+        # child-proof; close it here so its connection cannot surface
+        # as a stray ResourceWarning in a later GC-sensitive test.
+        self.store.close()
+
+    def test_server_shutdown_hook_is_safe_on_an_already_closed_store(self):
+        self.assertTrue(
+            hasattr(server, "_shutdown_cache"),
+            "server.py must expose a cache shutdown hook",
+        )
+        cache.put_cache("hello", "English", "Spanish", "hola", scope=scope())
+        self.assertIsNotNone(
+            cache.get_cached("hello", "English", "Spanish", scope=scope())
+        )
+        # Test processes may already have closed the database by the time
+        # the interpreter reaches the hook: it must stay idempotent, quiet,
+        # and must never apply a buffered counter twice.
+        self.store.close()
+        server._shutdown_cache()
+        server._shutdown_cache()
+        rows = self.db_rows()
+        self.assertEqual(rows[0][1], 1)
 
 
 class CacheDeploymentContractTests(unittest.TestCase):

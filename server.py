@@ -7,6 +7,7 @@ import json
 import copy
 import math
 import os
+import atexit
 import re
 import time
 import threading
@@ -46,7 +47,7 @@ from epub_export import build_epub, epub_filename
 from work_budget import WorkBudget, WorkBudgetExceeded
 from cache import (
     CacheScope, get_cached, get_cached_many, put_cache, put_cache_many,
-    record_cache_hit, get_cache_stats, cleanup_old_entries,
+    record_cache_hit, get_cache_stats, cleanup_old_entries, shutdown_store,
 )
 import feedback as feedback_store
 import glossary as glossary_store
@@ -255,6 +256,20 @@ logging.basicConfig(
     datefmt="%Y-%m-%dT%H:%M:%S",
 )
 log = logging.getLogger("book-translator.server")
+
+# Gunicorn workers exit through sys.exit, which runs atexit hooks. The
+# process cache buffers hit counters and LRU recency in memory until its
+# flush threshold; without this best-effort hook a graceful worker restart
+# silently drops up to that many buffered hits. Idempotent and quiet even
+# in test processes whose teardown may already have closed the database.
+def _shutdown_cache() -> None:
+    try:
+        shutdown_store()
+    except Exception:
+        log.exception("Cache shutdown hook failed")
+
+
+atexit.register(_shutdown_cache)
 
 # Fail during process startup when the selected auth authority is incomplete.
 # BT_AUTH_MODE=disabled remains available only as an explicit development/test
