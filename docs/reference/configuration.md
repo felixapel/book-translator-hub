@@ -75,6 +75,12 @@ different values. Kavita forbids every CWA alias and requires an empty
 `BT_CWA_IDENTITY_HEADER`. See the [Kavita guide](../install/kavita.md) for a
 complete isolated environment.
 
+For HTTPS reader and API upstreams, nginx verifies the certificate chain and
+the hostname in the upstream URL. If your upstream uses a private CA, include
+that CA alongside the public roots in the proxy container's
+`/etc/ssl/certs/ca-certificates.crt`. A certificate or hostname mismatch
+returns HTTP 502.
+
 ## Translation runtime settings
 
 These variables are the supported operator-facing part of the low-level image
@@ -109,7 +115,7 @@ configuration.
 | `BT_TIMEOUT` | `60` | Per-provider-call timeout in seconds. |
 | `BT_MAX_UPSTREAM_INFLIGHT` | `2` | Process-wide provider concurrency cap. |
 | `BT_UPSTREAM_QUEUE_TIMEOUT` | `15` | Wait for a provider slot before `503`. |
-| `BT_GLOSSARY_MAX_TERMS_IN_PROMPT` | `50` | Maximum matching glossary terms injected into translation prompt. |
+| `BT_GLOSSARY_MAX_TERMS_IN_PROMPT` | `50` | Maximum glossary terms included per provider prompt. Matching is case-insensitive against the source segments and their supplied context, before applying this limit. |
 | `BT_GLOSSARY_MAX_ENTRIES` | `200` | Maximum glossary terms per reader and book. |
 | `BT_GLOSSARY_MAX_TENANT_ENTRIES` | `5000` | Maximum glossary terms per reader across all books. Book ids are client metadata, so this bounds total glossary storage. |
 | `BT_GLOSSARY_MAX_TERM_CHARS` | `200` | Maximum characters in one glossary source or target term. |

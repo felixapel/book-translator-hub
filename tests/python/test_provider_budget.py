@@ -209,7 +209,7 @@ class ProviderBudgetTests(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"content": [{"type": "text", "text": "traducido"}]}
+                return {"stop_reason": "end_turn", "content": [{"type": "text", "text": "traducido"}]}
 
             def close(self):
                 return None
@@ -273,7 +273,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def json(self):
                 return {
-                    "choices": [{"message": {"content": "local result"}}]
+                    "choices": [{"finish_reason": "stop", "message": {"content": "local result"}}]
                 }
 
             def close(self):
@@ -826,6 +826,7 @@ class ProviderBudgetTests(unittest.TestCase):
                     ],
                 }
                 self._body = {
+                    "stop_reason": "end_turn",
                     "content": [{
                         "type": "text",
                         "text": translator.json.dumps(envelope),
@@ -887,7 +888,7 @@ class ProviderBudgetTests(unittest.TestCase):
                         ],
                     })
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self):
@@ -958,7 +959,7 @@ class ProviderBudgetTests(unittest.TestCase):
                     calls.append(f"single:{user_content}")
                     output = f"translated:{user_content}"
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self):
@@ -1017,7 +1018,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def __init__(self, output):
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self):
@@ -1086,7 +1087,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def json(self):
                 return {
-                    "choices": [{"message": {"content": "not-json"}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": "not-json"}}],
                 }
 
         class AnthropicResponse:
@@ -1101,6 +1102,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def json(self):
                 return {
+                    "stop_reason": "end_turn",
                     "content": [{"type": "text", "text": self.output}],
                 }
 
@@ -1168,7 +1170,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def json(self):
                 return {
-                    "choices": [{"message": {"content": "not-json"}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": "not-json"}}],
                 }
 
         def malformed_provider(*_args, **_kwargs):
@@ -1213,7 +1215,7 @@ class ProviderBudgetTests(unittest.TestCase):
 
             def __init__(self, output):
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self):

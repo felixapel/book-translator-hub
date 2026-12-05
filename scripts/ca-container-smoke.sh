@@ -93,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
                 })
             else:
                 content = "translated:" + user
-            body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+            body = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": content}}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

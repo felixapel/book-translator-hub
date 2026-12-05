@@ -14,28 +14,10 @@ Covers:
 
 Run with: python3 -m tests.python.test_hardening
 """
-import os, sys, json, subprocess, tempfile
+import os, sys, json, subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-
-# Same env-var contract as tests.python.test_translation.
-os.environ["DB_PATH"] = os.path.join(tempfile.gettempdir(), "bt_test_translations.db")
-os.environ["BT_CACHE_DIR"] = tempfile.gettempdir()  # for /cache/cleanup auth token
-os.environ["LLM_PROVIDER"] = "local"
-os.environ["LLM_MODEL"] = "fake-model"
-os.environ["LLM_FALLBACK_PROVIDER"] = "minimax"
-os.environ["LLM_FALLBACK_MODEL"] = "fake-fallback"
-os.environ["LLM_FALLBACK_API_KEY"] = "x" * 20
-os.environ["BT_MAX_CONCURRENT"] = "2"
-os.environ["BT_BATCH_SIZE"] = "3"
-os.environ["BT_AUTH_MODE"] = "disabled"
-os.environ["BT_ALLOW_INSECURE_AUTH"] = "true"
-for f in (os.environ["DB_PATH"], os.environ["DB_PATH"] + "-wal", os.environ["DB_PATH"] + "-shm"):
-    try:
-        os.remove(f)
-    except OSError:
-        pass
 
 import ipaddress
 
@@ -123,11 +105,11 @@ def run():
     # Path 2: BT_API_TOKEN unset. The endpoint must STILL require auth
     # via the auto-generated /app/data/cleanup_token (or in-memory fallback
     # if the file system refuses writes). In the test environment, the
-    # data dir is /tmp/bt_test_translations.db's dir, which is writable.
+    # The suite's private data directory is writable.
     # We monkeypatch the token to a known value so we can assert behaviour.
     server.API_TOKEN = ""
     server._cleanup_token_cache = None
-    server._CLEANUP_TOKEN_PATH = Path(tempfile.gettempdir()) / "bt_test_cleanup_token"
+    server._CLEANUP_TOKEN_PATH = Path(os.environ["BT_CACHE_DIR"]) / "bt_test_cleanup_token"
     if server._CLEANUP_TOKEN_PATH.exists():
         server._CLEANUP_TOKEN_PATH.unlink()
     # Set a known token by writing the file directly. This simulates a
@@ -323,7 +305,7 @@ def run():
     # to trusting or grouping the wrong clients.
     invalid_env = os.environ.copy()
     invalid_env["BT_TRUSTED_PROXIES"] = "definitely-not-a-cidr"
-    invalid_env["DB_PATH"] = os.path.join(tempfile.gettempdir(), "bt_invalid_proxy.db")
+    invalid_env["DB_PATH"] = os.path.join(os.environ["BT_CACHE_DIR"], "bt_invalid_proxy.db")
     invalid_proxy = subprocess.run(
         [sys.executable, "-c", "import server"],
         cwd=ROOT,

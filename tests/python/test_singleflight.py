@@ -351,7 +351,7 @@ class TranslatorSingleFlightTests(unittest.TestCase):
 
             def __init__(self, output):
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self):

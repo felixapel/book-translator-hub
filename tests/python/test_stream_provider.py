@@ -115,6 +115,60 @@ class StreamProviderTests(unittest.TestCase):
             budget=budget(), **kwargs,
         ))
 
+    def test_explicit_stop_signal_completes_stream_without_done_sentinel(self):
+        chunks = [*sse("complete", done=False),
+                  b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n']
+        primary, fallback = self.providers(translator._Provider("local", "m", ""))
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse(chunks)
+        ):
+            self.assertEqual(self.run_stream(), [("complete", "local")])
+
+    def test_partial_or_truncated_output_never_completes(self):
+        partial = sse("partial", done=False)
+        for ending in ([], [b"data: invalid\n\n", *sse()], [
+            b'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n', *sse(),
+        ]):
+            with self.subTest(ending=ending):
+                primary, fallback = self.providers(translator._Provider("local", "m", ""))
+                with primary, fallback, mock.patch.object(
+                    translator, "_provider_post", return_value=StreamResponse(partial + ending)
+                ):
+                    with self.assertRaises(translator.ProviderUnavailableError) as error:
+                        self.run_stream()
+                    self.assertEqual(error.exception.error_code, "provider_stream_interrupted")
+
+    def test_json_adapters_reject_truncated_completions(self):
+        for name, adapter, body in (
+            ("local", translator._translate_openai, {"choices": [
+                {"message": {"content": "partial"}, "finish_reason": "length"}
+            ]}),
+            ("anthropic", translator._translate_anthropic, {
+                "content": [{"type": "text", "text": "partial"}], "stop_reason": "max_tokens"
+            }),
+        ):
+            with self.subTest(name=name), mock.patch.object(
+                translator, "_provider_post", return_value=JsonResponse(body)
+            ):
+                with self.assertRaises(ValueError):
+                    adapter(translator._Provider(name, "m", ""), "source", "system", 2, 20, budget())
+
+    def test_json_adapters_require_explicit_completion(self):
+        for marker in ({}, {"finish_reason": None}):
+            choice = {"message": {"content": "partial"}, **marker}
+            with self.subTest(openai=marker), mock.patch.object(
+                translator, "_provider_post", return_value=JsonResponse({"choices": [choice]})
+            ), self.assertRaises(ValueError):
+                translator._translate_openai(translator._Provider("local", "m", ""),
+                                             "source", "system", 2, 20, budget())
+        for marker in ({}, {"stop_reason": None}):
+            body = {"content": [{"type": "text", "text": "partial"}], **marker}
+            with self.subTest(anthropic=marker), mock.patch.object(
+                translator, "_provider_post", return_value=JsonResponse(body)
+            ), self.assertRaises(ValueError):
+                translator._translate_anthropic(translator._Provider("anthropic", "m", "key"),
+                                                "source", "system", 2, 20, budget())
+
     def test_non_streaming_provider_needs_only_one_upstream_slot(self):
         primary = translator._Provider("anthropic", "claude-test", "key")
         patch_primary, patch_fallback = self.providers(primary)
@@ -129,7 +183,7 @@ class StreamProviderTests(unittest.TestCase):
                 translator,
                 "_provider_post",
                 return_value=JsonResponse(
-                    {"content": [{"type": "text", "text": "La casa es roja."}]}
+                    {"stop_reason": "end_turn", "content": [{"type": "text", "text": "La casa es roja."}]}
                 ),
             ),
         ):

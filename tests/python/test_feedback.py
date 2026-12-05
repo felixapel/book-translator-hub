@@ -29,6 +29,14 @@ class FeedbackStorageTests(unittest.TestCase):
     def setUp(self):
         self._tmp, self._env = _temp_db()
 
+    def test_warm_reads_use_one_connection_and_reopen_replaced_database(self):
+        feedback.get_summary("tenant", "book")
+        with mock.patch.object(feedback, "_connect", wraps=feedback._connect) as connect:
+            feedback.get_summary("tenant", "book")
+            self.assertEqual(connect.call_count, 1)
+        os.replace(os.environ["DB_PATH"], os.environ["DB_PATH"] + ".bak")
+        feedback.get_summary("tenant", "book")
+
     def tearDown(self):
         self._env.stop()
         self._tmp.cleanup()

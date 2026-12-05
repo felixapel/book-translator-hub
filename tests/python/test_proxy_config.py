@@ -163,6 +163,19 @@ class ProxyConfigRendererTests(unittest.TestCase):
                 self.assertEqual(output.read_text(), "retained nginx configuration")
                 self.assertEqual(browser_output.read_text(), "retained browser configuration")
 
+    def test_proxy_verifies_upstream_tls_and_streams_reader_uploads(self):
+        result, output, _ = self.render({"CWA_UPSTREAM": "https://reader.example.test"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = output.read_text()
+        self.assertIn("proxy_ssl_verify on;", rendered)
+        self.assertIn("proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;", rendered)
+        self.assertIn("proxy_request_buffering off;", rendered.split("location / {")[1])
+
+    def test_custom_cookie_name_is_a_literal_match(self):
+        result, output, _ = self.render({"BT_SESSION_COOKIE_NAME": "__Host-bt+session"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("(__Host-bt+session=", output.read_text())
+
     def test_valid_contract_renders_only_validated_values(self):
         result, output, browser_output = self.render()
 

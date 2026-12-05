@@ -14,10 +14,10 @@ from urllib.parse import urlsplit
 
 if __package__:
     from .edge_trust import parse_edge_trusted_proxies
-    from .header_contract import validate_reader_identity_header
+    from .header_contract import session_cookie_name, validate_reader_identity_header
 else:
     from edge_trust import parse_edge_trusted_proxies
-    from header_contract import validate_reader_identity_header
+    from header_contract import session_cookie_name, validate_reader_identity_header
 
 
 EX_CONFIG = 78
@@ -26,7 +26,6 @@ _HOSTNAME_RE = re.compile(
 )
 _SIZE_RE = re.compile(r"^[1-9][0-9]{0,9}[kKmMgG]?$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
 _PROXY_NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _BROWSER_CONFIG_PATH_RE = re.compile(
     r"^/tmp/nginx/browser-config(?:-[a-z][a-z0-9_-]{0,31})?\.json$"
@@ -136,19 +135,10 @@ def _validated_header_name(env: Mapping[str, str], name: str) -> str:
 def _validated_session_cookie_name(
     env: Mapping[str, str], *, secure: bool
 ) -> str:
-    default = "__Host-bt-session" if secure else "bt-session"
-    value = env.get("BT_SESSION_COOKIE_NAME", "") or default
-    if (
-        not isinstance(value, str)
-        or value != value.strip()
-        or not value.isascii()
-        or not _COOKIE_NAME_RE.fullmatch(value)
-        or secure != value.startswith("__Host-")
-    ):
-        raise ProxyConfigError(
-            "BT_SESSION_COOKIE_NAME must match the public origin security boundary"
-        )
-    return value
+    try:
+        return session_cookie_name(env.get("BT_SESSION_COOKIE_NAME"), secure=secure)
+    except ValueError as exc:
+        raise ProxyConfigError(str(exc)) from None
 
 
 def _validated_proxy_namespace(env: Mapping[str, str]) -> str:
@@ -429,7 +419,11 @@ def render(template_path: Path, output_path: Path, env: Mapping[str, str]) -> No
         ),
         "${BT_PUBLIC_SCHEME}": public_scheme,
         "${BT_PUBLIC_HOST}": public_host,
-        "${BT_SESSION_COOKIE_NAME}": session_cookie_name,
+        # Encode punctuation as PCRE hex literals inside the nginx quoted string.
+        "${BT_SESSION_COOKIE_NAME}": "".join(
+            c if c.isalnum() or c in "_-" else rf"\\x{ord(c):02x}"
+            for c in session_cookie_name
+        ),
         "${BT_API_COOKIE_SOURCE}": {
             "cwa_session": "$http_cookie",
             "reader_session": f"$bt{proxy_namespace}_session_cookie",

@@ -36,7 +36,7 @@ python3 -m coverage run --branch --source=. \
   --omit='.venv/*,tests/*,tools/*' -m unittest discover -v tests/python
 python3 -m coverage report --precision=1 --show-missing --fail-under=60
 git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-bash -n btctl install_unraid.sh scripts/*.sh
+git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
 node -c static/translator.js
 node -c static/loader.js
 npm ci

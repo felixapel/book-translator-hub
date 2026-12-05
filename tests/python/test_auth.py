@@ -726,6 +726,23 @@ class CWASessionAuthenticationTests(unittest.TestCase):
 
         get.assert_not_called()
 
+    def test_authority_transport_applies_remaining_time_to_buffered_reads(self):
+        import socket
+        from deadline_http import AuthorityDeadline, _DeadlineSocket
+
+        reader, writer = socket.socketpair()
+        self.addCleanup(reader.close)
+        self.addCleanup(writer.close)
+        clock = mock.Mock(return_value=4.75)
+        wrapped = _DeadlineSocket(reader, AuthorityDeadline(5, clock), 2)
+        with wrapped.makefile("rb") as stream:
+            writer.sendall(b"ok")
+            self.assertEqual(stream.read(2), b"ok")
+            self.assertAlmostEqual(reader.gettimeout(), 0.25)
+            clock.return_value = 5
+            with self.assertRaises(TimeoutError):
+                stream.read(1)
+
     def test_default_transport_ignores_environment_proxies_and_closes_session(self):
         response = FakeResponse()
         fake_session = mock.Mock()

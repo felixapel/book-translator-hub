@@ -384,7 +384,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             "python3 -m coverage erase",
             "python3 -m coverage run --branch --source=. --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .",
             "python3 -m coverage report --precision=1 --show-missing --fail-under=\"$BT_COVERAGE_FAIL_UNDER\"",
-            "bash -n btctl install_unraid.sh scripts/*.sh",
+            "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
             "npm ci",
             "npm audit --audit-level=high",
             "npm test",

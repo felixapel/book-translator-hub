@@ -14,10 +14,10 @@ import hashlib
 import logging
 import os
 import sqlite3
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cache import connect_metadata_table
 from envconfig import env_int
 
 log = logging.getLogger("book-translator.feedback")
@@ -31,9 +31,6 @@ FEEDBACK_MAX_TENANT_ENTRIES = env_int("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000)
 
 RATING_UP = 1
 RATING_DOWN = -1
-
-_init_lock = threading.Lock()
-
 
 def _db_path() -> Path:
     return Path(os.getenv("DB_PATH", "translations.db"))
@@ -70,10 +67,7 @@ def _normalize_rating(value: object) -> int:
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(_db_path()), timeout=5.0)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
+    return connect_metadata_table(_db_path(), FEEDBACK_TABLE, _ensure_schema)
 
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
@@ -90,23 +84,12 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def _ensure_init() -> None:
-    with _init_lock:
-        conn = _connect()
-        try:
-            _ensure_schema(conn)
-            conn.commit()
-        finally:
-            conn.close()
-
-
 def record_feedback(
     tenant: str, book_id: str, para_key: str, rating: object
 ) -> dict[str, object]:
     """Insert or replace one paragraph rating. Returns the stored record."""
     key = _normalize_key(para_key)
     score = _normalize_rating(rating)
-    _ensure_init()
     conn = _connect()
     try:
         # Count and write in one write transaction so concurrent requests
@@ -156,7 +139,6 @@ def record_feedback(
 
 def get_summary(tenant: str, book_id: str) -> dict[str, int]:
     """Return rating totals for one tenant/book: up/down/total/score."""
-    _ensure_init()
     conn = _connect()
     try:
         rows = conn.execute(
