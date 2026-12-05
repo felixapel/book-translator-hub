@@ -914,6 +914,7 @@ class HubBtctlTests(unittest.TestCase):
                 for reader in sources
             }
 
+            source_paths = [split_source(root, reader, docker) for reader in sources]
             with mock.patch.object(migration, "_sources", return_value=sources), \
                     mock.patch.object(
                         migration, "_verify_source_containers", return_value=statuses
@@ -922,7 +923,7 @@ class HubBtctlTests(unittest.TestCase):
                     config,
                     plan,
                     root,
-                    [root / "split-cwa-state", root / "split-kavita-state"],
+                    source_paths,
                 )
 
             self.assertFalse([call for call in docker.calls if call[0] == "stop"])

@@ -19,6 +19,7 @@ from btctl_core import (
     DeploymentPlan,
     InstallConfig,
     parse_env_text,
+    unraid_lock_directory,
     release_identity_from_checkout,
 )
 from btctl_compose import ComposeAdopter, ComposeInstaller, InstallError
@@ -45,8 +46,6 @@ from btctl_unraid import UnraidAdopter, UnraidInstaller
 EX_USAGE = 64
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_UNRAID_LOCK_DIRECTORY = Path("/run/cwa-translate-btctl-locks")
-_CONTAINER_LOCK_DIRECTORY = Path("/run/btctl-lock")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -291,39 +290,7 @@ def _docker_for(config: InstallConfig) -> DockerCLI:
         for name in ("DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
             os.environ.pop(name, None)
         os.environ["DOCKER_HOST"] = "unix:///var/run/docker.sock"
-        containerized = bool(os.environ.get("BTCTL_EXPECTED_REVISION"))
-        lock_directory = (
-            _CONTAINER_LOCK_DIRECTORY if containerized else _UNRAID_LOCK_DIRECTORY
-        )
-        if containerized:
-            if os.environ.get("BTCTL_LOCK_DIRECTORY") != str(lock_directory):
-                raise ConfigError("container lifecycle lock directory is invalid")
-        else:
-            os.environ.pop("BTCTL_LOCK_DIRECTORY", None)
-            try:
-                lock_directory.mkdir(mode=0o700)
-            except FileExistsError:
-                pass
-            except OSError as exc:
-                raise ConfigError(
-                    "the Unraid lifecycle lock directory could not be created"
-                ) from exc
-        try:
-            lock_metadata = lock_directory.lstat()
-        except OSError as exc:
-            raise ConfigError(
-                "the Unraid lifecycle lock directory is unavailable"
-            ) from exc
-        if (
-            not stat.S_ISDIR(lock_metadata.st_mode)
-            or stat.S_ISLNK(lock_metadata.st_mode)
-            or lock_metadata.st_uid != 0
-            or stat.S_IMODE(lock_metadata.st_mode) != 0o700
-        ):
-            raise ConfigError(
-                "the Unraid lifecycle lock directory must be root-owned mode 0700"
-            )
-        os.environ["BTCTL_LOCK_DIRECTORY"] = str(lock_directory)
+        os.environ["BTCTL_LOCK_DIRECTORY"] = str(unraid_lock_directory())
     else:
         os.environ.pop("BTCTL_LOCK_DIRECTORY", None)
     return DockerCLI()

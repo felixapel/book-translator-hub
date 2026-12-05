@@ -412,6 +412,26 @@ class ProviderReconfigureTests(unittest.TestCase):
             )
             self.assertFalse(paths["journal"].exists())
 
+    def test_rollback_cleanup_can_resume_after_snapshot_deletion(self):
+        for recovering in (False, True):
+            with self.subTest(recovering=recovering), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                docker = ReconfigureDocker(fail_first_provider_probe=not recovering)
+                old_values, _, _, old_state = self.installed(root, docker)
+                config, plan = self.rotated_key_config(old_values)
+                interrupted = PartialCleanupFailReconfigurer(docker, delete_count=2)
+                if recovering:
+                    self.seed_key_rotation_journal(interrupted, config, plan, old_state, "replacing")
+                with self.assertRaises((InstallError, OSError)):
+                    interrupted.reconfigure(config, plan)
+                paths = interrupted._artifact_paths(config)
+                self.assertFalse(paths["old"].exists())
+                self.assertTrue(paths["journal"].exists())
+                result = ProviderReconfigurer(docker).reconfigure(config, plan)
+                self.assertEqual(result.config_fingerprint, plan.config_fingerprint)
+                self.assertIn("LLM_API_KEY=rotated-openai-secret", paths["active"].read_text())
+                self.assertFalse(paths["journal"].exists())
+
     def test_failed_new_provider_probe_restores_old_runtime_and_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

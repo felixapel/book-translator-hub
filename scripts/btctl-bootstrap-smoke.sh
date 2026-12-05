@@ -213,6 +213,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = b'{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *_args):
         pass
 
@@ -256,7 +268,7 @@ docker exec "$CWA_CONTAINER" python3 -c \
     printf 'BT_UNRAID_TEMPLATE_DIR=/boot/config/plugins/dockerMan/templates-user\n'
     printf 'LLM_PROVIDER=local\n'
     printf 'LLM_MODEL=smoke-model\n'
-    printf 'BT_LOCAL_URL=http://192.0.2.10:2819/v1/chat/completions\n'
+    printf 'BT_LOCAL_URL=http://%s:8083/v1/chat/completions\n' "$CWA_CONTAINER"
     printf 'LLM_API_KEY=\n'
 } >"$ENV_FILE"
 chmod 0600 "$ENV_FILE"
@@ -314,6 +326,8 @@ PY
 run_without_host_tooling \
     install --env "$ENV_FILE" --yes --json >"$TEMPORARY/install.json"
 
+sed -i 's/^LLM_MODEL=smoke-model$/LLM_MODEL=reconfigured-smoke-model/' "$ENV_FILE"
+
 if run_without_host_tooling \
     reconfigure --env "$ENV_FILE" --json \
     >"$TEMPORARY/reconfigure-preview.json" \
@@ -335,24 +349,18 @@ assert preview["role"] == "api", preview
 assert "requires --yes" in Path(sys.argv[3]).read_text(encoding="utf-8")
 PY
 
-if run_without_host_tooling \
-    reconfigure --env "$ENV_FILE" --yes --json \
-    >"$TEMPORARY/reconfigure-apply.json" \
-    2>"$TEMPORARY/reconfigure-apply.err"; then
-    echo "fallback reconfigure apply unexpectedly changed an unchanged provider" >&2
-    exit 1
-else
-    status=$?
-fi
-python3 - "$status" "$TEMPORARY/reconfigure-apply.err" <<'PY'
+run_without_host_tooling \
+    reconfigure --env "$ENV_FILE" --yes --json >"$TEMPORARY/reconfigure-apply.json"
+python3 - "$TEMPORARY/install.json" "$TEMPORARY/reconfigure-apply.json" <<'PYTHON'
+import json
 import sys
 from pathlib import Path
 
-assert int(sys.argv[1]) == 64, sys.argv[1]
-assert "provider configuration is already current" in Path(sys.argv[2]).read_text(
-    encoding="utf-8"
-)
-PY
+before, after = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
+assert after["install_id"] == before["install_id"]
+assert after["resources"]["api"]["id"] != before["resources"]["api"]["id"]
+assert after["resources"]["proxy"]["id"] == before["resources"]["proxy"]["id"]
+PYTHON
 
 run_without_host_tooling \
     doctor --env "$ENV_FILE" --json >"$TEMPORARY/doctor.json"

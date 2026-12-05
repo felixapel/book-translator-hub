@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import copy
+from contextlib import contextmanager
 import fcntl
 import re
 import shutil
@@ -1206,8 +1207,8 @@ class HubUninstaller:
 class _TopologyLocks:
     """Acquire every distinct lifecycle lock target in deterministic path order."""
 
-    def __init__(self, state_dirs: list[Path]):
-        self.targets = operation_lock_targets(state_dirs)
+    def __init__(self, profiles: Mapping[Path, str]):
+        self.targets = operation_lock_targets(profiles)
         self.descriptors: list[int] = []
 
     def __enter__(self):
@@ -1259,6 +1260,20 @@ class HubTopologyMigration:
         if not candidate.is_absolute() or candidate == Path("/") or ".." in candidate.parts:
             raise ConfigError("--from-state must be an absolute state directory or state.json")
         return candidate
+
+    @contextmanager
+    def _source_locks(self, config: HubInstallConfig, paths: list[Path]):
+        def read_profiles():
+            return {path: StateStore(path).load().install_profile for path in paths}
+
+        source_profiles = read_profiles()
+        hub = Path(config.state_dir)
+        if hub in source_profiles:
+            raise InstallError("migration source and hub state directories overlap")
+        with _TopologyLocks({hub: config.install_profile, **source_profiles}):
+            if read_profiles() != source_profiles:
+                raise InstallError("migration source profiles changed during locking")
+            yield
 
     def _sources(
         self, config: HubInstallConfig, source_paths: list[Path]
@@ -1499,8 +1514,7 @@ class HubTopologyMigration:
                 "topology migration must run as root to preserve private source credentials"
             )
         normalized = [self._state_directory(path) for path in source_paths]
-        lock_paths = [Path(config.state_dir), *normalized]
-        with _TopologyLocks(lock_paths):
+        with self._source_locks(config, normalized):
             ensure_directory_durable(Path(config.state_dir))
             data_root = Path(config.data_dir)
             ensure_directory_durable(data_root, enforce_existing_mode=False)
@@ -1645,7 +1659,7 @@ class HubTopologyMigration:
             for source in preview_sources.values()
             if isinstance(source, dict)
         ]
-        with _TopologyLocks([Path(config.state_dir), *source_state_dirs]):
+        with self._source_locks(config, [self._state_directory(path) for path in source_state_dirs]):
             journal = self._load_journal(config)
             if journal.get("migration_id") != preview.get("migration_id"):
                 raise InstallError("topology migration journal changed during rollback")

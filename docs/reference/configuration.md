@@ -81,6 +81,11 @@ that CA alongside the public roots in the proxy container's
 `/etc/ssl/certs/ca-certificates.crt`. A certificate or hostname mismatch
 returns HTTP 502.
 
+Synchronous OpenAI-compatible endpoints must return `finish_reason: "stop"`.
+Anthropic-compatible endpoints must return `stop_reason` set to `end_turn` or
+`stop_sequence`. Interrupted or truncated completions produce an error and
+leave the translation cache available for a fresh attempt.
+
 ## Translation runtime settings
 
 These variables are the supported operator-facing part of the low-level image

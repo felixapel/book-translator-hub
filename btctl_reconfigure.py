@@ -370,7 +370,7 @@ class ProviderReconfigurer:
         }
         if (
             not isinstance(payload, dict)
-            or set(payload) != expected
+            or set(payload) not in (expected, expected | {"restored_api_id"})
             or payload.get("schema_version") != 1
             or payload.get("role") != "api"
             or not isinstance(payload.get("old_api_id"), str)
@@ -384,12 +384,16 @@ class ProviderReconfigurer:
             )
             or payload.get("status") not in {
                 "prepared", "replacing", "verified", "rolling-back",
-                "rollback-failed",
+                "rollback-failed", "rollback-verified",
             }
         ):
             raise InstallError(
                 "provider reconfiguration journal has an unsupported contract"
             )
+        if payload["status"] == "rollback-verified" and (
+            not isinstance(payload.get("restored_api_id"), str) or not payload["restored_api_id"]
+        ):
+            raise InstallError("provider rollback journal lacks the restored API identity")
         return payload
 
     def _recover_if_needed(
@@ -437,17 +441,38 @@ class ProviderReconfigurer:
                 raise InstallError(
                     "committed provider reconfiguration API identity is missing"
                 )
-            live = _container_environment(container)
+            environment = self._verified_active_environment(config, paths, journal, "new")
             desired = config.api_environment()
-            if any(live.get(key) != value for key, value in desired.items()):
-                raise InstallError(
-                    "committed provider reconfiguration runtime does not match state"
-                )
-            self._verify_api(config, plan, state, container, live)
+            if any(environment.get(key) != value for key, value in desired.items()):
+                raise InstallError("committed provider reconfiguration differs from the requested environment")
+            self._verify_api(config, plan, state, container, environment)
             self.docker.probe_providers(api_name)
             _probe_runtime_dependencies(self.docker, config, plan)
             self._cleanup(paths)
             return state, True
+
+        # Older journals can survive a rollback state commit with no snapshots.
+        legacy_restored = (
+            journal["status"] in {"rolling-back", "rollback-failed"}
+            and state.resources["api"].get("id") != journal["old_api_id"]
+        )
+        if journal["status"] == "rollback-verified" or legacy_restored:
+            restored_id = (
+                state.resources["api"]["id"] if legacy_restored else journal["restored_api_id"]
+            )
+            if (
+                state.config_fingerprint != journal["old_config_fingerprint"]
+                or state.resources["api"].get("id") not in (journal["old_api_id"], restored_id)
+                or container is None
+                or container.get("Id") != restored_id
+            ):
+                raise InstallError("restored provider API identity does not match rollback evidence")
+            environment = self._verified_active_environment(config, paths, journal, "old")
+            self._verify_api(config, plan, state, container, environment)
+            self.docker.probe_providers(api_name)
+            _probe_runtime_dependencies(self.docker, config, plan)
+            restored_state = self._commit_rollback(config, state, restored_id, paths, journal)
+            return restored_state, False
 
         snapshots: dict[str, str] = {}
         for key in ("old", "new"):
@@ -481,12 +506,36 @@ class ProviderReconfigurer:
         restored = self._start_api(config, plan, state, paths["active"])
         old_environment = _parse_raw_environment(snapshots["old"])
         self._verify_api(config, plan, state, restored, old_environment)
+        restored_state = self._commit_rollback(config, state, restored["Id"], paths, journal)
+        return restored_state, False
+
+    @staticmethod
+    def _verified_active_environment(
+        config: InstallConfig, paths: dict[str, Path], journal: dict, side: str
+    ) -> dict[str, str]:
+        try:
+            text = read_private_text(
+                Path(config.state_dir), paths["active"].name, label="active API environment"
+            )
+        except ConfigError as exc:
+            raise InstallError("active API environment is not trustworthy") from exc
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != journal[f"{side}_snapshot_sha256"]:
+            raise InstallError("active API environment differs from the verified snapshot")
+        return _parse_raw_environment(text)
+
+    def _commit_rollback(
+        self, config: InstallConfig, state: DeploymentState, restored_id: str,
+        paths: dict[str, Path], journal: dict,
+    ) -> DeploymentState:
+        journal["restored_api_id"] = restored_id
+        journal["status"] = "rollback-verified"
+        self._save_journal(paths["journal"], journal)
         resources = copy.deepcopy(state.resources)
-        resources["api"]["id"] = restored["Id"]
+        resources["api"]["id"] = restored_id
         restored_state = replace(state, resources=resources)
         StateStore(Path(config.state_dir)).save(restored_state)
         self._cleanup(paths)
-        return restored_state, False
+        return restored_state
 
     @staticmethod
     def _cleanup(paths: dict[str, Path]) -> None:
@@ -611,15 +660,15 @@ class ProviderReconfigurer:
                 self._verify_api(
                     config, plan, state, restored, current_environment
                 )
-                resources = copy.deepcopy(state.resources)
-                resources["api"]["id"] = restored["Id"]
-                StateStore(Path(config.state_dir)).save(
-                    replace(state, resources=resources)
-                )
-                self._cleanup(paths)
+                self._commit_rollback(config, state, restored["Id"], paths, journal)
             except BaseException as rollback_exc:
-                journal["status"] = "rollback-failed"
-                self._save_journal(paths["journal"], journal)
+                if journal["status"] != "rollback-verified":
+                    journal["status"] = "rollback-failed"
+                    self._save_journal(paths["journal"], journal)
+                else:
+                    raise InstallError(
+                        "restored provider API is verified but rollback finalization is pending"
+                    ) from rollback_exc
                 raise InstallError(
                     "provider reconfiguration and automatic rollback both failed; "
                     "private recovery evidence was retained"

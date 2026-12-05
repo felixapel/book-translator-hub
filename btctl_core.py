@@ -258,6 +258,45 @@ def read_private_text(directory: Path, filename: str, *, label: str) -> str:
             os.close(directory_fd)
 
 
+_UNRAID_LOCK_DIRECTORY = Path("/run/cwa-translate-btctl-locks")
+_CONTAINER_LOCK_DIRECTORY = Path("/run/btctl-lock")
+
+
+def unraid_lock_directory() -> Path:
+    containerized = bool(os.environ.get("BTCTL_EXPECTED_REVISION"))
+    lock_directory = (
+        _CONTAINER_LOCK_DIRECTORY if containerized else _UNRAID_LOCK_DIRECTORY
+    )
+    if containerized:
+        if os.environ.get("BTCTL_LOCK_DIRECTORY") != str(lock_directory):
+            raise ConfigError("container lifecycle lock directory is invalid")
+    else:
+        try:
+            lock_directory.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise ConfigError(
+                "the Unraid lifecycle lock directory could not be created"
+            ) from exc
+    try:
+        lock_metadata = lock_directory.lstat()
+    except OSError as exc:
+        raise ConfigError(
+            "the Unraid lifecycle lock directory is unavailable"
+        ) from exc
+    if (
+        not stat.S_ISDIR(lock_metadata.st_mode)
+        or stat.S_ISLNK(lock_metadata.st_mode)
+        or lock_metadata.st_uid != 0
+        or stat.S_IMODE(lock_metadata.st_mode) != 0o700
+    ):
+        raise ConfigError(
+            "the Unraid lifecycle lock directory must be root-owned mode 0700"
+        )
+    return lock_directory
+
+
 def operation_lock_target(state_dir: Path) -> Path:
     """Resolve the lock directory used by every lifecycle operation."""
     container_lock = os.environ.get("BTCTL_LOCK_DIRECTORY", "")
@@ -273,12 +312,13 @@ def operation_lock_target(state_dir: Path) -> Path:
     return Path(state_dir).parent
 
 
-def operation_lock_targets(state_dirs: list[Path]) -> list[Path]:
-    """Resolve, canonicalize, deduplicate, and order lifecycle lock targets."""
+def operation_lock_targets(profiles: Mapping[Path, str]) -> list[Path]:
+    """Resolve each installation's normal lifecycle lock, including mixed profiles."""
+    native_lock = unraid_lock_directory() if "unraid" in profiles.values() else None
     targets: set[Path] = set()
-    for path in state_dirs:
-        target = operation_lock_target(path)
-        if target.is_symlink():
+    for path, profile in profiles.items():
+        target = native_lock if profile == "unraid" else path.parent
+        if path.is_symlink() or target.is_symlink():
             raise ConfigError("lifecycle lock destination must not be a symbolic link")
         targets.add(target.resolve())
     return sorted(targets, key=str)
