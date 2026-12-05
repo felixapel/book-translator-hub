@@ -988,6 +988,9 @@ async function assertLegacyReasoningCacheIsRefreshed() {
             win.localStorage.setItem('bt_cache_v3_Spanish', JSON.stringify({
                 [scenario.legacyKey]: scenario.legacyTranslation
             }));
+            win.localStorage.setItem('bt_cache_v4_Spanish', JSON.stringify({
+                [scenario.legacyKey]: scenario.legacyTranslation
+            }));
             win.requestAnimationFrame = cb => setTimeout(cb, 0);
             let translationRequests = 0;
             win.fetch = async url => {
@@ -1017,8 +1020,10 @@ async function assertLegacyReasoningCacheIsRefreshed() {
                 scenario.translation, 'Only the fresh translation may be rendered');
             assert.strictEqual(win.localStorage.getItem('bt_cache_v3_Spanish'), null,
                 'Pre-sanitization text must not remain available for EPUB export');
+            assert.strictEqual(win.localStorage.getItem('bt_cache_v4_Spanish'), null,
+                'Legacy entries without a book invalidation namespace must be refreshed');
             win.dispatchEvent(new win.Event('pagehide'));
-            const saved = JSON.parse(win.localStorage.getItem('bt_cache_v4_Spanish'));
+            const saved = JSON.parse(win.localStorage.getItem('bt_cache_v5_Spanish'));
             assert.deepStrictEqual(Object.values(saved), [scenario.translation],
                 'Opt-in persistence must retain fresh translations including literal tags');
         } finally {

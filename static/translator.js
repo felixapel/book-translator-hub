@@ -163,7 +163,13 @@
     let prefetchEnabled = localStorage.getItem('bt_prefetch') === '1'; // default ON for zero-wait reading
     // Privacy decision scoped to this reader tab/book. Never restore it from
     // browser storage: every new book session starts with remote fallback off.
-    let allowCloudFallback = false;
+    let cloudFallbackBook = null;
+    function readerBookIsCurrent(scope = activePreferenceScope) {
+        return readerRouteActive && activePreferenceScope === scope && bookScopeId() === scope;
+    }
+    function cloudFallbackConsent(scope = activePreferenceScope) {
+        return cloudFallbackBook === scope && readerBookIsCurrent(scope);
+    }
     // Fetched from the authenticated API. Until this is known, translation is
     // fail-closed so book text cannot leave the browser without an honest UI.
     let providerPolicyState = null;
@@ -191,13 +197,14 @@
     // BOOK_TRANSLATOR.persistCache=true. Backend SQLite remains the durable,
     // server-side cache (and is tenant-isolated when identity auth is enabled).
     const PERSIST_CACHE = cfg.persistCache === true;
-    const CACHE_PREFIX = 'bt_cache_v4_';
-    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_'];
+    const CACHE_PREFIX = 'bt_cache_v5_';
+    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_'];
+    const GLOSSARY_REVISION_PREFIX = 'bt_glossary_revision_';
+    const glossaryRevisions = new Map();
     const CACHE_MAX_ENTRIES = 5000;      // safety cap to stay under the localStorage quota
 
-    // v2 keys omitted source context; v3 may hold unsanitized reasoning.
-    // Opaque keys cannot prove which values came from literal <think> source
-    // text, so start a fresh browser generation and consult the backend again.
+    // v2 omitted source context; v3 may hold unsanitized reasoning; v4 lacks
+    // a book namespace for invalidation. Refresh legacy entries via the backend.
     try {
         Object.keys(localStorage).filter(k =>
             LEGACY_CACHE_PREFIXES.some(prefix => k.startsWith(prefix)))
@@ -212,9 +219,16 @@
     function loadCacheForLang(lang) {
         if (!PERSIST_CACHE) return {};
         try {
-            const raw = localStorage.getItem(CACHE_PREFIX + lang);
-            if (raw) return JSON.parse(raw) || {};
+            return parseStoredCache(localStorage.getItem(CACHE_PREFIX + lang));
         } catch (e) { /* ignore corrupt/missing cache */ }
+        return {};
+    }
+
+    function parseStoredCache(raw) {
+        try {
+            const cache = JSON.parse(raw);
+            if (cache && typeof cache === 'object' && !Array.isArray(cache)) return cache;
+        } catch (e) { /* ignore corrupt cache */ }
         return {};
     }
 
@@ -227,28 +241,109 @@
     function persistCacheNow() {
         if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
         if (!PERSIST_CACHE) return;
+        let snapshot;
         try {
-            let toPersist = translatedParagraphs;
-            const keys = Object.keys(translatedParagraphs);
+            snapshot = cacheForPersistence();
+            let toPersist = snapshot;
+            const keys = Object.keys(snapshot);
             if (keys.length > CACHE_MAX_ENTRIES) {
                 // Object string-keys keep insertion order: keep the most recent N for localStorage.
                 toPersist = {};
-                for (const k of keys.slice(keys.length - CACHE_MAX_ENTRIES)) toPersist[k] = translatedParagraphs[k];
+                for (const k of keys.slice(keys.length - CACHE_MAX_ENTRIES)) toPersist[k] = snapshot[k];
             }
             localStorage.setItem(CACHE_PREFIX + TARGET_LANG, JSON.stringify(toPersist));
         } catch (e) {
             // Quota exceeded — drop the oldest half and retry once in localStorage,
             // preserving in-memory translatedParagraphs for active reading session.
             try {
-                const keys = Object.keys(translatedParagraphs);
+                if (!snapshot) return;
+                const keys = Object.keys(snapshot);
                 const trimmed = {};
-                for (const k of keys.slice(Math.floor(keys.length / 2))) trimmed[k] = translatedParagraphs[k];
+                for (const k of keys.slice(Math.floor(keys.length / 2))) trimmed[k] = snapshot[k];
                 localStorage.setItem(CACHE_PREFIX + TARGET_LANG, JSON.stringify(trimmed));
             } catch (e2) { /* give up persisting; in-memory cache still works */ }
         }
     }
 
     let translatedParagraphs = loadCacheForLang(TARGET_LANG); // hash -> text
+
+    function cacheBookPrefix(bookId) {
+        return hashText(JSON.stringify([READER_TYPE, bookId])) + ':';
+    }
+
+    function glossaryRevision(prefix) {
+        if (!glossaryRevisions.has(prefix)) {
+            let revision = '0';
+            try { revision = localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || revision; }
+            catch (e) { /* storage may be unavailable */ }
+            glossaryRevisions.set(prefix, revision);
+        }
+        return glossaryRevisions.get(prefix);
+    }
+
+    function pruneBookCache(cache, prefix, revision) {
+        const current = prefix + revision + ':';
+        let changed = false;
+        for (const key of Object.keys(cache)) {
+            if (key.startsWith(prefix) && !key.startsWith(current)) {
+                delete cache[key];
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    function cacheForPersistence() {
+        // A delayed storage event must not let this tab persist superseded
+        // translations. Read each stored marker once per persistence pass.
+        const revisions = new Map();
+        const snapshot = {};
+        for (const key of Object.keys(translatedParagraphs)) {
+            const prefix = key.slice(0, key.indexOf(':') + 1);
+            if (!prefix) continue;
+            if (!revisions.has(prefix)) {
+                revisions.set(prefix, localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || '0');
+            }
+            if (key.startsWith(prefix + revisions.get(prefix) + ':')) snapshot[key] = translatedParagraphs[key];
+        }
+        return snapshot;
+    }
+
+    function syncGlossaryRevision(prefix) {
+        let revision;
+        try { revision = localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || '0'; }
+        catch (e) { return false; }
+        if (glossaryRevisions.get(prefix) === revision) return false;
+        glossaryRevisions.set(prefix, revision);
+        pruneBookCache(translatedParagraphs, prefix, revision);
+        return true;
+    }
+
+    function invalidateBookCache(bookId) {
+        const prefix = cacheBookPrefix(bookId);
+        const revision = hashText(`${Date.now()}:${Math.random()}`);
+        glossaryRevisions.set(prefix, revision);
+        pruneBookCache(translatedParagraphs, prefix, revision);
+        // Revision markers contain no book text and are shared even when
+        // caching is memory-only. Publish independently of cache pruning.
+        let markerStored = false;
+        try {
+            localStorage.setItem(GLOSSARY_REVISION_PREFIX + prefix, revision);
+            markerStored = true;
+        } catch (e) { /* try again after freeing stale cached entries */ }
+        try {
+            for (const key of Object.keys(localStorage).filter(key => key.startsWith(CACHE_PREFIX))) {
+                const cache = parseStoredCache(localStorage.getItem(key));
+                if (pruneBookCache(cache, prefix, revision)) {
+                    localStorage.setItem(key, JSON.stringify(cache));
+                }
+            }
+        } catch (e) { /* in-memory invalidation still applies */ }
+        if (!markerStored) {
+            try { localStorage.setItem(GLOSSARY_REVISION_PREFIX + prefix, revision); }
+            catch (e) { /* in-memory invalidation still applies */ }
+        }
+    }
 
     // ── In-flight request control (responsive buttons + language switches) ──
     // `generation` is bumped whenever the user changes mode/language so that
@@ -333,10 +428,10 @@
             bookTranslator: 'Book Translator', modeLabel: 'Mode', sourceLabel: 'Source', targetLabel: 'Target',
             retryPage: 'Retry current page', debug: 'Debug',
             cloudFallback: 'Allow cloud fallback',
-            cloudPrivacy: 'Sends book text to the configured remote provider. This choice is not saved and applies only to this book tab.',
+            cloudPrivacy: 'Sends book text to the configured remote provider. This choice is not saved and applies only to the current book session in this tab.',
             cloudActive: 'Cloud translation is active: book text is sent to the configured remote primary provider.',
             cloudSecondary: 'Allow secondary remote fallback',
-            cloudSecondaryPrivacy: 'The primary provider is already remote. This additionally permits the configured remote fallback for this tab.',
+            cloudSecondaryPrivacy: 'The primary provider is already remote. This additionally permits the configured remote fallback for the current book session.',
             barPos: 'Position', posTop: 'Top', posBottom: 'Bottom', posReset: 'Reset to bottom', posMoveTop: 'Move to top', posMoveBottom: 'Move to bottom', posCustom: 'Free (dragged)', posDragHint: 'Touch or drag the bar anywhere to move it.',
             dbgQueue: 'Queue', dbgGen: 'Generation', dbgTrigger: 'Last trigger',
             stylePreset: 'Text style', presetDefault: 'Default', presetContrast: 'High contrast', presetLarge: 'Large text',
@@ -365,10 +460,10 @@
             bookTranslator: 'Book Translator', modeLabel: 'Modo', sourceLabel: 'Fuente', targetLabel: 'Destino',
             retryPage: 'Reintentar página actual', debug: 'Depuración',
             cloudFallback: 'Permitir fallback cloud',
-            cloudPrivacy: 'Envía texto del libro al proveedor remoto configurado. Esta elección no se guarda y solo aplica a esta pestaña del libro.',
+            cloudPrivacy: 'Envía texto del libro al proveedor remoto configurado. Esta elección no se guarda y solo se aplica a la sesión de lectura actual del libro en esta pestaña.',
             cloudActive: 'La traducción cloud está activa: el texto se envía al proveedor primario remoto configurado.',
             cloudSecondary: 'Permitir fallback remoto secundario',
-            cloudSecondaryPrivacy: 'El proveedor primario ya es remoto. Esto además permite el fallback remoto configurado durante esta pestaña.',
+            cloudSecondaryPrivacy: 'El proveedor primario ya es remoto. Esto también permite el fallback remoto configurado durante la sesión de lectura actual del libro.',
             barPos: 'Posición', posTop: 'Arriba', posBottom: 'Abajo', posReset: 'Restablecer abajo', posMoveTop: 'Mover arriba', posMoveBottom: 'Mover abajo', posCustom: 'Libre (arrastrada)', posDragHint: 'Arrastra la barra para moverla libremente.',
             dbgQueue: 'Cola', dbgGen: 'Generación', dbgTrigger: 'Último disparo',
             stylePreset: 'Estilo de texto', presetDefault: 'Predeterminado', presetContrast: 'Alto contraste', presetLarge: 'Texto grande',
@@ -397,10 +492,10 @@
             bookTranslator: 'Traducteur de livres', modeLabel: 'Mode', sourceLabel: 'Source', targetLabel: 'Cible',
             retryPage: 'Réessayer la page actuelle', debug: 'Débogage',
             cloudFallback: 'Autoriser le fallback cloud',
-            cloudPrivacy: 'Envoie le texte du livre au fournisseur distant configuré. Ce choix n’est pas enregistré et s’applique uniquement à cet onglet du livre.',
+            cloudPrivacy: 'Envoie le texte du livre au fournisseur distant configuré. Ce choix n’est pas enregistré et s’applique uniquement à la session de lecture actuelle de ce livre dans cet onglet.',
             cloudActive: 'Traduction cloud active : le texte du livre est envoyé au fournisseur distant principal configuré.',
             cloudSecondary: 'Autoriser le fallback distant secondaire',
-            cloudSecondaryPrivacy: 'Le fournisseur principal est déjà distant. Cela autorise en plus le fallback distant configuré pendant cet onglet.',
+            cloudSecondaryPrivacy: 'Le fournisseur principal est déjà distant. Cela autorise aussi le fallback distant configuré pour la session de lecture actuelle de ce livre.',
             barPos: 'Position', posTop: 'Haut', posBottom: 'Bas', posReset: 'Réinitialiser en bas', posMoveTop: 'Déplacer en haut', posMoveBottom: 'Déplacer en bas', posCustom: 'Libre (déplacée)', posDragHint: 'Touchez ou faites glisser la barre pour la déplacer.',
             dbgQueue: 'File', dbgGen: 'Génération', dbgTrigger: 'Dernier déclenchement',
             stylePreset: 'Style de texte', presetDefault: 'Par défaut', presetContrast: 'Contraste élevé', presetLarge: 'Grand texte',
@@ -429,10 +524,10 @@
             bookTranslator: 'Buchübersetzer', modeLabel: 'Modus', sourceLabel: 'Quelle', targetLabel: 'Ziel',
             retryPage: 'Aktuelle Seite erneut versuchen', debug: 'Debug',
             cloudFallback: 'Cloud-Fallback erlauben',
-            cloudPrivacy: 'Sendet Buchtext an den konfigurierten Remote-Anbieter. Diese Auswahl wird nicht gespeichert und gilt nur für diesen Buch-Tab.',
+            cloudPrivacy: 'Sendet Buchtext an den konfigurierten Remote-Anbieter. Diese Auswahl wird nicht gespeichert und gilt nur für die aktuelle Lesesitzung dieses Buches in diesem Tab.',
             cloudActive: 'Cloud-Übersetzung ist aktiv: Buchtext wird an den konfigurierten primären Remote-Anbieter gesendet.',
             cloudSecondary: 'Sekundären Remote-Fallback erlauben',
-            cloudSecondaryPrivacy: 'Der primäre Anbieter ist bereits remote. Dies erlaubt zusätzlich den konfigurierten Remote-Fallback für diesen Tab.',
+            cloudSecondaryPrivacy: 'Der primäre Anbieter ist bereits remote. Dies erlaubt zusätzlich den konfigurierten Remote-Fallback für die aktuelle Lesesitzung dieses Buches.',
             barPos: 'Position', posTop: 'Oben', posBottom: 'Unten', posReset: 'Nach unten zurücksetzen', posMoveTop: 'Nach oben verschieben', posMoveBottom: 'Nach unten verschieben', posCustom: 'Frei (verschoben)', posDragHint: 'Leiste berühren oder ziehen, um sie zu verschieben.',
             dbgQueue: 'Warteschlange', dbgGen: 'Generation', dbgTrigger: 'Letzter Auslöser',
             stylePreset: 'Textstil', presetDefault: 'Standard', presetContrast: 'Hoher Kontrast', presetLarge: 'Großer Text',
@@ -461,10 +556,10 @@
             bookTranslator: 'Tradutor de livros', modeLabel: 'Modo', sourceLabel: 'Origem', targetLabel: 'Destino',
             retryPage: 'Repetir página atual', debug: 'Depuração',
             cloudFallback: 'Permitir fallback cloud',
-            cloudPrivacy: 'Envia o texto do livro ao provedor remoto configurado. Esta escolha não é salva e aplica-se apenas a esta aba do livro.',
+            cloudPrivacy: 'Envia o texto do livro ao provedor remoto configurado. Esta escolha não é salva e aplica-se apenas à sessão de leitura atual deste livro nesta aba.',
             cloudActive: 'Tradução cloud ativa: o texto do livro é enviado ao provedor remoto principal configurado.',
             cloudSecondary: 'Permitir fallback remoto secundário',
-            cloudSecondaryPrivacy: 'O provedor principal já é remoto. Isto permite adicionalmente o fallback remoto configurado durante esta aba.',
+            cloudSecondaryPrivacy: 'O provedor principal já é remoto. Isto também permite o fallback remoto configurado durante a sessão de leitura atual deste livro.',
             barPos: 'Posição', posTop: 'Topo', posBottom: 'Base', posReset: 'Repor na base', posMoveTop: 'Mover para o topo', posMoveBottom: 'Mover para a base', posCustom: 'Livre (arrastada)', posDragHint: 'Toque ou arraste a barra para movê-la.',
             dbgQueue: 'Fila', dbgGen: 'Geração', dbgTrigger: 'Último disparo',
             stylePreset: 'Estilo de texto', presetDefault: 'Padrão', presetContrast: 'Alto contraste', presetLarge: 'Texto grande',
@@ -762,11 +857,11 @@
         TARGET_LANG = bookPrefGet('bt_lang') || cfg.targetLang || defaultLang;
         if (!availableLangCodes.has(TARGET_LANG)) TARGET_LANG = defaultLang;
         translationMode = 'off';
+        cloudFallbackBook = null;
         newGeneration();
         translatedParagraphs = loadCacheForLang(TARGET_LANG);
-        glossaryEntries = [];
-        glossaryLoading = false;
-        glossaryLoadedBook = null;
+        resetGlossaryState();
+        closeMenu({ restoreFocus: false });
         // The old paragraph identities remain the destination gate after
         // syncReaderRoute disconnects the observer and restores their text.
         awaitingDestinationContent = true;
@@ -1098,6 +1193,7 @@
                 `<div class="bt-gloss-row"><span class="bt-gloss-terms">${esc(entry.source)} → ${esc(entry.target)}</span>` +
                 `<button type="button" class="bt-gloss-del" data-source="${escAttr(entry.source)}" title="${escAttr(t.glossaryDelete)}" aria-label="${escAttr(t.glossaryDelete)}">×</button></div>`).join('')
             : `<div class="bt-menu-note">${t.glossaryEmpty}</div>`;
+        const allowCloudFallback = cloudFallbackConsent();
         let privacyControls = '';
         if (providerPolicyState && providerPolicyState.primary === 'remote') {
             privacyControls +=
@@ -1241,7 +1337,8 @@
                         scheduleTranslate('prefetch_enabled', { immediate: true, forceRediscover: true });
                     }
                 } else if (action === 'cloud-fallback') {
-                    allowCloudFallback = !allowCloudFallback;
+                    cloudFallbackBook = readerBookIsCurrent() && !cloudFallbackConsent()
+                        ? activePreferenceScope : null;
                     buildMenu();
                 } else if (action === 'retry') {
                     errorCount = 0;
@@ -1513,7 +1610,7 @@
         // 1. Filter for content, layout, and exclusions.
         const filtered = rawElements.filter(el => {
             if (isPluginNode(el) || isReaderChromeNode(el)) return false;
-            const text = el.textContent.trim();
+            const text = (el.dataset.originalText ?? el.textContent).trim();
             if (text.length < 2) return false;
 
             const tagName = el.tagName.toLowerCase();
@@ -1805,11 +1902,10 @@
             const route = kavitaRouteParts();
             return route ? `${route.libraryId}:${route.seriesId}` : 'unscoped';
         }
-        if (cfg.bookId !== undefined && cfg.bookId !== null) {
-            return boundedScopeValue(cfg.bookId, 'unscoped');
-        }
         const match = window.location.pathname.match(/\/read\/([^/?#]+)/);
-        if (!match) return 'unscoped';
+        // The active CWA route owns the book identity; a legacy configuration
+        // hint is usable only when the document has no reader route.
+        if (!match) return boundedScopeValue(cfg.bookId, 'unscoped');
         try {
             return boundedScopeValue(decodeURIComponent(match[1]), 'unscoped');
         } catch (e) {
@@ -1854,38 +1950,65 @@
 
     // ── Glossary (per-book exact terms, server-injected into prompts) ──
     let glossaryEntries = [];
-    let glossaryLoading = false;
+    let glossaryLoading = null;
     let glossaryLoadedBook = null;
 
+    function resetGlossaryState() {
+        glossaryEntries = [];
+        glossaryLoading = null;
+        glossaryLoadedBook = null;
+    }
+
     function loadGlossary() {
-        if (!TRANSLATOR_URL) return Promise.resolve([]);
+        if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve([]);
         const bookId = currentBookId();
-        if (glossaryLoading || glossaryLoadedBook === bookId) {
+        if (glossaryLoadedBook === bookId) {
             return Promise.resolve(glossaryEntries);
         }
-        glossaryLoading = true;
+        if (glossaryLoading && glossaryLoading.bookId === bookId) return glossaryLoading.promise;
+        const loading = { bookId, promise: null };
+        glossaryLoading = loading;
         const scope = translationScope();
         const url = `${TRANSLATOR_URL}/glossary?book_id=${encodeURIComponent(scope.book_id)}` +
             `&chapter_id=${encodeURIComponent(scope.chapter_id)}`;
-        return fetch(url, {
+        loading.promise = fetch(url, {
             headers: apiRequestHeaders(),
             credentials: apiRequestCredentials(),
         }).then((resp) => {
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             return resp.json();
         }).then((data) => {
-            if (data && Array.isArray(data.entries)) {
+            if (glossaryLoading === loading && readerBookIsCurrent() && currentBookId() === bookId
+                    && data && Array.isArray(data.entries)) {
                 glossaryEntries = data.entries;
                 glossaryLoadedBook = bookId;
             }
             return glossaryEntries;
         }).catch(() => glossaryEntries).finally(() => {
-            glossaryLoading = false;
+            if (glossaryLoading === loading) glossaryLoading = null;
         });
+        return loading.promise;
+    }
+
+    function refreshAfterGlossaryChange() {
+        resetGlossaryState();
+        newGeneration();
+        failedParagraphs.clear();
+        errorCount = 0;
+        withCwaReaderAnchor(() => removeAllTranslations());
+        scheduleTranslate('glossary_changed', { immediate: true });
+        buildMenu();
+    }
+
+    function glossaryChanged(bookId) {
+        invalidateBookCache(bookId);
+        if (!readerBookIsCurrent() || currentBookId() !== bookId) return Promise.resolve(true);
+        refreshAfterGlossaryChange();
+        return loadGlossary().then(() => true);
     }
 
     function saveGlossaryTerm(source, target) {
-        if (!TRANSLATOR_URL) return Promise.resolve(false);
+        if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve(false);
         const scope = translationScope();
         return fetch(`${TRANSLATOR_URL}/glossary`, {
             method: 'POST',
@@ -1897,13 +2020,12 @@
             }),
         }).then((resp) => {
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            glossaryLoadedBook = null;
-            return loadGlossary().then(() => true);
+            return glossaryChanged(scope.book_id);
         }).catch(() => false);
     }
 
     function deleteGlossaryTerm(source) {
-        if (!TRANSLATOR_URL) return Promise.resolve(false);
+        if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve(false);
         const scope = translationScope();
         return fetch(`${TRANSLATOR_URL}/glossary`, {
             method: 'DELETE',
@@ -1914,18 +2036,23 @@
             }),
         }).then((resp) => {
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            glossaryLoadedBook = null;
-            return loadGlossary().then(() => true);
+            return glossaryChanged(scope.book_id);
         }).catch(() => false);
     }
 
     // ── EPUB export (translated chapter keepsake, server-rebuilt) ──
-    // Packages this session's translated paragraphs (insertion order
-    // approximates reading order) into a minimal EPUB via POST
+    // Packages the current chapter's cached paragraphs in document order
+    // into a minimal EPUB via POST
     // /export/epub, then downloads the rebuilt file. The request carries
     // the same auth transport and chapter scope as translation traffic.
     function exportTranslatedEpub() {
-        const texts = Object.values(translatedParagraphs)
+        // The observer is disconnected in original-only mode, so export
+        // must read the current original text rather than a cached DOM memo.
+        paragraphTextCache = new WeakMap();
+        const elements = readerBookIsCurrent() && !destinationContentPending()
+            ? getTranslatableElements(getReaderRoot()) : [];
+        const texts = elements.map(el => translatedParagraphs[
+            cacheKeyForText(getParagraphText(el), elementContextId(el))])
             .filter((tr) => !isBadTranslation(tr));
         if (!texts.length || !TRANSLATOR_URL) {
             showToast(!texts.length ? t.exportEmpty : t.exportFailed);
@@ -1983,7 +2110,10 @@
 
     function cacheKeyForText(text, elementContext = 'unscoped-element') {
         const scope = translationScope();
-        return hashText(JSON.stringify([
+        const prefix = cacheBookPrefix(scope.book_id);
+        // Preserve the existing opaque paragraph identity for feedback, while
+        // the cache namespace changes when a glossary edit invalidates it.
+        return prefix + glossaryRevision(prefix) + ':' + hashText(JSON.stringify([
             'reader-ui-cache/v4', READER_TYPE, BT_UI_VERSION, SOURCE_LANG, TARGET_LANG,
             scope.book_id, scope.chapter_id, elementContext, text
         ]));
@@ -2040,7 +2170,7 @@
         if (!TRANSLATOR_URL) return false;
         if (force) {
             providerPolicyState = null;
-            allowCloudFallback = false;
+            cloudFallbackBook = null;
             buildMenu();
         }
         providerPolicyPromise = (async () => {
@@ -2066,7 +2196,7 @@
                 const policy = await response.json();
                 if (timedOut || controller.signal.aborted || !validProviderPolicy(policy)) return false;
                 providerPolicyState = policy;
-                if (policy.fallback !== 'remote') allowCloudFallback = false;
+                if (policy.fallback !== 'remote') cloudFallbackBook = null;
                 buildMenu();
                 return true;
             })().catch((e) => {
@@ -2096,7 +2226,7 @@
 
     function requestStillCurrent(expectedGeneration) {
         return expectedGeneration === generation
-            && translationMode !== 'off' && readerRouteActive && !isOffline;
+            && translationMode !== 'off' && readerBookIsCurrent() && !isOffline;
     }
 
     function collectUncached(elements) {
@@ -2135,6 +2265,7 @@
         try {
             const headers = apiRequestHeaders({ json: true });
             const scope = translationScope();
+            const preferenceScope = bookScopeId();
             const requestCredentials = apiRequestCredentials();
             const requestBody = () => JSON.stringify({
                 paragraphs: texts,
@@ -2142,7 +2273,7 @@
                 target_lang: TARGET_LANG,
                 book_id: scope.book_id,
                 chapter_id: scope.chapter_id,
-                allow_cloud_fallback: allowCloudFallback,
+                allow_cloud_fallback: cloudFallbackConsent(preferenceScope),
                 provider_policy: providerPolicyState
             });
             const send = () => fetch(`${TRANSLATOR_URL}/translate/batch`, {
@@ -2166,7 +2297,7 @@
                 if (!await loadProviderPolicy({ force: true })) {
                     return { error: 'configuration' };
                 }
-                if (controller.signal.aborted) {
+                if (controller.signal.aborted || !requestStillCurrent(expectedGeneration)) {
                     return { error: controller.btTimedOut ? 'timeout' : 'aborted' };
                 }
                 resp = await send();
@@ -2174,7 +2305,7 @@
             if (!resp.ok) {
                 if (resp.status === 409) {
                     providerPolicyState = null;
-                    allowCloudFallback = false;
+                    cloudFallbackBook = null;
                     await loadProviderPolicy({ force: true });
                     return { error: 'policy_changed' };
                 }
@@ -2567,7 +2698,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 transEl.textContent = translated;
                 el.appendChild(transEl);
             }
-            attachFeedbackControls(transEl, hash);
+            attachFeedbackControls(transEl, hash.slice(hash.lastIndexOf(':') + 1));
         });
     }
 
@@ -2758,6 +2889,8 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 readerRouteActive = false;
                 clearTimeout(translateTimeout);
                 translationMode = 'off';
+                cloudFallbackBook = null;
+                resetGlossaryState();
                 disconnectReaderContentObserver();
                 newGeneration();
                 removeAllTranslations();
@@ -2779,6 +2912,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             removeAllTranslations();
         }
         readerRouteActive = true;
+        if (syncGlossaryRevision(cacheBookPrefix(currentBookId()))) resetGlossaryState();
         createFloatingUI();
         applyBarPosition();
         setOverlayHidden(false);
@@ -3153,7 +3287,27 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         ensureIframeShortcut();
         window.addEventListener('bt:reader-route', () => syncReaderRoute());
         window.addEventListener('pageshow', (event) => {
-            if (event.persisted) setMode('off', { silent: true });
+            if (event.persisted) {
+                cloudFallbackBook = null;
+                setMode('off', { silent: true });
+                if (syncGlossaryRevision(cacheBookPrefix(currentBookId()))) {
+                    resetGlossaryState();
+                    closeMenu({ restoreFocus: false });
+                }
+                buildMenu();
+            }
+        });
+        window.addEventListener('storage', (event) => {
+            if (!event.key || !event.key.startsWith(GLOSSARY_REVISION_PREFIX) || !event.newValue) return;
+            const prefix = event.key.slice(GLOSSARY_REVISION_PREFIX.length);
+            // Ignore delayed events superseded by another successful edit.
+            if (!syncGlossaryRevision(prefix)) return;
+            if (readerBookIsCurrent() && cacheBookPrefix(currentBookId()) === prefix) {
+                refreshAfterGlossaryChange();
+                if (document.getElementById('bt-menu')?.classList.contains('bt-open')) {
+                    loadGlossary().then(() => buildMenu());
+                }
+            }
         });
         // Persist any pending translations if the user closes/reloads the tab.
         // pagehide covers mobile Safari and bfcache navigations where
