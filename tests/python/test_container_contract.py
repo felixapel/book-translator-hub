@@ -86,6 +86,10 @@ class ContainerContractTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text()
         self.assertIn("addgroup -S -g 102 appuser", dockerfile)
         self.assertIn("adduser -S -D -H -u 101 -G appuser appuser", dockerfile)
+        self.assertLess(dockerfile.index("addgroup -S -g 102 appuser"),
+                        dockerfile.index("RUN apk add"))
+        self.assertLess(dockerfile.index("adduser -S -D -H -u 101 -G appuser appuser"),
+                        dockerfile.index("RUN apk add"))
         self.assertRegex(dockerfile, r"(?m)^USER appuser$")
         self.assertNotIn('VOLUME ["/app/data"]', dockerfile)
         for obsolete in ("gosu", "shadow=", "linux-pam=", "chown -R"):
