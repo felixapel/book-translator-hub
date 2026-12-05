@@ -25,7 +25,9 @@ assert(/AUTH_MODE\s*===\s*'token'\s*&&\s*cfg\.apiToken/.test(code),
 assert(/AUTH_MODE\s*===\s*'forwarded'[\s\S]{0,80}?['"]include['"]/.test(code),
     'Forwarded mode must present the browser cookie to the identity edge');
 assert(/id="bt-source-lang"/.test(code)
-        && /localStorage\.setItem\(['"]bt_source_lang['"]/.test(code)
+        && /storageSet\(['"]bt_source_lang['"]/.test(code)
+        && /function storageGet\(key\)[\s\S]{0,80}?try/.test(code)
+        && /function storageSet\(key, value\)[\s\S]{0,80}?try/.test(code)
         && /source_lang:\s*SOURCE_LANG/.test(code),
     'The reader must expose and persist a bounded source-language selector');
 assert(/const FIRST_VISIBLE_CHUNK = 1;/.test(code)
@@ -2296,7 +2298,7 @@ async function runTest() {
     );
 
     assert(
-        /let prefetchEnabled = localStorage\.getItem\(['"]bt_prefetch['"]\) === ['"]1['"]/.test(code),
+        /let prefetchEnabled = storageGet\(['"]bt_prefetch['"]\) === ['"]1['"]/.test(code),
         'Whole-chapter prefetch must be explicit opt-in, not the default'
     );
 
@@ -2322,7 +2324,8 @@ async function runTest() {
     assert(
         /const PERSIST_CACHE = cfg\.persistCache === true/.test(code)
             && /function cacheKeyForText\(text/.test(code)
-            && /function elementContextId\(el\)/.test(code)
+            && /function elementContextIds\(elements\)/.test(code)
+            && /const contexts = elementContextIds\(elements\)/.test(code)
             && /scope\.book_id, scope\.chapter_id, elementContext, text/.test(code)
             && /BT_UI_VERSION, SOURCE_LANG, TARGET_LANG/.test(code)
             && !/BT_UI_VERSION, generation, SOURCE_LANG, TARGET_LANG/.test(code),

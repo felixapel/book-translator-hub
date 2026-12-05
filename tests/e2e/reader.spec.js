@@ -25,6 +25,224 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
+test('reader startup and controls work when browser storage is denied', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', {
+            configurable: true,
+            get() { throw new DOMException('storage denied', 'SecurityError'); },
+        });
+    });
+    await page.goto('/read/42');
+    await expect(page.locator('#bt-bar')).toBeVisible();
+    await page.locator('#bt-gear').click();
+    await expect(page.locator('#bt-menu')).toBeVisible();
+    await page.locator('#bt-menu-target-lang').selectOption('French');
+    await page.locator('[data-action="toggle-pos"]').click();
+    await expect(page.locator('#bt-bar')).toHaveCSS('top', '22px');
+});
+
+test('short reader sessions renew proportionally instead of once per second across tabs', async ({ page, context }) => {
+    let exchanges = 0;
+    await context.route('**/bt-config.json', route => route.fulfill({ json: {
+        apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+        readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
+    } }));
+    await context.route('**/bt-api/session', route => {
+        exchanges++;
+        return route.fulfill({ json: {
+            status: 'ok', reader_type: 'cwa', reader_version: '4.1.0', expires_in: 60,
+        } });
+    });
+    await page.goto('/read/42');
+    const secondTab = await context.newPage();
+    await secondTab.goto('/read/42');
+    await expect.poll(() => exchanges).toBe(2);
+    await page.waitForTimeout(2500);
+    expect(exchanges).toBe(2);
+    await secondTab.close();
+});
+
+test('expired sessions refresh once and replay glossary, feedback and export actions', async ({ page }) => {
+    let sessions = 0;
+    let savedTerm = null;
+    const rejected = new Set();
+    await page.route('**/bt-config.json', route => route.fulfill({ json: {
+        apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+        readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
+    } }));
+    await page.route('**/bt-api/session', route => {
+        sessions++;
+        return route.fulfill({ json: {
+            status: 'ok', reader_type: 'cwa', reader_version: '4.1.0', expires_in: 300,
+        } });
+    });
+    await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+        translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+    } }));
+    await page.route('**/bt-api/glossary*', route => {
+        const method = route.request().method();
+        const action = method === 'POST' ? 'glossary-save'
+            : method === 'DELETE' ? 'glossary-delete' : null;
+        if (action && !rejected.has(action)) {
+            rejected.add(action);
+            return route.fulfill({ status: 401, json: { error: 'expired' } });
+        }
+        if (method === 'GET') return route.fulfill({ json: { entries: savedTerm ? [savedTerm] : [] } });
+        if (method === 'POST') {
+            savedTerm = route.request().postDataJSON();
+            return route.fulfill({ json: { entry: savedTerm } });
+        }
+        savedTerm = null;
+        return route.fulfill({ json: { deleted: true } });
+    });
+    await page.route('**/bt-api/feedback', route => {
+        if (!rejected.has('feedback')) {
+            rejected.add('feedback');
+            return route.fulfill({ status: 401, json: { error: 'expired' } });
+        }
+        return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/bt-api/export/epub', route => {
+        if (!rejected.has('export')) {
+            rejected.add('export');
+            return route.fulfill({ status: 401, json: { error: 'expired' } });
+        }
+        return route.fulfill({ contentType: 'application/epub+zip', body: 'synthetic epub' });
+    });
+
+    await page.goto('/read/42');
+    await expect.poll(() => sessions).toBe(1);
+    await page.locator('#bt-toggle').click();
+    const chapter = page.frameLocator('#viewer iframe');
+    await expect(chapter.locator('#paragraph-one .bt-feedback')).toBeVisible();
+    await chapter.locator('#paragraph-one .bt-fb-btn').first().click();
+    await expect.poll(() => sessions).toBe(2);
+
+    await page.locator('#bt-gear').click();
+    await page.locator('#bt-gloss-source').fill('reader');
+    await page.locator('#bt-gloss-target').fill('lector');
+    await page.locator('#bt-gloss-form button[type="submit"]').click();
+    await expect(page.locator('#bt-gloss-list')).toContainText('lector');
+    await expect.poll(() => sessions).toBe(3);
+
+    await page.locator('.bt-gloss-del').click();
+    await expect(page.locator('.bt-gloss-del')).toHaveCount(0);
+    await expect.poll(() => sessions).toBe(4);
+
+    const download = page.waitForEvent('download');
+    await page.locator('[data-action="export-epub"]').click();
+    await download;
+    await expect.poll(() => sessions).toBe(5);
+    expect(Array.from(rejected).sort()).toEqual([
+        'export', 'feedback', 'glossary-delete', 'glossary-save',
+    ]);
+});
+
+test('translated-only mode keeps original inline references keyboard-accessible', async ({ page }) => {
+    await page.route('**/chapter/1', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<html lang="en"><body><p id="with-footnote">A sentence with a footnote <a href="#footnote-1">[1]</a>.</p><p id="footnote-1">Original note.</p></body></html>',
+    }));
+    await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+        translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+    } }));
+    await page.goto('/read/42');
+    await page.locator('#bt-toggle').click();
+    const chapter = page.frameLocator('#viewer iframe');
+    await expect(chapter.locator('#with-footnote')).toContainText('ES:');
+    await page.locator('#bt-toggle').click();
+    const reference = chapter.locator('#with-footnote .bt-original-links a');
+    await expect(reference).toHaveAttribute('href', '#footnote-1');
+    await expect(reference).toHaveAccessibleName(/(?:original link|enlace original).*\[1\]/i);
+    await reference.focus();
+    await expect(reference).toBeFocused();
+    await reference.press('Enter');
+    await expect(chapter.locator('#footnote-1')).toBeInViewport();
+});
+
+test('off-route reader releases its polling timer and document observer', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__btActiveIntervals = new Set();
+        const set = window.setInterval;
+        const clear = window.clearInterval;
+        window.setInterval = function (callback, delay, ...args) {
+            const id = set.call(this, callback, delay, ...args);
+            window.__btActiveIntervals.add(id);
+            return id;
+        };
+        window.clearInterval = function (id) {
+            window.__btActiveIntervals.delete(id);
+            return clear.call(this, id);
+        };
+        const NativeObserver = window.MutationObserver;
+        window.__btObservers = [];
+        window.MutationObserver = class extends NativeObserver {
+            constructor(callback) {
+                super(callback);
+                this.__btObserving = false;
+                this.__btStack = new Error().stack;
+                window.__btObservers.push(this);
+            }
+            observe(...args) { this.__btObserving = true; return super.observe(...args); }
+            disconnect() { this.__btObserving = false; return super.disconnect(); }
+        };
+    });
+    await page.goto('/read/42');
+    await expect.poll(() => page.evaluate(() => window.__btActiveIntervals.size)).toBeGreaterThan(0);
+    await page.evaluate(() => {
+        history.pushState({}, '', '/library');
+        window.dispatchEvent(new Event('bt:reader-route'));
+    });
+    await page.waitForTimeout(1200);
+    await expect.poll(() => page.evaluate(() => window.__btActiveIntervals.size)).toBe(0);
+    const activeReaderObservers = () => page.evaluate(() => window.__btObservers
+        .filter(observer => observer.__btStack.includes('/bt-static/translator.js'))
+        .some(observer => observer.__btObserving));
+    await expect.poll(activeReaderObservers).toBe(false);
+    await page.evaluate(() => {
+        history.pushState({}, '', '/read/42');
+        window.dispatchEvent(new Event('bt:reader-route'));
+    });
+    await expect.poll(() => page.evaluate(() => window.__btActiveIntervals.size)).toBeGreaterThan(0);
+    await expect.poll(activeReaderObservers).toBe(true);
+});
+
+test('paragraph position lookup reads sibling lists once per parent scan', async ({ page }) => {
+    await page.route('**/chapter/1', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<html lang="en"><body><main class="chapter">' + Array.from({ length: 150 }, (_, i) => `<p>Performance paragraph ${i} has enough words for detection.</p>`).join('') + '</main></body></html>',
+    }));
+    await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+        translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+    } }));
+    await page.goto('/read/42');
+    await page.frameLocator('#viewer iframe').locator('p').first().waitFor();
+    await page.frameLocator('#viewer iframe').locator('body').evaluate(body => {
+        body.querySelectorAll('p').forEach(paragraph => {
+            const rect = { x: 0, y: 0, top: 0, right: 20, bottom: 20, left: 0, width: 20, height: 20, toJSON: () => ({}) };
+            paragraph.getBoundingClientRect = () => rect;
+            paragraph.getClientRects = () => [rect];
+        });
+        let prototype = body.ownerDocument.defaultView.Element.prototype;
+        while (prototype && !Object.prototype.hasOwnProperty.call(prototype, 'children')) {
+            prototype = Object.getPrototypeOf(prototype);
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, 'children');
+        Object.defineProperty(prototype, 'children', {
+            configurable: true,
+            get() {
+                window.__btSiblingListReads = (window.__btSiblingListReads || 0) + 1;
+                return descriptor.get.call(this);
+            },
+        });
+        window.__btSiblingListReads = 0;
+    });
+    await page.locator('#bt-toggle').click();
+    await expect(page.frameLocator('#viewer iframe').locator('.bt-translation')).toHaveCount(150);
+    const reads = await page.frameLocator('#viewer iframe').locator('body').evaluate(() => window.__btSiblingListReads);
+    expect(reads).toBeLessThan(250);
+});
+
 test('cloud fallback consent is limited to one reader book session', async ({ page }) => {
     await page.addInitScript(() => { window.BOOK_TRANSLATOR = { bookId: 'legacy-book-hint' }; });
     await page.goto('/read/42');

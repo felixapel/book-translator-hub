@@ -143,7 +143,10 @@
 
     function scheduleSessionRefresh(expiresIn) {
         if (sessionRefreshTimer) { clearTimeout(sessionRefreshTimer); }
-        var delay = Math.max(1000, (expiresIn - 60) * 1000);
+        // Renew at roughly 80% of the issued lifetime. A fixed 60 second
+        // margin collapses every lifetime at or below 60 seconds to a one
+        // second exchange loop in every open reader tab.
+        var delay = Math.max(1000, Math.floor(expiresIn * 0.8) * 1000);
         sessionRefreshTimer = setTimeout(function () {
             sessionRefreshTimer = null;
             exchangeReaderSession().catch(function (error) {
