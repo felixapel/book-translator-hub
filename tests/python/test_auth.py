@@ -726,6 +726,72 @@ class CWASessionAuthenticationTests(unittest.TestCase):
 
         get.assert_not_called()
 
+    def test_authority_transport_applies_remaining_time_to_buffered_reads(self):
+        import socket
+        from deadline_http import AuthorityDeadline, _DeadlineSocket
+
+        reader, writer = socket.socketpair()
+        self.addCleanup(reader.close)
+        self.addCleanup(writer.close)
+        clock = mock.Mock(return_value=4.75)
+        wrapped = _DeadlineSocket(reader, AuthorityDeadline(5, clock), 2)
+        with wrapped.makefile("rb") as stream:
+            writer.sendall(b"ok")
+            self.assertEqual(stream.read(2), b"ok")
+            self.assertAlmostEqual(reader.gettimeout(), 0.25)
+            clock.return_value = 5
+            with self.assertRaises(TimeoutError):
+                stream.read(1)
+
+    def test_real_authority_clients_read_through_the_absolute_deadline(self):
+        from deadline_http import _DeadlineSocket
+        from reader_session import ReaderSessionBroker
+
+        class Authority(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b'{"id":7,"kavitaVersion":"0.9.0.2"}' if self.path == "/api/Account" else b"[]"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        authority = ThreadingHTTPServer(("127.0.0.1", 0), Authority)
+        thread = threading.Thread(target=authority.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(authority.server_close)
+        self.addCleanup(authority.shutdown)
+        url = f"http://127.0.0.1:{authority.server_port}"
+        legacy = RequestAuthenticator(mode="cwa_session", cwa_auth_url=url + "/ajax/emailstat",
+                                      cwa_timeout_seconds=1)
+        broker = ReaderSessionBroker(
+            reader_type="kavita", reader_version="0.9.0.2", auth_url=url + "/api/Account",
+            connector_id="01234567-89ab-4cde-8123-0123456789ab", secret_key=b"s" * 32,
+            public_origin="https://books.example.test", timeout_seconds=1,
+        )
+        original = _DeadlineSocket._before_io
+        timeouts = []
+
+        def observe(sock):
+            original(sock)
+            timeouts.append(sock.gettimeout())
+
+        for call in (
+            lambda: self.authenticate(legacy, {"Cookie": "session=fixture"}),
+            lambda: broker.exchange({"Origin": broker.public_origin, "Authorization": "Bearer fixture"},
+                                    CwaSessionBinding("127.0.0.1", "fixture")),
+        ):
+            with self.subTest(call=call), mock.patch.object(_DeadlineSocket, "_before_io", observe):
+                timeouts.clear()
+                call()
+                self.assertTrue(timeouts)
+                self.assertTrue(all(0 < window < 1 for window in timeouts))
+                self.assertEqual(timeouts, sorted(timeouts, reverse=True))
+
     def test_default_transport_ignores_environment_proxies_and_closes_session(self):
         response = FakeResponse()
         fake_session = mock.Mock()

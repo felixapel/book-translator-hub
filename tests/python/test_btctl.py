@@ -120,7 +120,7 @@ class DockerEnvironmentTests(unittest.TestCase):
 
             with (
                 mock.patch("btctl.os.geteuid", return_value=0),
-                mock.patch("btctl._UNRAID_LOCK_DIRECTORY", lock_directory),
+                mock.patch("btctl_core._UNRAID_LOCK_DIRECTORY", lock_directory),
                 mock.patch("btctl.Path.lstat", autospec=True, side_effect=metadata),
                 mock.patch.dict(
                     os.environ,
@@ -244,6 +244,50 @@ class OperationLockTests(unittest.TestCase):
 
             self.assertFalse(first_state.exists())
             self.assertFalse(second_state.exists())
+
+    def test_topology_lock_contends_with_ordinary_lifecycle_lock_both_ways(self):
+        from btctl_hub import _TopologyLocks
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_state = root / "source" / "state"
+            hub_state = root / "hub" / "state"
+            source_state.parent.mkdir()
+            hub_state.parent.mkdir()
+            native_lock = root / "native-unraid-lock"
+            native_lock.mkdir()
+
+            with mock.patch.dict(
+                os.environ, {"BTCTL_LOCK_DIRECTORY": str(native_lock)}
+            ), mock.patch("btctl_core.unraid_lock_directory", return_value=native_lock):
+                with OperationLock(source_state):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        with _TopologyLocks({hub_state: "unraid", source_state: "unraid"}):
+                            self.fail("topology migration bypassed the source lock")
+
+                with _TopologyLocks({hub_state: "unraid", source_state: "unraid"}):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        with OperationLock(source_state):
+                            self.fail("ordinary lifecycle operation bypassed topology lock")
+
+    def test_mixed_profiles_acquire_both_source_and_destination_locks(self):
+        from btctl_hub import _TopologyLocks
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native_lock = root / "native"
+            native_lock.mkdir()
+            for hub_profile, source_profile in (("compose-existing", "unraid"),
+                                                ("unraid", "compose-existing")):
+                hub, source = root / "hub" / "state", root / "split" / "state"
+                profiles = {hub: hub_profile, source: source_profile}
+                with mock.patch("btctl_core.unraid_lock_directory", return_value=native_lock):
+                    for path, profile in profiles.items():
+                        lock_env = str(native_lock) if profile == "unraid" else ""
+                        with mock.patch.dict(os.environ, {"BTCTL_LOCK_DIRECTORY": lock_env}):
+                            with OperationLock(path), self.assertRaisesRegex(ConfigError, "already in progress"):
+                                with _TopologyLocks(profiles):
+                                    self.fail("topology lock missed an ordinary command")
 
 
 class InstallConfigTests(unittest.TestCase):

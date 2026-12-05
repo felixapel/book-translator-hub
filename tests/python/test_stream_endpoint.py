@@ -60,6 +60,28 @@ class StreamEndpointTests(unittest.TestCase):
         self.assertIn("event: done", data)
         self.assertTrue(mock_put_cache.called)
 
+    def test_interrupted_provider_stream_emits_error_and_skips_cache(self):
+        import translator
+        from tests.python.test_stream_provider import StreamResponse, sse
+
+        provider = translator._Provider("local", "fixture", "")
+        with (
+            patch("server._cache_lookup", return_value=None),
+            patch("server.put_cache") as put_cache,
+            patch.object(translator, "_primary_provider", provider),
+            patch.object(translator, "_fallback_provider", None),
+            patch.object(translator, "_provider_post",
+                         return_value=StreamResponse(sse("partial", done=False))),
+        ):
+            response = self.app.post("/translate/stream", json={
+                "text": "Source paragraph", "source_lang": "English", "target_lang": "Spanish",
+            })
+            data = response.get_data(as_text=True)
+        self.assertIn("partial", data)
+        self.assertIn("provider_stream_interrupted", data)
+        self.assertNotIn("event: done", data)
+        put_cache.assert_not_called()
+
     @patch("server._cache_lookup", return_value=None)
     @patch("server.translate_text_stream")
     def test_stream_preserves_provider_rate_limit_code_and_retry(self, mock_stream, mock_lookup):
@@ -183,10 +205,8 @@ class StreamEndpointTests(unittest.TestCase):
         resp = self.app.post("/translate/stream", json={"text": "Hello world", "source_lang": "English", "target_lang": "Spanish"})
         data = resp.get_data(as_text=True)
         self.assertIn('"translated": "Hola mundo"', data)
-        self.assertEqual(
-            {call.args[3] for call in mock_put_cache.call_args_list},
-            {"Hola mundo"},
-        )
+        mock_put_cache.assert_called_once()
+        self.assertEqual(mock_put_cache.call_args.args[3], "Hola mundo")
 
 
 if __name__ == "__main__":

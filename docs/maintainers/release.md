@@ -42,7 +42,7 @@ python3 scripts/check_docs.py
 python3 -m tests.python.test_translation
 python3 -m tests.python.test_hardening
 git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-bash -n btctl install_unraid.sh scripts/*.sh
+git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
 python3 -m coverage erase
 python3 -m coverage run --branch --source=. \
   --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .

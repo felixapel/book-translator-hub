@@ -58,19 +58,39 @@ class CleanupFailReconfigurer(ProviderReconfigurer):
         super()._cleanup(paths)
 
 
+class PartialCleanupFailReconfigurer(ProviderReconfigurer):
+    def __init__(self, docker, *, delete_count: int):
+        super().__init__(docker)
+        self.delete_count = delete_count
+
+    def _cleanup(self, paths):
+        for key in ("old", "new")[: self.delete_count]:
+            try:
+                paths[key].unlink()
+            except FileNotFoundError:
+                pass
+        raise OSError("synthetic interruption during snapshot cleanup")
+
+
 class ProviderReconfigureTests(unittest.TestCase):
     def setUp(self):
         self.identity = ReleaseIdentity.from_checkout(
             version="2.3.0-rc.1", sha="e" * 40, clean=True
         )
 
-    def installed(self, root: Path, docker: ReconfigureDocker):
+    def installed(
+        self,
+        root: Path,
+        docker: ReconfigureDocker,
+        *,
+        old_key: str = "old-openai-secret",
+    ):
         old_values = values(root, reader="kavita")
         old_values.update(
             {
                 "LLM_PROVIDER": "openai",
                 "LLM_MODEL": "gpt-4.1-mini",
-                "LLM_API_KEY": "old-openai-secret",
+                "LLM_API_KEY": old_key,
                 "BT_LOCAL_URL": "",
             }
         )
@@ -268,6 +288,78 @@ class ProviderReconfigureTests(unittest.TestCase):
                 (Path(config.state_dir) / "reconfigure.json").exists()
             )
 
+    def test_committed_cleanup_recovers_after_each_snapshot_deletion(self):
+        for delete_count in (1, 2):
+            with (
+                self.subTest(delete_count=delete_count),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                docker = ReconfigureDocker()
+                old_values, _old_config, _old_plan, old_state = self.installed(
+                    root, docker
+                )
+                config, plan = self.rotated_key_config(old_values)
+
+                with self.assertRaisesRegex(InstallError, "committed"):
+                    PartialCleanupFailReconfigurer(
+                        docker, delete_count=delete_count
+                    ).reconfigure(config, plan)
+
+                state = ProviderReconfigurer(docker).reconfigure(config, plan)
+
+                self.assertEqual(state.install_id, old_state.install_id)
+                self.assertIn(
+                    "rotated-openai-secret",
+                    (Path(config.state_dir) / "api.env").read_text(encoding="utf-8"),
+                )
+                for filename in (
+                    "reconfigure.json",
+                    "api.env.reconfigure-old",
+                    "api.env.reconfigure-new",
+                ):
+                    self.assertFalse((Path(config.state_dir) / filename).exists())
+
+    def test_raw_credential_artifact_survives_preview_apply_and_recovery(self):
+        sentinel = "dollar=$HOME $$ hash=# quotes='\" slash=\\ equals=a=b spaces=x y"
+        replacement = "next='quoted' slash=\\ with spaces=x y equals=a=b"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = ReconfigureDocker()
+            old_values, _old_config, _old_plan, old_state = self.installed(
+                root, docker, old_key=sentinel
+            )
+            new_values = {
+                **old_values,
+                "LLM_PROVIDER": "gemini",
+                "LLM_MODEL": "gemini-3.5-flash-lite",
+                "LLM_API_KEY": replacement,
+                "LLM_FALLBACK_PROVIDER": "local",
+                "LLM_FALLBACK_MODEL": "gemma4-12b",
+                "BT_LOCAL_URL": "http://host.docker.internal:2819/v1/chat/completions",
+            }
+            config = InstallConfig.from_mapping(new_values, self.identity)
+            plan = DeploymentPlan.from_config(config)
+            reconfigurer = ProviderReconfigurer(docker)
+
+            preview = reconfigurer.preview(config, plan)
+            self.assertNotIn(sentinel, repr(preview))
+            self.assertNotIn(replacement, repr(preview))
+
+            with self.assertRaisesRegex(InstallError, "committed"):
+                PartialCleanupFailReconfigurer(docker, delete_count=1).reconfigure(
+                    config, plan
+                )
+            state = reconfigurer.reconfigure(config, plan)
+
+            live = docker.containers[str(plan.resources["api"]["name"])]
+            environment = dict(
+                entry.split("=", 1) for entry in live["Config"]["Env"]
+            )
+            self.assertEqual(state.install_id, old_state.install_id)
+            self.assertEqual(environment["LLM_API_KEY"], replacement)
+            self.assertFalse((Path(config.state_dir) / "reconfigure.json").exists())
+
     def test_interrupted_cutover_is_rolled_back_before_a_fresh_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -319,6 +411,26 @@ class ProviderReconfigureTests(unittest.TestCase):
                 paths["active"].read_text(encoding="utf-8"),
             )
             self.assertFalse(paths["journal"].exists())
+
+    def test_rollback_cleanup_can_resume_after_snapshot_deletion(self):
+        for recovering in (False, True):
+            with self.subTest(recovering=recovering), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                docker = ReconfigureDocker(fail_first_provider_probe=not recovering)
+                old_values, _, _, old_state = self.installed(root, docker)
+                config, plan = self.rotated_key_config(old_values)
+                interrupted = PartialCleanupFailReconfigurer(docker, delete_count=2)
+                if recovering:
+                    self.seed_key_rotation_journal(interrupted, config, plan, old_state, "replacing")
+                with self.assertRaises((InstallError, OSError)):
+                    interrupted.reconfigure(config, plan)
+                paths = interrupted._artifact_paths(config)
+                self.assertFalse(paths["old"].exists())
+                self.assertTrue(paths["journal"].exists())
+                result = ProviderReconfigurer(docker).reconfigure(config, plan)
+                self.assertEqual(result.config_fingerprint, plan.config_fingerprint)
+                self.assertIn("LLM_API_KEY=rotated-openai-secret", paths["active"].read_text())
+                self.assertFalse(paths["journal"].exists())
 
     def test_failed_new_provider_probe_restores_old_runtime_and_state(self):
         with tempfile.TemporaryDirectory() as directory:

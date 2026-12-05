@@ -51,6 +51,11 @@ class ContainerMountMatrixTests(unittest.TestCase):
                 ("data", "rw"),
                 ("template", "rw"),
             ),
+            "reconfigure": (
+                ("state", "rw"),
+                ("data", "ro"),
+                ("template", "ro"),
+            ),
             "uninstall": (
                 ("state", "rw"),
                 ("data", "ro"),
@@ -78,6 +83,12 @@ class ContainerMountMatrixTests(unittest.TestCase):
                     command_requires_socket(command),
                     command not in {"plan", "auth-snippet"},
                 )
+
+    def test_public_fallback_dispatcher_accepts_reconfigure_policies(self):
+        source = (Path(__file__).resolve().parents[2] / "btctl").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(source.count("reconfigure:1"), 2)
 
     def test_mount_protocol_is_versioned_and_contains_no_configuration(self):
         with tempfile.TemporaryDirectory() as directory:

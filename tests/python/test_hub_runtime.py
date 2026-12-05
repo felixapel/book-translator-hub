@@ -58,7 +58,18 @@ def dual_reader_environment() -> dict[str, str]:
     }
 
 
+
 class HubConfigTests(unittest.TestCase):
+    def test_both_readers_receive_glossary_and_feedback_limits(self):
+        limits = {name: "7" for name in (
+            "BT_GLOSSARY_MAX_ENTRIES", "BT_GLOSSARY_MAX_TENANT_ENTRIES",
+            "BT_GLOSSARY_MAX_TERM_CHARS", "BT_GLOSSARY_MAX_TERMS_IN_PROMPT",
+            "BT_FEEDBACK_MAX_ENTRIES", "BT_FEEDBACK_MAX_TENANT_ENTRIES", "BT_FEEDBACK_MAX_KEY_CHARS",
+        )}
+        cfg = HubConfig.from_environment({**dual_reader_environment(), **limits})
+        for reader in cfg.readers:
+            self.assertEqual({key: reader.environment.get(key) for key in limits}, limits)
+
     def test_empty_edge_trust_preserves_each_reader_environment(self):
         values = dual_reader_environment()
         original = HubConfig.from_environment(values)

@@ -14,7 +14,7 @@ from tests.python import test_stream_provider as helpers
 
 
 def openai_body(content: str) -> dict:
-    return {"choices": [{"message": {"content": content}}]}
+    return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
 
 
 class SingleResponseReasoningTests(unittest.TestCase):

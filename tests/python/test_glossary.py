@@ -8,6 +8,8 @@ propagation into the translate endpoints.
 import json
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+import threading
 import unittest
 from unittest import mock
 
@@ -31,6 +33,25 @@ def _temp_db():
 class GlossaryStorageTests(unittest.TestCase):
     def setUp(self):
         self._tmp, self._env = _temp_db()
+
+    def test_concurrent_first_reads_can_initialize_one_database(self):
+        import feedback
+        barrier = threading.Barrier(8)
+        def read(index):
+            barrier.wait(timeout=5)
+            if index % 2:
+                return feedback.get_summary("tenant", "book")["total"]
+            return len(glossary.list_entries("tenant", "book"))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(read, range(8))), [0] * 8)
+
+    def test_warm_reads_use_one_connection_and_reopen_replaced_database(self):
+        glossary.list_entries("tenant", "book")
+        with mock.patch.object(glossary, "_connect", wraps=glossary._connect) as connect:
+            glossary.list_entries("tenant", "book")
+            self.assertEqual(connect.call_count, 1)
+        os.replace(os.environ["DB_PATH"], os.environ["DB_PATH"] + ".bak")
+        glossary.list_entries("tenant", "book")
 
     def tearDown(self):
         self._env.stop()
@@ -118,6 +139,15 @@ class GlossaryStorageTests(unittest.TestCase):
 
 
 class GlossaryPromptTests(unittest.TestCase):
+    def test_matching_glossary_terms_take_precedence_over_unrelated_terms(self):
+        with mock.patch.object(translator, "GLOSSARY_MAX_TERMS_IN_PROMPT", 1), mock.patch.object(
+            translator, "_complete", return_value=("translated", "local")
+        ) as complete:
+            translator.translate_text("Warp now", budget=translator.create_work_budget(),
+                                      glossary=[("Aardvark", "unrelated"), ("warp", "curvatura")])
+        self.assertIn("curvatura", complete.call_args.args[1])
+        self.assertNotIn("unrelated", complete.call_args.args[1])
+
     def test_empty_glossary_renders_no_block(self):
         self.assertEqual(translator.format_glossary_block(None), "")
         self.assertEqual(translator.format_glossary_block([]), "")
@@ -220,7 +250,7 @@ class GlossaryPromptTests(unittest.TestCase):
         self.assertEqual(reordered.prompt_hash, canonical.prompt_hash)
 
     def test_batch_contract_separates_glossaries(self):
-        texts = ["alpha segment", "beta segment"]
+        texts = ["Warp segment", "beta segment"]
         base = translator.batch_cache_contract(texts, [0, 1], "English", "Spanish")
         with_terms = translator.batch_cache_contract(
             texts, [0, 1], "English", "Spanish", [("Warp", "Curvatura")]
@@ -255,7 +285,7 @@ class GlossaryPromptTests(unittest.TestCase):
             translator, "_complete", side_effect=fake_complete
         ):
             translator.translate_text(
-                "hello",
+                "hello Warp",
                 "English",
                 "Spanish",
                 budget=translator.create_work_budget(),
@@ -359,7 +389,7 @@ class GlossaryEndpointTests(unittest.TestCase):
         )
         resp = self.app.post(
             "/translate",
-            json={"text": "hello", "book_id": "book-g", "chapter_id": "ch-1"},
+            json={"text": "hello Starship", "book_id": "book-g", "chapter_id": "ch-1"},
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(

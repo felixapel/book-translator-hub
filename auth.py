@@ -25,6 +25,7 @@ from typing import Callable, Mapping
 from urllib.parse import urlsplit
 
 import requests
+from deadline_http import AuthorityAdapter, AuthorityDeadline
 from urllib3.util import SKIP_HEADER
 
 from btctl_core import parse_positive_int as _parse_positive_int
@@ -625,6 +626,9 @@ class RequestAuthenticator:
             if http_get is None:
                 session = requests.Session()
                 session.trust_env = False
+                adapter = AuthorityAdapter(AuthorityDeadline(deadline, time.monotonic))
+                session.mount("http://", adapter)
+                session.mount("https://", adapter)
                 if binding.user_agent is None:
                     session.headers.pop("User-Agent", None)
                 http_get = session.get

@@ -4,6 +4,40 @@
 
 (function () {
     'use strict';
+    const memoryStorage = new Map();
+    const memoryOnlyStorageKeys = new Set();
+    function storageGet(key) {
+        try {
+            const value = window.localStorage.getItem(key);
+            return memoryOnlyStorageKeys.has(key) ? memoryStorage.get(key) : value;
+        } catch (e) {
+            return memoryStorage.has(key) ? memoryStorage.get(key) : null;
+        }
+    }
+    function storageSet(key, value) {
+        try {
+            window.localStorage.setItem(key, value);
+            memoryStorage.delete(key);
+            memoryOnlyStorageKeys.delete(key);
+            return true;
+        } catch (e) {
+            memoryStorage.set(key, String(value));
+            memoryOnlyStorageKeys.add(key);
+            return false;
+        }
+    }
+    function storageRemove(key) {
+        memoryStorage.delete(key);
+        memoryOnlyStorageKeys.delete(key);
+        try { window.localStorage.removeItem(key); return true; }
+        catch (e) { return false; }
+    }
+    function storageKeys() {
+        let keys = [];
+        try { keys = Object.keys(window.localStorage); }
+        catch (e) { /* memory fallback below */ }
+        return Array.from(new Set(keys.concat(Array.from(memoryOnlyStorageKeys))));
+    }
     // ── Version & Telemetry ──────────────────────────────────────────
     const BT_UI_VERSION = '2.5.3';
     console.log(`[BookTranslator] loaded version ${BT_UI_VERSION}`);
@@ -47,8 +81,7 @@
     // enabled mode from origin-wide browser storage.
     const legacyPreferenceDefaults = {};
     ['bt_lang', 'bt_source_lang'].forEach((name) => {
-        try { legacyPreferenceDefaults[name] = localStorage.getItem(name); }
-        catch (e) { legacyPreferenceDefaults[name] = null; }
+        legacyPreferenceDefaults[name] = storageGet(name);
     });
 
     function preferenceBookId() {
@@ -62,15 +95,12 @@
         try { return preferenceBookId(); } catch (e) { return 'unscoped'; }
     }
     function bookPrefGet(name) {
-        try {
-            const scoped = localStorage.getItem('bt_book_' + bookScopeId() + '_' + name);
-            if (scoped !== null && scoped !== undefined) return scoped;
-        } catch (e) { /* storage may be unavailable */ }
+        const scoped = storageGet('bt_book_' + bookScopeId() + '_' + name);
+        if (scoped !== null && scoped !== undefined) return scoped;
         return legacyPreferenceDefaults[name] || null;
     }
     function bookPrefRemember(name, value) {
-        try { localStorage.setItem('bt_book_' + bookScopeId() + '_' + name, value); }
-        catch (e) { /* storage may be unavailable */ }
+        storageSet('bt_book_' + bookScopeId() + '_' + name, value);
     }
 
     // ── Overlay style preset (additive plumbing) ─────────────────────
@@ -78,14 +108,12 @@
     // attribute the stylesheet themes off; unknown values reset to default.
     const STYLE_PRESETS = ['default', 'contrast', 'large'];
     let stylePreset = 'default';
-    try {
-        const storedPreset = localStorage.getItem('bt_style_preset');
-        if (STYLE_PRESETS.indexOf(storedPreset) !== -1) stylePreset = storedPreset;
-    } catch (e) { /* storage may be unavailable */ }
+    const storedPreset = storageGet('bt_style_preset');
+    if (STYLE_PRESETS.indexOf(storedPreset) !== -1) stylePreset = storedPreset;
     function setStylePreset(preset) {
         if (STYLE_PRESETS.indexOf(preset) === -1) preset = 'default';
         stylePreset = preset;
-        try { localStorage.setItem('bt_style_preset', preset); } catch (e) {}
+        storageSet('bt_style_preset', preset);
         try { document.documentElement.dataset.btPreset = preset; } catch (e) {}
         const presetBar = document.getElementById('bt-bar');
         if (presetBar) presetBar.dataset.preset = preset;
@@ -160,12 +188,31 @@
     let readerRouteActive = false;
 
     // UI / status state
-    let prefetchEnabled = localStorage.getItem('bt_prefetch') === '1'; // default ON for zero-wait reading
+    let prefetchEnabled = storageGet('bt_prefetch') === '1'; // default ON for zero-wait reading
     // Privacy decision scoped to this reader tab/book. Never restore it from
     // browser storage: every new book session starts with remote fallback off.
     let cloudFallbackBook = null;
     function readerBookIsCurrent(scope = activePreferenceScope) {
         return readerRouteActive && activePreferenceScope === scope && bookScopeId() === scope;
+    }
+    async function fetchWithSessionRefresh(send, { isCurrent = () => true, beforeRetry = null } = {}) {
+        const requestGeneration = generation;
+        const requestScope = bookScopeId();
+        const stillCurrent = () => generation === requestGeneration
+            && readerBookIsCurrent(requestScope) && isCurrent();
+        let response = await send();
+        if (response.status !== 401 || AUTH_MODE !== 'reader_session'
+                || typeof window.__BT_REFRESH_SESSION !== 'function') return response;
+        if (!stillCurrent()) return null;
+        try {
+            await window.__BT_REFRESH_SESSION();
+        } catch (e) {
+            return null;
+        }
+        if (!stillCurrent()) return null;
+        if (beforeRetry && !await beforeRetry()) return null;
+        if (!stillCurrent()) return null;
+        return send();
     }
     function cloudFallbackConsent(scope = activePreferenceScope) {
         return cloudFallbackBook === scope && readerBookIsCurrent(scope);
@@ -197,18 +244,18 @@
     // BOOK_TRANSLATOR.persistCache=true. Backend SQLite remains the durable,
     // server-side cache (and is tenant-isolated when identity auth is enabled).
     const PERSIST_CACHE = cfg.persistCache === true;
-    const CACHE_PREFIX = 'bt_cache_v5_';
-    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_'];
+    const CACHE_PREFIX = 'bt_cache_v6_';
+    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_', 'bt_cache_v5_'];
     const GLOSSARY_REVISION_PREFIX = 'bt_glossary_revision_';
     const glossaryRevisions = new Map();
     const CACHE_MAX_ENTRIES = 5000;      // safety cap to stay under the localStorage quota
 
     // v2 omitted source context; v3 may hold unsanitized reasoning; v4 lacks
-    // a book namespace for invalidation. Refresh legacy entries via the backend.
+    // a book namespace, and v5 predates provider completion checks.
     try {
-        Object.keys(localStorage).filter(k =>
+        storageKeys().filter(k =>
             LEGACY_CACHE_PREFIXES.some(prefix => k.startsWith(prefix)))
-            .forEach(k => localStorage.removeItem(k));
+            .forEach(k => storageRemove(k));
     } catch (e) { /* storage may be unavailable */ }
     // The former IndexedDB layer copied every translation without eviction,
     // and clearing the cache never reached it. Delete what it stored.
@@ -219,7 +266,7 @@
     function loadCacheForLang(lang) {
         if (!PERSIST_CACHE) return {};
         try {
-            return parseStoredCache(localStorage.getItem(CACHE_PREFIX + lang));
+            return parseStoredCache(storageGet(CACHE_PREFIX + lang));
         } catch (e) { /* ignore corrupt/missing cache */ }
         return {};
     }
@@ -241,28 +288,14 @@
     function persistCacheNow() {
         if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
         if (!PERSIST_CACHE) return;
-        let snapshot;
-        try {
-            snapshot = cacheForPersistence();
-            let toPersist = snapshot;
-            const keys = Object.keys(snapshot);
-            if (keys.length > CACHE_MAX_ENTRIES) {
-                // Object string-keys keep insertion order: keep the most recent N for localStorage.
-                toPersist = {};
-                for (const k of keys.slice(keys.length - CACHE_MAX_ENTRIES)) toPersist[k] = snapshot[k];
-            }
-            localStorage.setItem(CACHE_PREFIX + TARGET_LANG, JSON.stringify(toPersist));
-        } catch (e) {
-            // Quota exceeded — drop the oldest half and retry once in localStorage,
-            // preserving in-memory translatedParagraphs for active reading session.
-            try {
-                if (!snapshot) return;
-                const keys = Object.keys(snapshot);
-                const trimmed = {};
-                for (const k of keys.slice(Math.floor(keys.length / 2))) trimmed[k] = snapshot[k];
-                localStorage.setItem(CACHE_PREFIX + TARGET_LANG, JSON.stringify(trimmed));
-            } catch (e2) { /* give up persisting; in-memory cache still works */ }
-        }
+        const snapshot = cacheForPersistence();
+        const keys = Object.keys(snapshot).slice(-CACHE_MAX_ENTRIES);
+        const saveKeys = (selected) => {
+            const values = Object.fromEntries(selected.map(key => [key, snapshot[key]]));
+            return storageSet(CACHE_PREFIX + TARGET_LANG, JSON.stringify(values));
+        };
+        // A quota failure can still permit a smaller durable cache.
+        if (!saveKeys(keys)) saveKeys(keys.slice(Math.floor(keys.length / 2)));
     }
 
     let translatedParagraphs = loadCacheForLang(TARGET_LANG); // hash -> text
@@ -274,8 +307,7 @@
     function glossaryRevision(prefix) {
         if (!glossaryRevisions.has(prefix)) {
             let revision = '0';
-            try { revision = localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || revision; }
-            catch (e) { /* storage may be unavailable */ }
+            revision = storageGet(GLOSSARY_REVISION_PREFIX + prefix) || revision;
             glossaryRevisions.set(prefix, revision);
         }
         return glossaryRevisions.get(prefix);
@@ -302,7 +334,7 @@
             const prefix = key.slice(0, key.indexOf(':') + 1);
             if (!prefix) continue;
             if (!revisions.has(prefix)) {
-                revisions.set(prefix, localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || '0');
+                revisions.set(prefix, storageGet(GLOSSARY_REVISION_PREFIX + prefix) || '0');
             }
             if (key.startsWith(prefix + revisions.get(prefix) + ':')) snapshot[key] = translatedParagraphs[key];
         }
@@ -311,8 +343,7 @@
 
     function syncGlossaryRevision(prefix) {
         let revision;
-        try { revision = localStorage.getItem(GLOSSARY_REVISION_PREFIX + prefix) || '0'; }
-        catch (e) { return false; }
+        revision = storageGet(GLOSSARY_REVISION_PREFIX + prefix) || '0';
         if (glossaryRevisions.get(prefix) === revision) return false;
         glossaryRevisions.set(prefix, revision);
         pruneBookCache(translatedParagraphs, prefix, revision);
@@ -326,23 +357,16 @@
         pruneBookCache(translatedParagraphs, prefix, revision);
         // Revision markers contain no book text and are shared even when
         // caching is memory-only. Publish independently of cache pruning.
-        let markerStored = false;
+        let markerStored = storageSet(GLOSSARY_REVISION_PREFIX + prefix, revision);
         try {
-            localStorage.setItem(GLOSSARY_REVISION_PREFIX + prefix, revision);
-            markerStored = true;
-        } catch (e) { /* try again after freeing stale cached entries */ }
-        try {
-            for (const key of Object.keys(localStorage).filter(key => key.startsWith(CACHE_PREFIX))) {
-                const cache = parseStoredCache(localStorage.getItem(key));
+            for (const key of storageKeys().filter(key => key.startsWith(CACHE_PREFIX))) {
+                const cache = parseStoredCache(storageGet(key));
                 if (pruneBookCache(cache, prefix, revision)) {
-                    localStorage.setItem(key, JSON.stringify(cache));
+                    storageSet(key, JSON.stringify(cache));
                 }
             }
         } catch (e) { /* in-memory invalidation still applies */ }
-        if (!markerStored) {
-            try { localStorage.setItem(GLOSSARY_REVISION_PREFIX + prefix, revision); }
-            catch (e) { /* in-memory invalidation still applies */ }
-        }
+        if (!markerStored) markerStored = storageSet(GLOSSARY_REVISION_PREFIX + prefix, revision);
     }
 
     // ── In-flight request control (responsive buttons + language switches) ──
@@ -443,7 +467,7 @@
             exportEmpty: 'Nothing translated yet — nothing to export.',
             exportFailed: 'EPUB export failed.',
             exportDone: 'EPUB downloaded.',
-            exportTitleFallback: 'Translated chapter',
+            exportTitleFallback: 'Translated chapter', originalLinks: 'Original references', originalLink: 'Original link',
             fbUp: 'Good translation',
             fbDown: 'Bad translation',
             offline: 'Offline — resumes on reconnect',
@@ -475,7 +499,7 @@
             exportEmpty: 'Nada traducido todavía — nada que exportar.',
             exportFailed: 'La exportación del EPUB falló.',
             exportDone: 'EPUB descargado.',
-            exportTitleFallback: 'Capítulo traducido',
+            exportTitleFallback: 'Capítulo traducido', originalLinks: 'Referencias originales', originalLink: 'Enlace original',
             fbUp: 'Buena traducción',
             fbDown: 'Mala traducción',
             offline: 'Sin conexión — se reanuda al reconectar',
@@ -507,7 +531,7 @@
             exportEmpty: 'Rien de traduit pour le moment — rien à exporter.',
             exportFailed: 'L’export EPUB a échoué.',
             exportDone: 'EPUB téléchargé.',
-            exportTitleFallback: 'Chapitre traduit',
+            exportTitleFallback: 'Chapitre traduit', originalLinks: 'Références originales', originalLink: 'Lien original',
             fbUp: 'Bonne traduction',
             fbDown: 'Mauvaise traduction',
             offline: 'Hors ligne — reprise à la reconnexion',
@@ -539,7 +563,7 @@
             exportEmpty: 'Noch nichts übersetzt — nichts zu exportieren.',
             exportFailed: 'EPUB-Export fehlgeschlagen.',
             exportDone: 'EPUB heruntergeladen.',
-            exportTitleFallback: 'Übersetztes Kapitel',
+            exportTitleFallback: 'Übersetztes Kapitel', originalLinks: 'Originalverweise', originalLink: 'Originaler Link',
             fbUp: 'Gute Übersetzung',
             fbDown: 'Schlechte Übersetzung',
             offline: 'Offline — wird bei erneuter Verbindung fortgesetzt',
@@ -571,7 +595,7 @@
             exportEmpty: 'Nada traduzido ainda — nada a exportar.',
             exportFailed: 'A exportação do EPUB falhou.',
             exportDone: 'EPUB baixado.',
-            exportTitleFallback: 'Capítulo traduzido',
+            exportTitleFallback: 'Capítulo traduzido', originalLinks: 'Referências originais', originalLink: 'Link original',
             fbUp: 'Boa tradução',
             fbDown: 'Má tradução',
             offline: 'Offline — retoma ao reconectar',
@@ -933,7 +957,7 @@
     function applyBarPosition() {
         const bar = document.getElementById('bt-bar');
         if (!bar) return;
-        const raw = localStorage.getItem('bt_pos');
+        const raw = storageGet('bt_pos');
         if (!raw || raw === 'bottom') {
             bar.style.top = 'auto';
             bar.style.bottom = '22px';
@@ -961,7 +985,7 @@
                     bar.style.cursor = 'move';
                 }
             } catch (e) {
-                localStorage.removeItem('bt_pos');
+                storageRemove('bt_pos');
             }
         }
         updateMenuPosition();
@@ -969,7 +993,7 @@
 
     function setBarPresetPosition(posName) {
         if (posName === 'custom') return;
-        localStorage.setItem('bt_pos', posName);
+        storageSet('bt_pos', posName);
         applyBarPosition();
         buildMenu();
         closeMenu({ restoreFocus: false });
@@ -1048,7 +1072,7 @@
 
             if (hasMovedDuringDrag) {
                 const rect = bar.getBoundingClientRect();
-                localStorage.setItem('bt_pos', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
+                storageSet('bt_pos', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
                 updateMenuPosition();
             }
         }
@@ -1062,7 +1086,7 @@
         if (!availableLangCodes.has(newLang) || newLang === TARGET_LANG) return;
         persistCacheNow();
         TARGET_LANG = newLang;
-        localStorage.setItem('bt_lang', TARGET_LANG);
+        storageSet('bt_lang', TARGET_LANG);
         bookPrefRemember('bt_lang', TARGET_LANG);
 
         const barSel = document.getElementById('bt-lang');
@@ -1216,7 +1240,7 @@
                 `</button>` +
                 `<div class="bt-menu-note bt-menu-warning" data-provider-policy="remote-fallback">${t.cloudPrivacy || strings.en.cloudPrivacy}</div>`;
         }
-        const curPos = localStorage.getItem('bt_pos') || 'bottom';
+        const curPos = storageGet('bt_pos') || 'bottom';
         const isTop = curPos === 'top';
         const isCustom = curPos !== 'bottom' && curPos !== 'top';
         const posLabel = isTop ? t.posTop : isCustom ? t.posCustom : t.posBottom;
@@ -1298,7 +1322,7 @@
             sourceSelect.onchange = (event) => {
                 persistCacheNow();
                 SOURCE_LANG_SETTING = event.target.value;
-                localStorage.setItem('bt_source_lang', SOURCE_LANG_SETTING);
+                storageSet('bt_source_lang', SOURCE_LANG_SETTING);
                 bookPrefRemember('bt_source_lang', SOURCE_LANG_SETTING);
                 SOURCE_LANG = resolveEffectiveSourceLang(getReaderDoc());
                 newGeneration();
@@ -1322,13 +1346,13 @@
                 e.stopPropagation();
                 const action = item.dataset.action;
                 if (action === 'toggle-pos') {
-                    const nextPos = (localStorage.getItem('bt_pos') === 'top') ? 'bottom' : 'top';
+                    const nextPos = (storageGet('bt_pos') === 'top') ? 'bottom' : 'top';
                     setBarPresetPosition(nextPos);
                 } else if (action === 'reset-pos') {
                     setBarPresetPosition('bottom');
                 } else if (action === 'prefetch') {
                     prefetchEnabled = !prefetchEnabled;
-                    localStorage.setItem('bt_prefetch', prefetchEnabled ? '1' : '0');
+                    storageSet('bt_prefetch', prefetchEnabled ? '1' : '0');
                     buildMenu();
                     if (!prefetchEnabled) {
                         prefetchQueue = [];
@@ -1352,7 +1376,7 @@
                     translatedParagraphs = {};
                     failedParagraphs.clear();
                     rateLimitResponses.clear();
-                    try { localStorage.removeItem(CACHE_PREFIX + TARGET_LANG); } catch (e2) {}
+                    storageRemove(CACHE_PREFIX + TARGET_LANG);
                     showToast(t.cleared);
                     buildMenu();
                 } else if (action === 'clear-all') {
@@ -1360,8 +1384,8 @@
                     failedParagraphs.clear();
                     rateLimitResponses.clear();
                     try {
-                        Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIX))
-                            .forEach(k => localStorage.removeItem(k));
+                        storageKeys().filter(k => k.startsWith(CACHE_PREFIX))
+                            .forEach(k => storageRemove(k));
                     } catch (e2) {}
                     showToast(t.cleared);
                     buildMenu();
@@ -1569,7 +1593,9 @@
 
     function isPluginNode(el) {
         return !!(el.closest && el.closest('#bt-bar, #bt-menu, #bt-toast'))
-            || (el.classList && (el.classList.contains('bt-translation') || el.classList.contains('bt-loading') || el.classList.contains('bt-feedback')));
+            || (el.classList && (el.classList.contains('bt-translation')
+                || el.classList.contains('bt-loading') || el.classList.contains('bt-feedback')
+                || el.classList.contains('bt-original-links')));
     }
 
     function isReaderChromeNode(el) {
@@ -1870,7 +1896,7 @@
         const cached = paragraphTextCache.get(el);
         if (cached !== undefined) return cached;
         const clone = el.cloneNode(true);
-        clone.querySelectorAll('.bt-loading, .bt-translation, .bt-feedback').forEach(n => n.remove());
+        clone.querySelectorAll('.bt-loading, .bt-translation, .bt-feedback, .bt-original-links').forEach(n => n.remove());
         const text = clone.textContent.trim();
         paragraphTextCache.set(el, text);
         return text;
@@ -1971,11 +1997,12 @@
         const scope = translationScope();
         const url = `${TRANSLATOR_URL}/glossary?book_id=${encodeURIComponent(scope.book_id)}` +
             `&chapter_id=${encodeURIComponent(scope.chapter_id)}`;
-        loading.promise = fetch(url, {
+        loading.promise = fetchWithSessionRefresh(() => fetch(url, {
             headers: apiRequestHeaders(),
             credentials: apiRequestCredentials(),
-        }).then((resp) => {
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === bookId })
+            .then((resp) => {
+            if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.json();
         }).then((data) => {
             if (glossaryLoading === loading && readerBookIsCurrent() && currentBookId() === bookId
@@ -2010,7 +2037,7 @@
     function saveGlossaryTerm(source, target) {
         if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve(false);
         const scope = translationScope();
-        return fetch(`${TRANSLATOR_URL}/glossary`, {
+        return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/glossary`, {
             method: 'POST',
             headers: apiRequestHeaders({ json: true }),
             credentials: apiRequestCredentials(),
@@ -2018,8 +2045,9 @@
                 source, target,
                 book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }).then((resp) => {
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+            .then((resp) => {
+            if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return glossaryChanged(scope.book_id);
         }).catch(() => false);
     }
@@ -2027,15 +2055,16 @@
     function deleteGlossaryTerm(source) {
         if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve(false);
         const scope = translationScope();
-        return fetch(`${TRANSLATOR_URL}/glossary`, {
+        return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/glossary`, {
             method: 'DELETE',
             headers: apiRequestHeaders({ json: true }),
             credentials: apiRequestCredentials(),
             body: JSON.stringify({
                 source, book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }).then((resp) => {
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+            .then((resp) => {
+            if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return glossaryChanged(scope.book_id);
         }).catch(() => false);
     }
@@ -2051,15 +2080,16 @@
         paragraphTextCache = new WeakMap();
         const elements = readerBookIsCurrent() && !destinationContentPending()
             ? getTranslatableElements(getReaderRoot()) : [];
+        const contexts = elementContextIds(elements);
         const texts = elements.map(el => translatedParagraphs[
-            cacheKeyForText(getParagraphText(el), elementContextId(el))])
+            cacheKeyForText(getParagraphText(el), contexts.get(el))])
             .filter((tr) => !isBadTranslation(tr));
         if (!texts.length || !TRANSLATOR_URL) {
             showToast(!texts.length ? t.exportEmpty : t.exportFailed);
             return Promise.resolve(false);
         }
         const scope = translationScope();
-        return fetch(`${TRANSLATOR_URL}/export/epub`, {
+        return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/epub`, {
             method: 'POST',
             headers: apiRequestHeaders({ json: true }),
             credentials: apiRequestCredentials(),
@@ -2071,8 +2101,9 @@
                 book_id: scope.book_id,
                 chapter_id: scope.chapter_id,
             }),
-        }).then((resp) => {
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+            .then((resp) => {
+            if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.blob();
         }).then((blob) => {
             const url = URL.createObjectURL(blob);
@@ -2091,21 +2122,43 @@
         });
     }
 
-    function elementContextId(el) {
-        if (!el || !el.ownerDocument) return 'unscoped-element';
-        const parts = [];
-        let node = el;
-        while (node && node.nodeType === 1 && node.parentElement) {
-            const siblings = Array.from(node.parentElement.children).filter(sibling =>
-                !sibling.classList.contains('bt-translation')
-                && !sibling.classList.contains('bt-loading')
-                && !sibling.classList.contains('bt-feedback'));
-            const index = siblings.indexOf(node);
-            parts.push(`${node.tagName.toLowerCase()}:${Math.max(0, index)}`);
-            if (node.parentElement === node.ownerDocument.body) break;
-            node = node.parentElement;
-        }
-        return parts.reverse().join('/') || 'unscoped-element';
+    function elementContextIds(elements) {
+        const ordinals = new WeakMap();
+        const paths = new WeakMap();
+        const isPositionPlugin = (node) => node.classList && (
+            node.classList.contains('bt-translation')
+            || node.classList.contains('bt-loading')
+            || node.classList.contains('bt-feedback')
+            || node.classList.contains('bt-original-links'));
+        const siblingOrdinal = (node) => {
+            const parent = node && node.parentElement;
+            if (!parent) return -1;
+            let indexes = ordinals.get(parent);
+            if (!indexes) {
+                indexes = new Map();
+                let index = 0;
+                Array.from(parent.children).forEach((sibling) => {
+                    if (isPositionPlugin(sibling)) return;
+                    indexes.set(sibling, index++);
+                });
+                ordinals.set(parent, indexes);
+            }
+            return indexes.has(node) ? indexes.get(node) : -1;
+        };
+        const pathFor = (node) => {
+            if (!node || !node.ownerDocument) return 'unscoped-element';
+            if (paths.has(node)) return paths.get(node);
+            const parent = node.parentElement;
+            if (!parent) return 'unscoped-element';
+            const own = `${node.tagName.toLowerCase()}:${Math.max(0, siblingOrdinal(node))}`;
+            const path = parent === node.ownerDocument.body
+                ? own : `${pathFor(parent)}/${own}`;
+            paths.set(node, path);
+            return path;
+        };
+        const result = new WeakMap();
+        elements.forEach((element) => result.set(element, pathFor(element)));
+        return result;
     }
 
     function cacheKeyForText(text, elementContext = 'unscoped-element') {
@@ -2183,16 +2236,10 @@
                 credentials: apiRequestCredentials(), cache: 'no-store', signal: controller.signal,
             });
             const work = (async () => {
-                let response = await send();
-                if (timedOut || controller.signal.aborted) return false;
-                if (response.status === 401 && AUTH_MODE === 'reader_session'
-                        && typeof window.__BT_REFRESH_SESSION === 'function') {
-                    await window.__BT_REFRESH_SESSION();
-                    if (timedOut || controller.signal.aborted) return false;
-                    response = await send();
-                    if (timedOut || controller.signal.aborted) return false;
-                }
-                if (!response.ok) return false;
+                const response = await fetchWithSessionRefresh(send, {
+                    isCurrent: () => !timedOut && !controller.signal.aborted,
+                });
+                if (!response || !response.ok || timedOut || controller.signal.aborted) return false;
                 const policy = await response.json();
                 if (timedOut || controller.signal.aborted || !validProviderPolicy(policy)) return false;
                 providerPolicyState = policy;
@@ -2232,6 +2279,7 @@
     function collectUncached(elements) {
         const out = [];
         const seen = new Set();
+        const contexts = elementContextIds(elements);
         for (const el of elements) {
             const text = getParagraphText(el);
             if (!text || text.length < 2) continue;
@@ -2239,7 +2287,7 @@
                 console.warn(`[BookTranslator] skipping oversized element (${text.length} chars) — likely a container, not a paragraph`);
                 continue;
             }
-            const hash = cacheKeyForText(text, elementContextId(el));
+            const hash = cacheKeyForText(text, contexts.get(el));
             if (translatedParagraphs[hash] || failedParagraphs.has(hash) || seen.has(hash)) continue;
             seen.add(hash);
             out.push({ el, text, hash });
@@ -2283,24 +2331,16 @@
                 body: requestBody(),
                 signal: controller.signal,
             });
-            let resp = await send();
-            // A 401 is rejected before translation admission, so one session
-            // refresh and one replay cannot duplicate provider work. No other
-            // ambiguous failure is retried automatically.
-            if (resp.status === 401 && AUTH_MODE === 'reader_session'
-                    && typeof window.__BT_REFRESH_SESSION === 'function') {
-                try {
-                    await window.__BT_REFRESH_SESSION();
-                } catch (e) {
-                    return null;
-                }
-                if (!await loadProviderPolicy({ force: true })) {
-                    return { error: 'configuration' };
-                }
+            const resp = await fetchWithSessionRefresh(send, {
+                isCurrent: () => !controller.signal.aborted
+                    && requestStillCurrent(expectedGeneration),
+                beforeRetry: () => loadProviderPolicy({ force: true }),
+            });
+            if (!resp) {
                 if (controller.signal.aborted || !requestStillCurrent(expectedGeneration)) {
                     return { error: controller.btTimedOut ? 'timeout' : 'aborted' };
                 }
-                resp = await send();
+                return { error: 'configuration' };
             }
             if (!resp.ok) {
                 if (resp.status === 409) {
@@ -2673,10 +2713,11 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     }
 
     function showTranslationsBilingual(paragraphs) {
+        const contexts = elementContextIds(paragraphs);
         paragraphs.forEach((el) => {
             const text = getParagraphText(el);
             if (!text) return;
-            const hash = cacheKeyForText(text, elementContextId(el));
+            const hash = cacheKeyForText(text, contexts.get(el));
             const translated = translatedParagraphs[hash];
             if (isBadTranslation(translated) || translated === text) return;
 
@@ -2705,8 +2746,9 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     // ── Feedback (per-paragraph thumbs, bilingual mode only) ────────────
     // Buttons render as a sibling AFTER .bt-translation so the translation
     // node's textContent stays exactly the translated string. Every overlay
-    // guard that knows .bt-translation must also know .bt-feedback
-    // (isBtNode/isPluginNode, getParagraphText, elementContextId,
+    // guard that knows .bt-translation must also know .bt-feedback and the
+    // translated-only original-reference links
+    // (isBtNode/isPluginNode, getParagraphText, elementContextIds,
     // removeAllTranslations, restoreOriginal). Handlers are assigned
     // directly because translations may render inside the reader iframe,
     // outside the parent document's delegated listeners. The paragraph key
@@ -2714,7 +2756,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     function sendFeedback(paraKey, rating, controls) {
         if (!TRANSLATOR_URL || !paraKey) return Promise.resolve(false);
         const scope = translationScope();
-        return fetch(`${TRANSLATOR_URL}/feedback`, {
+        return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/feedback`, {
             method: 'POST',
             headers: apiRequestHeaders({ json: true }),
             credentials: apiRequestCredentials(),
@@ -2722,8 +2764,9 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 para_key: paraKey, rating,
                 book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }).then((resp) => {
-            if (!resp.ok) return false;
+        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+            .then((resp) => {
+            if (!resp || !resp.ok) return false;
             if (controls) {
                 controls.querySelectorAll('.bt-fb-btn').forEach((btn) => {
                     const active = btn.dataset.rating === String(rating);
@@ -2768,10 +2811,11 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     }
 
     function showTranslationsInline(mode, paragraphs) {
+        const contexts = elementContextIds(paragraphs);
         paragraphs.forEach((el) => {
             const text = getParagraphText(el);
             if (!text) return;
-            const hash = cacheKeyForText(text, elementContextId(el));
+            const hash = cacheKeyForText(text, contexts.get(el));
             const translated = translatedParagraphs[hash];
             if (isBadTranslation(translated)) return;
 
@@ -2781,25 +2825,58 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             if (!el.dataset.originalText) {
                 el.dataset.originalText = text;
                 const clone = el.cloneNode(true);
-                clone.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback').forEach(n => n.remove());
+                clone.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
                 const fragment = el.ownerDocument.createDocumentFragment();
                 while (clone.firstChild) fragment.appendChild(clone.firstChild);
                 originalContent.set(el, fragment);
             }
-            // Remove any bilingual/loading/feedback spans before replacing the text.
-            if (el.dataset.originalText && el.textContent === translated
-                    && !el.querySelector('.bt-translation, .bt-loading, .bt-feedback')) return;
-            el.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback').forEach(n => n.remove());
+            // Plugin-owned original-reference links remain reachable without
+            // becoming source text or changing a paragraph's cache identity.
+            const first = el.firstChild;
+            if (first && first.nodeType === 3 && first.nodeValue === translated
+                    && (!first.nextSibling || (first.nextSibling === el.lastChild
+                        && first.nextSibling.classList?.contains('bt-original-links')))) return;
+            const original = originalContent.get(el);
+            const links = original ? Array.from(original.querySelectorAll('a[href]')) : [];
             el.textContent = translated;
+            if (links.length) {
+                const references = el.ownerDocument.createElement('span');
+                references.className = 'bt-original-links';
+                references.setAttribute('role', 'group');
+                references.setAttribute('aria-label', t.originalLinks);
+                links.forEach((sourceLink) => {
+                    const href = sourceLink.getAttribute('href');
+                    if (!href || !(href.startsWith('#')
+                            || ['http:', 'https:', 'mailto:', 'tel:'].includes(sourceLink.protocol))) return;
+                    const link = el.ownerDocument.createElement('a');
+                    link.className = 'bt-original-link';
+                    link.href = href;
+                    link.textContent = sourceLink.textContent.trim() || t.originalLink;
+                    link.setAttribute('aria-label', `${t.originalLink}: ${link.textContent}`);
+                    ['target', 'rel', 'title'].forEach((attribute) => {
+                        if (sourceLink.hasAttribute(attribute)) {
+                            link.setAttribute(attribute, sourceLink.getAttribute(attribute));
+                        }
+                    });
+                    if (link.target === '_blank') {
+                        const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+                        rel.add('noopener');
+                        rel.add('noreferrer');
+                        link.setAttribute('rel', Array.from(rel).join(' '));
+                    }
+                    references.appendChild(link);
+                });
+                if (references.childNodes.length) el.appendChild(references);
+            }
         });
     }
 
     function removeAllTranslations() {
-        document.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback').forEach(el => el.remove());
+        document.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(el => el.remove());
 
         const iframe = getReaderIframe();
         if (iframe && iframe.contentDocument) {
-            iframe.contentDocument.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback').forEach(el => el.remove());
+            iframe.contentDocument.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(el => el.remove());
         }
 
         const restoreIn = (root) => {
@@ -2813,7 +2890,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     const isBtNode = (node) => {
         if (!node || node.nodeType !== 1) return false;
         return !!(node.closest && node.closest(
-            '#bt-bar, #bt-menu, #bt-toast, .bt-translation, .bt-loading, .bt-feedback'
+            '#bt-bar, #bt-menu, #bt-toast, .bt-translation, .bt-loading, .bt-feedback, .bt-original-links'
         ));
     };
 
@@ -2847,6 +2924,8 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     let lastContentIdentity = null;
     let readerObserver = null;
     let mainObserver = null;
+    let mainObserverAttached = false;
+    let routePollTimer = null;
     const watchedReaderIframes = new WeakSet();
     let awaitingDestinationContent = false;
     let destinationPreviousParagraphs = [];
@@ -2871,14 +2950,27 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         ['bt-bar', 'bt-menu', 'bt-toast'].forEach(id => {
             const element = document.getElementById(id);
             if (element) {
-                element.hidden = hidden;
+                if (element.hidden !== hidden) element.hidden = hidden;
                 // Author CSS can override the user-agent [hidden] rule (the
                 // toolbar normally uses display:flex), so enforce route
                 // deactivation at the inline cascade as well.
-                element.style.display = hidden ? 'none' : '';
+                const display = hidden ? 'none' : '';
+                if (element.style.display !== display) element.style.display = display;
             }
         });
         if (hidden) closeMenu();
+    }
+
+    function stopReaderRouteWork() {
+        disconnectReaderContentObserver();
+        if (mainObserver) {
+            mainObserver.disconnect();
+            mainObserverAttached = false;
+        }
+        if (routePollTimer !== null) {
+            clearInterval(routePollTimer);
+            routePollTimer = null;
+        }
     }
 
     function syncReaderRoute({ initial = false } = {}) {
@@ -2887,11 +2979,11 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         if (!supported) {
             if (wasActive) {
                 readerRouteActive = false;
+                stopReaderRouteWork();
                 clearTimeout(translateTimeout);
                 translationMode = 'off';
                 cloudFallbackBook = null;
                 resetGlossaryState();
-                disconnectReaderContentObserver();
                 newGeneration();
                 removeAllTranslations();
                 refreshBookPreferenceUI();
@@ -2929,6 +3021,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 scheduleTranslate('reader_route', { immediate: true, forceRediscover: true });
             }
         }
+        setupObservers();
         return true;
     }
 
@@ -3058,7 +3151,10 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                     attachReaderContentObserver({ rediscover: true });
                 }
             });
+        }
+        if (readerRouteActive && !mainObserverAttached) {
             mainObserver.observe(document.body, { childList: true, subtree: true });
+            mainObserverAttached = true;
         }
 
         // The reader document normally exists by DOMContentLoaded. Attach now
@@ -3068,8 +3164,11 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         if (translationMode !== 'off') attachReaderContentObserver();
 
         // Track CWA iframe documents and Kavita's stable .book-content host.
-        setInterval(() => {
-            if (!syncReaderRoute()) return;
+        if (routePollTimer === null && readerRouteActive) routePollTimer = setInterval(() => {
+            if (!readerRouteActive) {
+                stopReaderRouteWork();
+                return;
+            }
             if (READER_TYPE === 'cwa') attachEpubHooks();
             if (translationMode === 'off') {
                 // A delayed EPUB iframe still needs Alt+T, without observing

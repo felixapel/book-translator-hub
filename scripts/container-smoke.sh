@@ -555,4 +555,22 @@ case "$failure_status" in
 esac
 docker stop --time 5 "$PROXY_CONTAINER" >/dev/null
 
+# Use ephemeral certificates and the candidate's actual nginx TLS and upload paths.
+chmod 700 "$EDGE_DIR"
+certs="$EDGE_DIR/transport-certs"
+mkdir -p "$certs"
+for name in trusted untrusted; do
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=reader.test \
+        -addext subjectAltName=DNS:reader.test -keyout "$certs/$name.key" \
+        -out "$certs/$name.crt" >/dev/null 2>&1
+done
+# Only this temporary subdirectory is mounted. EDGE_DIR stays host-private.
+chmod 755 "$certs"
+chmod 444 "$certs"/*.key "$certs"/*.crt
+docker run --rm --network none --add-host reader.test:127.0.0.1 "${sandbox[@]}" --pids-limit 128 \
+    --mount "type=bind,src=$(pwd)/tests,dst=/fixture,readonly" \
+    --mount "type=bind,src=$certs,dst=/fixture-certs,readonly" \
+    --mount "type=bind,src=$certs/trusted.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
+    --entrypoint python "$SMOKE_IMAGE" /fixture/integration/proxy_transport_smoke.py
+
 echo "container roles, sandbox, routing, and independent shutdown: OK"

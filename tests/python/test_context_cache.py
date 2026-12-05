@@ -132,6 +132,39 @@ class ServerGroupCacheTests(unittest.TestCase):
             "chapter_id": "chapter-3",
         }
 
+    def test_repeated_paragraphs_preserve_position_on_warm_cache(self):
+        stored = {}
+        def read(entries, **kwargs):
+            return [stored.get(tuple(entry)) for entry in entries]
+        def write(entries):
+            for text, src, dst, value, scope in entries:
+                stored[(text, src, dst, scope)] = value
+        fresh = [translator.BatchTranslationItem(value, "local", True, "direct")
+                 for value in ("De acuerdo.", "Vale.")]
+        with (mock.patch.object(server, "get_cached_many", side_effect=read),
+              mock.patch.object(server, "put_cache_many", side_effect=write),
+              mock.patch.object(server, "record_cache_hit"),
+              mock.patch.object(server, "translate_batch", return_value=fresh) as provider):
+            for cached in (False, True):
+                result = server._translate_paragraphs(
+                    ["Okay.", "Okay."], "English", "Spanish", budget(), **self.namespace)
+                self.assertEqual(result["cached"], [cached, cached])
+                self.assertEqual(result["translations"], ["De acuerdo.", "Vale."])
+            provider.assert_called_once()
+
+    def test_single_cache_cannot_substitute_for_contextual_group(self):
+        single = translator.single_cache_contract("English", "Spanish")
+        def read(entries, **kwargs):
+            return ["standalone" if scope.prompt_hash == single.prompt_hash else None
+                    for _, _, _, scope in entries]
+        items = [translator.BatchTranslationItem("contextual", "local", True, "direct")] * 2
+        with (mock.patch.object(server, "get_cached_many", side_effect=read),
+              mock.patch.object(server, "put_cache_many"),
+              mock.patch.object(server, "translate_batch", return_value=items)):
+            result = server._translate_paragraphs(
+                ["bank", "river"], "English", "Spanish", budget(), **self.namespace)
+        self.assertEqual(result["translations"], ["contextual", "contextual"])
+
     def test_partial_group_hit_retranslates_the_whole_original_group(self) -> None:
         def partial_hit(entries, *, record_hit):
             self.assertFalse(record_hit)
@@ -301,7 +334,7 @@ class ServerGroupCacheTests(unittest.TestCase):
 
             def __init__(self, output: str) -> None:
                 self._body = {
-                    "choices": [{"message": {"content": output}}],
+                    "choices": [{"finish_reason": "stop", "message": {"content": output}}],
                 }
 
             def raise_for_status(self) -> None:

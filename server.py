@@ -35,7 +35,7 @@ from translator import (
     BT_UPSTREAM_QUEUE_TIMEOUT, SegmentProtocolError,
     ProviderUnavailableError, create_work_budget, model_for_provider,
     cache_lookup_backends, translation_groups, batch_cache_contract,
-    single_cache_contract, singleflight_stats, BatchRecoveryTracker,
+    single_cache_contract, matching_glossary, singleflight_stats, BatchRecoveryTracker,
     RECOVERY_METRIC_NAMES,
     estimate_source_tokens, provider_call_stats, BT_BATCH_SIZE,
     BT_REQUEST_MAX_ATTEMPTS,
@@ -101,47 +101,37 @@ def _cache_lookup(
     allow_cloud_fallback: bool = False,
     glossary: list[tuple[str, str]] | None = None,
 ) -> str | None:
-    """Probe exact single-translation and 1-item batch contracts in provider failover order."""
+    """Probe the exact single-text prompt in provider failover order."""
     # The glossary is server-owned state for this tenant/book. Callers pass
     # the list they will translate with, so the probe uses the exact prompt
     # contract of a miss; otherwise it is loaded here. A lookup failure
     # degrades to the no-glossary contract (non-fatal).
     if glossary is None:
         glossary = _request_glossary(tenant, book_id)
-    contracts = [single_cache_contract(source_lang, target_lang, glossary)]
-    try:
-        batch_contract = batch_cache_contract(
-            [text], [0], source_lang, target_lang, glossary
-        )
-        # Without context the two contracts are identical; probe it once.
-        if batch_contract not in contracts:
-            contracts.append(batch_contract)
-    except Exception:
-        pass
+    contract = single_cache_contract(source_lang, target_lang, matching_glossary(glossary, text))
     for provider, model in cache_lookup_backends(
         allow_cloud_fallback=allow_cloud_fallback
     ):
-        for contract in contracts:
-            scope = _cache_scope(
-                tenant=tenant,
-                book_id=book_id,
-                chapter_id=chapter_id,
-                context_hash=contract.context_hash,
-                provider=provider,
-                model=model,
-                prompt_hash=contract.prompt_hash,
-                protocol_version=contract.protocol_version,
+        scope = _cache_scope(
+            tenant=tenant,
+            book_id=book_id,
+            chapter_id=chapter_id,
+            context_hash=contract.context_hash,
+            provider=provider,
+            model=model,
+            prompt_hash=contract.prompt_hash,
+            protocol_version=contract.protocol_version,
+        )
+        try:
+            hit = get_cached(text, source_lang, target_lang, scope=scope)
+        except Exception as exc:
+            log.warning(
+                "Cache probe failed (non-fatal) error_type=%s",
+                type(exc).__name__,
             )
-            try:
-                hit = get_cached(text, source_lang, target_lang, scope=scope)
-            except Exception as exc:
-                log.warning(
-                    "Cache probe failed (non-fatal) error_type=%s",
-                    type(exc).__name__,
-                )
-                continue
-            if hit is not None:
-                return hit
+            continue
+        if hit is not None:
+            return hit
     return None
 
 # Single version source: the VERSION file (also stamped into cache-bust query
@@ -1081,12 +1071,13 @@ def _translate_paragraphs(
         group: list[int], contract, provider: str, model: str,
     ) -> list[tuple[int, str, CacheScope, tuple[str, str, str, str, str, str]]]:
         items = []
-        for index in group:
+        for ordinal, index in enumerate(group):
+            context_hash = contract.segment_context(ordinal)
             scope = _cache_scope(
                 tenant=tenant,
                 book_id=book_id,
                 chapter_id=chapter_id,
-                context_hash=contract.context_hash,
+                context_hash=context_hash,
                 provider=provider,
                 model=model,
                 prompt_hash=contract.prompt_hash,
@@ -1096,7 +1087,7 @@ def _translate_paragraphs(
                 paragraphs[index],
                 provider,
                 model,
-                contract.context_hash,
+                context_hash,
                 contract.prompt_hash,
                 contract.protocol_version,
             )
@@ -1124,17 +1115,6 @@ def _translate_paragraphs(
             accepted = _accept(_probe_items(group, contract, provider, model))
             if accepted is not None:
                 break
-
-        if accepted is None:
-            single_c = single_cache_contract(source_lang, target_lang, glossary)
-            for provider, model in cache_lookup_backends(
-                allow_cloud_fallback=allow_cloud_fallback
-            ):
-                accepted = _accept(
-                    _probe_items(group, single_c, provider, model)
-                )
-                if accepted is not None:
-                    break
 
         if accepted is None:
             missing_groups.append(group)
@@ -1170,7 +1150,7 @@ def _translate_paragraphs(
         cache_writes: list[tuple[str, str, str, str, CacheScope]] = []
         for group in missing_groups:
             contract = contracts[tuple(group)]
-            for index in group:
+            for ordinal, index in enumerate(group):
                 item = results[index]
                 translated = item.text
                 backend = item.provider
@@ -1187,7 +1167,7 @@ def _translate_paragraphs(
                     tenant=tenant,
                     book_id=book_id,
                     chapter_id=chapter_id,
-                    context_hash=contract.context_hash,
+                    context_hash=contract.segment_context(ordinal),
                     provider=backend,
                     model=model_for_provider(backend),
                     prompt_hash=contract.prompt_hash,
@@ -1733,7 +1713,7 @@ def translate():
             "request_id": req_id,
         })
 
-    glossary = _request_glossary(tenant, book_id)
+    glossary = matching_glossary(_request_glossary(tenant, book_id), text)
 
     # Check cache first
     cached = _cache_lookup(
@@ -1816,28 +1796,6 @@ def translate():
             translated,
             scope=scope,
         )
-        try:
-            batch_c = batch_cache_contract(
-                [text], [0], source_lang, target_lang, glossary)
-            batch_scope = _cache_scope(
-                tenant=tenant,
-                book_id=book_id,
-                chapter_id=chapter_id,
-                context_hash=batch_c.context_hash,
-                provider=backend,
-                model=model_for_provider(backend),
-                prompt_hash=batch_c.prompt_hash,
-                protocol_version=batch_c.protocol_version,
-            )
-            put_cache(
-                text,
-                source_lang,
-                target_lang,
-                translated,
-                scope=batch_scope,
-            )
-        except Exception:
-            pass
         _invalidate_stats_cache()
     except Exception as e:
         log.error("Cache write failed (non-fatal) error_type=%s", type(e).__name__)
@@ -1941,7 +1899,7 @@ def translate_stream():
             yield f"event: done\ndata: {json.dumps({'translated': text, 'cached': False, 'skipped': 'source==target', 'elapsed_ms': 0, 'request_id': req_id})}\n\n"
         return Response(echo_gen(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    glossary = _request_glossary(tenant, book_id)
+    glossary = matching_glossary(_request_glossary(tenant, book_id), text)
 
     cached = _cache_lookup(
         text,
@@ -2032,28 +1990,6 @@ def translate_stream():
                     complete_translation,
                     scope=scope,
                 )
-                try:
-                    batch_c = batch_cache_contract(
-                        [text], [0], source_lang, target_lang, glossary)
-                    batch_scope = _cache_scope(
-                        tenant=tenant,
-                        book_id=book_id,
-                        chapter_id=chapter_id,
-                        context_hash=batch_c.context_hash,
-                        provider=backend_used,
-                        model=model_for_provider(backend_used),
-                        prompt_hash=batch_c.prompt_hash,
-                        protocol_version=batch_c.protocol_version,
-                    )
-                    put_cache(
-                        text,
-                        source_lang,
-                        target_lang,
-                        complete_translation,
-                        scope=batch_scope,
-                    )
-                except Exception:
-                    pass
                 _invalidate_stats_cache()
             except Exception as e:
                 log.error(

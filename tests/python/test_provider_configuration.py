@@ -6,6 +6,7 @@ import threading
 import unittest
 from unittest import mock
 
+import deadline_http
 import translator
 from work_budget import WorkBudget, WorkBudgetExceeded
 
@@ -110,7 +111,7 @@ class ProviderConfigurationTests(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"choices": [{"message": {"content": "translated"}}]}
+                return {"choices": [{"finish_reason": "stop", "message": {"content": "translated"}}]}
 
             def close(self):
                 return None
@@ -166,7 +167,7 @@ class ProviderConfigurationTests(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"choices": [{"message": {"content": "translated"}}]}
+                return {"choices": [{"finish_reason": "stop", "message": {"content": "translated"}}]}
 
             def close(self):
                 return None
@@ -284,11 +285,11 @@ class ProviderConfigurationTests(unittest.TestCase):
             translator._HTTP_CALL_CONTEXT.pinned_addresses = addresses
             sentinel_socket = object()
             try:
-                connection = translator._DeadlineHTTPSConnection(
+                connection = deadline_http._DeadlineHTTPSConnection(
                     hostname, 443, timeout=1
                 )
                 with mock.patch.object(
-                    translator._urllib3_connection,
+                    deadline_http._urllib3_connection,
                     "create_connection",
                     return_value=sentinel_socket,
                 ) as connect:
@@ -326,7 +327,7 @@ class ProviderConfigurationTests(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"choices": [{"message": {"content": "local result"}}]}
+                return {"choices": [{"finish_reason": "stop", "message": {"content": "local result"}}]}
 
             def close(self):
                 return None

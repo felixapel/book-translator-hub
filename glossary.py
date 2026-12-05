@@ -12,10 +12,10 @@ import hashlib
 import logging
 import os
 import sqlite3
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cache import connect_metadata_table
 from envconfig import env_int
 
 log = logging.getLogger("book-translator.glossary")
@@ -26,9 +26,6 @@ GLOSSARY_MAX_TERM_CHARS = env_int("BT_GLOSSARY_MAX_TERM_CHARS", 200)
 # Book ids are client metadata, so the per-book cap alone would let one
 # reader grow the table without bound by naming new books.
 GLOSSARY_MAX_TENANT_ENTRIES = env_int("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000)
-
-_init_lock = threading.Lock()
-
 
 def _db_path() -> Path:
     return Path(os.getenv("DB_PATH", "translations.db"))
@@ -66,10 +63,7 @@ def _normalize_term(value: str, field: str) -> str:
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(_db_path()), timeout=5.0)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
+    return connect_metadata_table(_db_path(), GLOSSARY_TABLE, _ensure_schema)
 
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
@@ -87,19 +81,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def _ensure_init() -> None:
-    with _init_lock:
-        conn = _connect()
-        try:
-            _ensure_schema(conn)
-            conn.commit()
-        finally:
-            conn.close()
-
-
 def list_entries(tenant: str, book_id: str) -> list[dict[str, str]]:
     """Return stored glossary entries for one tenant/book, ordered by term."""
-    _ensure_init()
     conn = _connect()
     try:
         rows = conn.execute(
@@ -117,7 +100,6 @@ def put_entry(tenant: str, book_id: str, source: str, target: str) -> dict[str, 
     """Insert or replace one glossary term. Returns the stored entry."""
     source_text = _normalize_term(source, "source")
     target_text = _normalize_term(target, "target")
-    _ensure_init()
     conn = _connect()
     try:
         # Count and write in one write transaction so concurrent requests
@@ -178,7 +160,6 @@ def put_entry(tenant: str, book_id: str, source: str, target: str) -> dict[str, 
 def delete_entry(tenant: str, book_id: str, source: str) -> bool:
     """Delete one glossary term. Returns True when a row was removed."""
     source_text = _normalize_term(source, "source")
-    _ensure_init()
     conn = _connect()
     try:
         cursor = conn.execute(

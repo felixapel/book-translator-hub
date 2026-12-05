@@ -53,7 +53,7 @@ class CIContractTests(unittest.TestCase):
             BACKEND_DISCOVERY_COMMAND,
             COVERAGE_COMMAND,
             PY_COMPILE_COMMAND,
-            "bash -n btctl install_unraid.sh scripts/*.sh",
+            "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
         ):
             self.assertIn(command, self.workflow)
         self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", self.workflow)

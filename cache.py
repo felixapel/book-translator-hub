@@ -55,6 +55,25 @@ V2_REQUIRED_SCHEMA = {
 DB_PATH = Path(os.getenv("DB_PATH", "translations.db"))
 
 
+def connect_metadata_table(
+    path: Path, table: str, initialize: Callable[[sqlite3.Connection], None],
+) -> sqlite3.Connection:
+    """Open one operation-scoped connection to a table in the managed cache DB."""
+    conn = sqlite3.connect(path, timeout=5.0)
+    try:
+        # Journal mode is persistent and owned by CacheStore initialization.
+        # Inspect the open database itself so replacing it also resets the schema.
+        present = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        if present is None:
+            initialize(conn)
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
 def _positive_int_env(name: str, default: int) -> int:
     raw = os.getenv(name, str(default))
     try:

@@ -41,7 +41,7 @@ file, so it needs no running server, no API key, and no network access:
 Always also check syntax/compile before committing:
 ```bash
 git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-bash -n btctl install_unraid.sh scripts/*.sh
+git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
 ```
 
 The installer contract is self-contained and uses disposable Git repositories;

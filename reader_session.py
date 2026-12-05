@@ -28,12 +28,13 @@ from typing import Callable, Mapping
 from urllib.parse import urlsplit
 
 import requests
+from deadline_http import AuthorityAdapter, AuthorityDeadline
 from urllib3.util import SKIP_HEADER
 
+from proxy.header_contract import COOKIE_NAME_RE, session_cookie_name
 from btctl_core import parse_positive_int as _parse_positive_int
 
 
-_COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _CHUNKED_RE = re.compile(r"^chunks-([1-9][0-9]?)$")
 _CONNECTOR_RE = re.compile(
@@ -228,7 +229,7 @@ def _parse_cookie_header(raw: str) -> OrderedDict[str, str]:
         name, value = item.split("=", 1)
         name = name.strip()
         value = value.strip()
-        if not _COOKIE_NAME_RE.fullmatch(name) or name in parsed:
+        if not COOKIE_NAME_RE.fullmatch(name) or name in parsed:
             continue
         # RFC 6265 allows values enclosed in double quotes
         if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
@@ -297,6 +298,8 @@ def _read_bounded_json(response: object, *, limit: int, deadline: float, clock) 
         if not isinstance(chunk, bytes) or len(payload) + len(chunk) > limit:
             raise BrokerUnavailable("authentication authority unavailable")
         payload.extend(chunk)
+    if clock() >= deadline:
+        raise BrokerUnavailable("authentication authority unavailable")
     try:
         return json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -347,17 +350,10 @@ class ReaderSessionBroker:
         self.auth_url = _validate_auth_url(reader_type, auth_url)
         self.connector_id = connector_id
         self.public_origin, self.secure_cookie = _clean_origin(public_origin)
-        default_cookie_name = "__Host-bt-session" if self.secure_cookie else "bt-session"
-        selected_cookie_name = cookie_name or default_cookie_name
-        if not isinstance(selected_cookie_name, str) or not _COOKIE_NAME_RE.fullmatch(
-            selected_cookie_name
-        ):
-            raise BrokerConfigError("BT_SESSION_COOKIE_NAME is invalid")
-        if self.secure_cookie != selected_cookie_name.startswith("__Host-"):
-            raise BrokerConfigError(
-                "BT_SESSION_COOKIE_NAME must match the public origin security boundary"
-            )
-        self.cookie_name = selected_cookie_name
+        try:
+            self.cookie_name = session_cookie_name(cookie_name, secure=self.secure_cookie)
+        except ValueError as exc:
+            raise BrokerConfigError(str(exc)) from None
         self.ttl_seconds = ttl
         self.max_entries = _positive_int(max_entries, "BT_SESSION_MAX_ENTRIES")
         self.timeout_seconds = _positive_float(
@@ -478,6 +474,9 @@ class ReaderSessionBroker:
             if get is None:
                 session = requests.Session()
                 session.trust_env = False
+                adapter = AuthorityAdapter(AuthorityDeadline(deadline, self._clock))
+                session.mount("http://", adapter)
+                session.mount("https://", adapter)
                 get = session.get
             headers = {"Accept": "application/json", **credentials}
             headers["X-Forwarded-For"] = address.decode("ascii")

@@ -15,8 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-os.environ["DB_PATH"] = os.path.join(tempfile.gettempdir(), "bt_test_translations.db")
-os.environ["BT_CACHE_DIR"] = tempfile.gettempdir()  # for /cache/cleanup auth token
+_test_dir = tempfile.TemporaryDirectory(prefix="bt-translation-")
+os.environ["DB_PATH"] = os.path.join(_test_dir.name, "translations.db")
+os.environ["BT_CACHE_DIR"] = _test_dir.name
 os.environ["LLM_PROVIDER"] = "local"
 os.environ["LLM_MODEL"] = "fake-model"
 os.environ["LLM_FALLBACK_PROVIDER"] = "minimax"
@@ -29,9 +30,6 @@ os.environ["BT_BATCH_SIZE"] = "3"
 # exercise their independent destructive-operation credential.
 os.environ["BT_AUTH_MODE"] = "disabled"
 os.environ["BT_ALLOW_INSECURE_AUTH"] = "true"
-for f in (os.environ["DB_PATH"], os.environ["DB_PATH"] + "-wal", os.environ["DB_PATH"] + "-shm"):
-    try: os.remove(f)
-    except OSError: pass
 
 import requests
 
@@ -79,8 +77,8 @@ def fake_post(
         content = f"[{tag}] {user_text}"
 
     if not is_local:  # minimax fallback uses the anthropic response shape
-        return FakeResp(200, {"content": [{"type": "text", "text": content}]})
-    return FakeResp(200, {"choices": [{"message": {"content": content}}]})
+        return FakeResp(200, {"stop_reason": "end_turn", "content": [{"type": "text", "text": content}]})
+    return FakeResp(200, {"choices": [{"finish_reason": "stop", "message": {"content": content}}]})
 
 
 import translator  # noqa: E402
@@ -140,15 +138,14 @@ def run():
     import cache as segment_cache
     malformed_contract = translator.batch_cache_contract(
         malformed_paragraphs, [0, 1, 2], "English", "Spanish")
-    malformed_scope = server._cache_scope(
-        tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
-        context_hash=malformed_contract.context_hash, provider="local",
-        model="fake-model", prompt_hash=malformed_contract.prompt_hash,
-        protocol_version=malformed_contract.protocol_version)
-    check("segment protocol: malformed group writes nothing to cache",
-          all(segment_cache.get_cached(
-              paragraph, "English", "Spanish", scope=malformed_scope) is None
-              for paragraph in malformed_paragraphs))
+    for ordinal, paragraph in enumerate(malformed_paragraphs):
+        malformed_scope = server._cache_scope(
+            tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
+            context_hash=malformed_contract.segment_context(ordinal), provider="local",
+            model="fake-model", prompt_hash=malformed_contract.prompt_hash,
+            protocol_version=malformed_contract.protocol_version)
+        check(f"segment protocol: recovered segment {ordinal} is not cached",
+              segment_cache.get_cached(paragraph, "English", "Spanish", scope=malformed_scope) is None)
 
     STATE["malform"] = False
     STATE["batch_calls"] = STATE["single_calls"] = 0

@@ -558,13 +558,26 @@ class RuntimeUninstaller:
                 if _allow_missing_target_data and not data_dir.exists():
                     pass
                 else:
-                    _verify_session_key(current, config)
-                    self.docker.remove_data_credential(
-                        config.image,
-                        data_dir,
-                        "reader_session_key",
-                    )
+                    key_path = data_dir / "reader_session_key"
+                    if (
+                        credential.get("removal_started") is True
+                        and not key_path.exists()
+                        and not key_path.is_symlink()
+                    ):
+                        # The journaled uninstall inventory owns this exact key,
+                        # and the saved intent proves removal had begun.
+                        pass
+                    else:
+                        _verify_session_key(current, config)
+                        credential["removal_started"] = True
+                        store.save(current)
+                        self.docker.remove_data_credential(
+                            config.image,
+                            data_dir,
+                            "reader_session_key",
+                        )
                 credential["removed"] = True
+                credential.pop("removal_started", None)
                 store.save(current)
         private = resources["private_network"]
         private_name = str(private["name"])

@@ -410,6 +410,9 @@ class HubBtctlTests(unittest.TestCase):
                 self.calls.append("down")
                 self.hub = None
 
+            def remove_hub_data_credentials(self, _image, _path, _readers):
+                self.calls.append("remove-credentials")
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
@@ -482,6 +485,18 @@ class HubBtctlTests(unittest.TestCase):
                             require_healthy=True,
                             expected_image_id=docker.image["Id"],
                         )
+
+            hub_tmpfs["/tmp"] = "rw,noexec,nosuid,size=128m,uid=101,gid=102,mode=700"
+            docker.hub["State"] = {
+                "Status": "exited",
+                "Health": {"Status": "unhealthy"},
+            }
+            removed = HubUninstaller(docker).uninstall(
+                config, HubPlan.from_config(config)
+            )
+            self.assertEqual(removed.status, "uninstalled")
+            self.assertIsNone(docker.hub)
+            self.assertIn("remove-credentials", docker.calls)
 
     def test_failed_hub_cleanup_is_recorded_and_reported(self):
         class Docker:
@@ -899,6 +914,7 @@ class HubBtctlTests(unittest.TestCase):
                 for reader in sources
             }
 
+            source_paths = [split_source(root, reader, docker) for reader in sources]
             with mock.patch.object(migration, "_sources", return_value=sources), \
                     mock.patch.object(
                         migration, "_verify_source_containers", return_value=statuses
@@ -907,7 +923,7 @@ class HubBtctlTests(unittest.TestCase):
                     config,
                     plan,
                     root,
-                    [root / "split-cwa-state", root / "split-kavita-state"],
+                    source_paths,
                 )
 
             self.assertFalse([call for call in docker.calls if call[0] == "stop"])

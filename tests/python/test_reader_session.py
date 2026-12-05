@@ -120,6 +120,16 @@ class ReaderSessionBrokerTests(unittest.TestCase):
                 {"Cookie": f"__Host-bt-session={issue.token}"}, self.binding()
             )
 
+    def test_cookie_with_punctuation_survives_exchange_and_authentication(self):
+        broker = self.broker(cookie_name="__Host-bt+session")
+        issue = broker.exchange(
+            {"Origin": "https://books.example.test", "Authorization": "Bearer access-token"},
+            self.binding(),
+        )
+        cookie = issue.set_cookie.split(";", 1)[0]
+        self.assertTrue(cookie.startswith("__Host-bt+session="))
+        self.assertEqual(broker.authenticate({"Cookie": cookie}, self.binding()), issue.subject)
+
     def test_secure_reader_cookie_name_must_keep_host_prefix(self):
         with self.assertRaisesRegex(BrokerConfigError, "BT_SESSION_COOKIE_NAME"):
             self.broker(cookie_name="bt-kavita-session")

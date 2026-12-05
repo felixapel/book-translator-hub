@@ -245,6 +245,11 @@ cache contract; a later healthy grouped request may populate that cache.
 Ordinary individual provider failures do not cancel healthy sibling groups.
 Work-budget exhaustion remains fatal and may terminate the shared request.
 
+The v3 translation cache contract distinguishes each paragraph's position
+inside a group. After upgrading from v2, the first request for previously
+cached text can call the provider again. Old rows expire under the configured
+cache retention policy.
+
 Use `/metrics` to distinguish `envelope_retry_groups`,
 `envelope_retry_recovered_groups`, `paragraph_fallback_groups`, and recovered or
 failed fallback segments. These are fixed process-local counters and contain no
