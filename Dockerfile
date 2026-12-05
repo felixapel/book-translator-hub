@@ -13,16 +13,28 @@ LABEL org.opencontainers.image.title="Book Translator Hub" \
       org.opencontainers.image.version="$BUILD_VERSION" \
       org.opencontainers.image.revision="$BUILD_REVISION"
 
-# nginx powers the proxy role. Direct and transitive versions are pinned so an
-# Alpine repository update cannot silently change the artifact.
+# Reserve the published service identity before package scripts allocate system
+# users and groups. Keep ownership compatible with existing installations.
+RUN addgroup -S -g 102 appuser \
+ && adduser -S -D -H -u 101 -G appuser appuser
+
+# nginx powers the proxy role. Pin reviewed runtime and base-package updates
+# explicitly so an Alpine repository update cannot silently change the artifact.
 RUN apk add --no-cache \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    krb5-libs=1.22.3-r0 \
     libcrypto3=3.5.10-r0 \
     libgomp=15.2.0-r5 \
     libssl3=3.5.10-r0 \
     libuuid=2.42.3-r1 \
     libxml2=2.13.9-r5 \
+    musl=1.2.6-r3 \
+    musl-utils=1.2.6-r3 \
     nginx=1.30.8-r1 \
-    pcre2=10.49-r0
+    pcre2=10.49-r0 \
+    ssl_client=1.37.0-r32 \
+    zlib=1.4-r0
 
 # Copy requirements and install. Then strip packaging tooling that is only needed
 # to install wheels: setuptools/wheel/pip (and their vendored trees) are not used
@@ -42,11 +54,8 @@ COPY proxy/edge_trust.py proxy/header_contract.py ./proxy/
 COPY docker-entrypoint.sh ./
 RUN chmod 755 docker-entrypoint.sh
 
-# Keep the identity used by all previously published images. Explicit IDs
-# avoid changing ownership semantics when Alpine's system users change.
-RUN addgroup -S -g 102 appuser \
- && adduser -S -D -H -u 101 -G appuser appuser \
- && chmod -R a+rX /app \
+# Apply the existing private data-directory ownership and permissions.
+RUN chmod -R a+rX /app \
  && mkdir -p /app/data \
  && chown appuser:appuser /app/data \
  && chmod 755 /app \
