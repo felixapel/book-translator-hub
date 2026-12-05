@@ -141,7 +141,7 @@ test('expired sessions refresh once and replay glossary, feedback and export act
 test('translated-only mode keeps original inline references keyboard-accessible', async ({ page }) => {
     await page.route('**/chapter/1', route => route.fulfill({
         contentType: 'text/html',
-        body: '<html lang="en"><body><p id="with-footnote">A sentence with a footnote <a href="#footnote-1">[1]</a>.</p><p id="footnote-1">Original note.</p></body></html>',
+        body: '<html lang="en"><body><p id="with-footnote">A sentence with a footnote <a href="#footnote-1">[1]</a> and <a href="unsupported:reference">another reference</a>.</p><p id="footnote-1">Original note.</p></body></html>',
     }));
     await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
         translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),

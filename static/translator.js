@@ -244,14 +244,14 @@
     // BOOK_TRANSLATOR.persistCache=true. Backend SQLite remains the durable,
     // server-side cache (and is tenant-isolated when identity auth is enabled).
     const PERSIST_CACHE = cfg.persistCache === true;
-    const CACHE_PREFIX = 'bt_cache_v5_';
-    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_'];
+    const CACHE_PREFIX = 'bt_cache_v6_';
+    const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_', 'bt_cache_v5_'];
     const GLOSSARY_REVISION_PREFIX = 'bt_glossary_revision_';
     const glossaryRevisions = new Map();
     const CACHE_MAX_ENTRIES = 5000;      // safety cap to stay under the localStorage quota
 
     // v2 omitted source context; v3 may hold unsanitized reasoning; v4 lacks
-    // a book namespace for invalidation. Refresh legacy entries via the backend.
+    // a book namespace, and v5 predates provider completion checks.
     try {
         storageKeys().filter(k =>
             LEGACY_CACHE_PREFIXES.some(prefix => k.startsWith(prefix)))
@@ -288,28 +288,14 @@
     function persistCacheNow() {
         if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
         if (!PERSIST_CACHE) return;
-        let snapshot;
-        try {
-            snapshot = cacheForPersistence();
-            let toPersist = snapshot;
-            const keys = Object.keys(snapshot);
-            if (keys.length > CACHE_MAX_ENTRIES) {
-                // Object string-keys keep insertion order: keep the most recent N for localStorage.
-                toPersist = {};
-                for (const k of keys.slice(keys.length - CACHE_MAX_ENTRIES)) toPersist[k] = snapshot[k];
-            }
-            storageSet(CACHE_PREFIX + TARGET_LANG, JSON.stringify(toPersist));
-        } catch (e) {
-            // Quota exceeded — drop the oldest half and retry once in localStorage,
-            // preserving in-memory translatedParagraphs for active reading session.
-            try {
-                if (!snapshot) return;
-                const keys = Object.keys(snapshot);
-                const trimmed = {};
-                for (const k of keys.slice(Math.floor(keys.length / 2))) trimmed[k] = snapshot[k];
-                storageSet(CACHE_PREFIX + TARGET_LANG, JSON.stringify(trimmed));
-            } catch (e2) { /* give up persisting; in-memory cache still works */ }
-        }
+        const snapshot = cacheForPersistence();
+        const keys = Object.keys(snapshot).slice(-CACHE_MAX_ENTRIES);
+        const saveKeys = (selected) => {
+            const values = Object.fromEntries(selected.map(key => [key, snapshot[key]]));
+            return storageSet(CACHE_PREFIX + TARGET_LANG, JSON.stringify(values));
+        };
+        // A quota failure can still permit a smaller durable cache.
+        if (!saveKeys(keys)) saveKeys(keys.slice(Math.floor(keys.length / 2)));
     }
 
     let translatedParagraphs = loadCacheForLang(TARGET_LANG); // hash -> text
@@ -2846,13 +2832,12 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             }
             // Plugin-owned original-reference links remain reachable without
             // becoming source text or changing a paragraph's cache identity.
-            const existing = el.cloneNode(true);
-            existing.querySelectorAll('.bt-original-links').forEach(node => node.remove());
-            if (el.dataset.originalText && existing.textContent === translated) return;
-            const original = el.cloneNode(true);
-            original.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
-            const links = Array.from(original.querySelectorAll('a[href]'));
-            el.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
+            const first = el.firstChild;
+            if (first && first.nodeType === 3 && first.nodeValue === translated
+                    && (!first.nextSibling || (first.nextSibling === el.lastChild
+                        && first.nextSibling.classList?.contains('bt-original-links')))) return;
+            const original = originalContent.get(el);
+            const links = original ? Array.from(original.querySelectorAll('a[href]')) : [];
             el.textContent = translated;
             if (links.length) {
                 const references = el.ownerDocument.createElement('span');
@@ -2861,7 +2846,8 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 references.setAttribute('aria-label', t.originalLinks);
                 links.forEach((sourceLink) => {
                     const href = sourceLink.getAttribute('href');
-                    if (!href || /^\s*(?:javascript|data|vbscript):/i.test(href)) return;
+                    if (!href || !(href.startsWith('#')
+                            || ['http:', 'https:', 'mailto:', 'tel:'].includes(sourceLink.protocol))) return;
                     const link = el.ownerDocument.createElement('a');
                     link.className = 'bt-original-link';
                     link.href = href;
