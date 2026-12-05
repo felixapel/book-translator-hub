@@ -28,6 +28,7 @@ from btctl_core import (
     ConfigError,
     InstallAttemptStore,
     OperationLock,
+    operation_lock_targets,
     ReleaseIdentity,
     StateStore,
     _absolute_dir,
@@ -1152,7 +1153,7 @@ class HubUninstaller:
             HubInstaller(self.docker)._verify_hub(
                 config,
                 state.install_id,
-                require_healthy=state.status in _ACTIVE_STATES,
+                require_healthy=False,
                 expected_image_id=expected_image_id,
             )
         current = state
@@ -1203,10 +1204,10 @@ class HubUninstaller:
 
 
 class _TopologyLocks:
-    """Acquire every distinct lifecycle parent in deterministic path order."""
+    """Acquire every distinct lifecycle lock target in deterministic path order."""
 
     def __init__(self, state_dirs: list[Path]):
-        self.targets = sorted({path.parent.resolve() for path in state_dirs}, key=str)
+        self.targets = operation_lock_targets(state_dirs)
         self.descriptors: list[int] = []
 
     def __enter__(self):

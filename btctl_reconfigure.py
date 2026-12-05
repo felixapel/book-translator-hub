@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -28,7 +29,6 @@ from btctl_core import (
     OperationLock,
     StateStore,
     _fsync_directory,
-    parse_env_text,
     read_private_text,
 )
 from btctl_unraid import (
@@ -54,6 +54,27 @@ PROVIDER_ENVIRONMENT = frozenset(
         "BT_LOCAL_URL",
     }
 )
+_RAW_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def _parse_raw_environment(text: str) -> dict[str, str]:
+    """Read our generated KEY=value artifact without shell quote processing."""
+    if not isinstance(text, str):
+        raise ConfigError("environment artifact must be text")
+    parsed: dict[str, str] = {}
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    for line_number, line in enumerate(lines, start=1):
+        if "=" not in line:
+            raise ConfigError(f"environment artifact line {line_number} is invalid")
+        name, value = line.split("=", 1)
+        if not _RAW_ENV_NAME.fullmatch(name):
+            raise ConfigError(f"environment artifact line {line_number} is invalid")
+        if name in parsed:
+            raise ConfigError(f"environment artifact contains duplicate key: {name}")
+        parsed[name] = value
+    return parsed
 
 
 class ProviderReconfigurer:
@@ -156,7 +177,7 @@ class ProviderReconfigurer:
             if document != expected_document:
                 raise InstallError("active Compose document does not match the plan")
         try:
-            current_environment = parse_env_text(
+            current_environment = _parse_raw_environment(
                 read_private_text(
                     Path(config.state_dir),
                     paths["active"].name,
@@ -403,23 +424,6 @@ class ProviderReconfigurer:
                 ) from exc
             if document != render_compose(config, plan, state.install_id):
                 raise InstallError("active Compose document does not match the plan")
-        snapshots: dict[str, str] = {}
-        for key in ("old", "new"):
-            try:
-                snapshots[key] = read_private_text(
-                    Path(config.state_dir), paths[key].name,
-                    label=f"{key} provider environment snapshot",
-                )
-            except ConfigError as exc:
-                raise InstallError(
-                    "provider reconfiguration snapshot is not trustworthy"
-                ) from exc
-            digest = hashlib.sha256(snapshots[key].encode("utf-8")).hexdigest()
-            if digest != journal[f"{key}_snapshot_sha256"]:
-                raise InstallError(
-                    "provider reconfiguration snapshot digest does not match"
-                )
-
         api_name = str(plan.resources["api"]["name"])
         container = self.docker.inspect_container(api_name)
         committed = (
@@ -445,6 +449,23 @@ class ProviderReconfigurer:
             self._cleanup(paths)
             return state, True
 
+        snapshots: dict[str, str] = {}
+        for key in ("old", "new"):
+            try:
+                snapshots[key] = read_private_text(
+                    Path(config.state_dir), paths[key].name,
+                    label=f"{key} provider environment snapshot",
+                )
+            except ConfigError as exc:
+                raise InstallError(
+                    "provider reconfiguration snapshot is not trustworthy"
+                ) from exc
+            digest = hashlib.sha256(snapshots[key].encode("utf-8")).hexdigest()
+            if digest != journal[f"{key}_snapshot_sha256"]:
+                raise InstallError(
+                    "provider reconfiguration snapshot digest does not match"
+                )
+
         if (
             state.config_fingerprint != journal["old_config_fingerprint"]
             or state.resources["api"].get("id") != journal["old_api_id"]
@@ -458,7 +479,7 @@ class ProviderReconfigurer:
             self._remove_owned_api(config, state, api_name)
         _write_private(paths["active"], snapshots["old"])
         restored = self._start_api(config, plan, state, paths["active"])
-        old_environment = parse_env_text(snapshots["old"])
+        old_environment = _parse_raw_environment(snapshots["old"])
         self._verify_api(config, plan, state, restored, old_environment)
         resources = copy.deepcopy(state.resources)
         resources["api"]["id"] = restored["Id"]

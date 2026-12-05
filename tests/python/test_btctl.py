@@ -245,6 +245,31 @@ class OperationLockTests(unittest.TestCase):
             self.assertFalse(first_state.exists())
             self.assertFalse(second_state.exists())
 
+    def test_topology_lock_contends_with_ordinary_lifecycle_lock_both_ways(self):
+        from btctl_hub import _TopologyLocks
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_state = root / "source" / "state"
+            hub_state = root / "hub" / "state"
+            source_state.parent.mkdir()
+            hub_state.parent.mkdir()
+            native_lock = root / "native-unraid-lock"
+            native_lock.mkdir()
+
+            with mock.patch.dict(
+                os.environ, {"BTCTL_LOCK_DIRECTORY": str(native_lock)}
+            ):
+                with OperationLock(source_state):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        with _TopologyLocks([hub_state, source_state]):
+                            self.fail("topology migration bypassed the source lock")
+
+                with _TopologyLocks([hub_state, source_state]):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        with OperationLock(source_state):
+                            self.fail("ordinary lifecycle operation bypassed topology lock")
+
 
 class InstallConfigTests(unittest.TestCase):
     def setUp(self):

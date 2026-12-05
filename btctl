@@ -568,11 +568,11 @@ done <"$temporary/mount-plan"
 [ "$line_number" -ge 2 ] || fail 1 "mount planner emitted an incomplete plan"
 [ "$socket_records" -eq 1 ] || fail 1 "mount planner emitted an invalid socket policy"
 case "$command:$socket_required" in
-    plan:0|auth-snippet:0|install:1|adopt:1|doctor:1|uninstall:1|upgrade:1|rollback:1) ;;
+    plan:0|auth-snippet:0|install:1|adopt:1|doctor:1|uninstall:1|upgrade:1|rollback:1|reconfigure:1) ;;
     *) fail 1 "mount planner emitted an invalid command socket policy" ;;
 esac
 case "$command:$lock_records" in
-    plan:0|auth-snippet:0|install:1|adopt:1|doctor:1|uninstall:1|upgrade:1|rollback:1) ;;
+    plan:0|auth-snippet:0|install:1|adopt:1|doctor:1|uninstall:1|upgrade:1|rollback:1|reconfigure:1) ;;
     *) fail 1 "mount planner emitted an invalid lifecycle lock policy" ;;
 esac
 

@@ -313,6 +313,47 @@ PY
 
 run_without_host_tooling \
     install --env "$ENV_FILE" --yes --json >"$TEMPORARY/install.json"
+
+if run_without_host_tooling \
+    reconfigure --env "$ENV_FILE" --json \
+    >"$TEMPORARY/reconfigure-preview.json" \
+    2>"$TEMPORARY/reconfigure-preview.err"; then
+    echo "fallback reconfigure preview unexpectedly returned success" >&2
+    exit 1
+else
+    status=$?
+fi
+python3 - "$status" "$TEMPORARY/reconfigure-preview.json" \
+    "$TEMPORARY/reconfigure-preview.err" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+assert int(sys.argv[1]) == 64, sys.argv[1]
+preview = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+assert preview["role"] == "api", preview
+assert "requires --yes" in Path(sys.argv[3]).read_text(encoding="utf-8")
+PY
+
+if run_without_host_tooling \
+    reconfigure --env "$ENV_FILE" --yes --json \
+    >"$TEMPORARY/reconfigure-apply.json" \
+    2>"$TEMPORARY/reconfigure-apply.err"; then
+    echo "fallback reconfigure apply unexpectedly changed an unchanged provider" >&2
+    exit 1
+else
+    status=$?
+fi
+python3 - "$status" "$TEMPORARY/reconfigure-apply.err" <<'PY'
+import sys
+from pathlib import Path
+
+assert int(sys.argv[1]) == 64, sys.argv[1]
+assert "provider configuration is already current" in Path(sys.argv[2]).read_text(
+    encoding="utf-8"
+)
+PY
+
 run_without_host_tooling \
     doctor --env "$ENV_FILE" --json >"$TEMPORARY/doctor.json"
 
@@ -362,4 +403,4 @@ docker run --rm --user 0:0 --network none \
         test ! -e /host-boot/config/plugins/dockerMan/templates-user/my-cwa-translate-proxy.xml
     ' sh "$SHARE_ROOT"
 
-printf 'btctl stock-Unraid plan/install/doctor/uninstall without host Python: OK\n'
+printf 'btctl stock-Unraid plan/install/reconfigure/doctor/uninstall without host Python: OK\n'

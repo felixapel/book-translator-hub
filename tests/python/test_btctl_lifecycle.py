@@ -675,6 +675,31 @@ class LifecycleTests(unittest.TestCase):
             self.assertTrue(completed.resources["proxy"]["removed"])
             self.assertNotIn(plan.resources["api"]["name"], docker.containers)
 
+    def test_uninstall_retry_reconciles_session_key_removed_before_state_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, _state = self.installed(root)
+            remove_key = docker.remove_data_credential
+
+            def remove_then_interrupt(image, path, filename):
+                remove_key(image, path, filename)
+                raise OSError("synthetic interruption after credential unlink")
+
+            with mock.patch.object(
+                docker, "remove_data_credential", side_effect=remove_then_interrupt
+            ), self.assertRaisesRegex(OSError, "after credential unlink"):
+                RuntimeUninstaller(docker).uninstall(config, plan)
+
+            interrupted = StateStore(Path(config.state_dir)).load()
+            self.assertEqual(interrupted.status, "uninstalling")
+            self.assertFalse(Path(config.data_dir, "reader_session_key").exists())
+            self.assertFalse(interrupted.resources["session_key"].get("removed", False))
+
+            completed = RuntimeUninstaller(docker).uninstall(config, plan)
+
+            self.assertEqual(completed.status, "uninstalled")
+            self.assertTrue(completed.resources["session_key"]["removed"])
+
     def test_uninstall_fails_closed_when_removal_does_not_complete(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

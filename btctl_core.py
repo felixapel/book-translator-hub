@@ -258,23 +258,38 @@ def read_private_text(directory: Path, filename: str, *, label: str) -> str:
             os.close(directory_fd)
 
 
+def operation_lock_target(state_dir: Path) -> Path:
+    """Resolve the lock directory used by every lifecycle operation."""
+    container_lock = os.environ.get("BTCTL_LOCK_DIRECTORY", "")
+    if container_lock:
+        lock_target = Path(container_lock)
+        if (
+            not lock_target.is_absolute()
+            or lock_target == Path("/")
+            or ".." in lock_target.parts
+        ):
+            raise ConfigError("container lifecycle lock directory is invalid")
+        return lock_target
+    return Path(state_dir).parent
+
+
+def operation_lock_targets(state_dirs: list[Path]) -> list[Path]:
+    """Resolve, canonicalize, deduplicate, and order lifecycle lock targets."""
+    targets: set[Path] = set()
+    for path in state_dirs:
+        target = operation_lock_target(path)
+        if target.is_symlink():
+            raise ConfigError("lifecycle lock destination must not be a symbolic link")
+        targets.add(target.resolve())
+    return sorted(targets, key=str)
+
+
 class OperationLock:
     """Lock the state directory without creating a separate filesystem object."""
 
     def __init__(self, state_dir: Path, *, create: bool = True):
         self.state_dir = Path(state_dir)
-        container_lock = os.environ.get("BTCTL_LOCK_DIRECTORY", "")
-        if container_lock:
-            lock_target = Path(container_lock)
-            if (
-                not lock_target.is_absolute()
-                or lock_target == Path("/")
-                or ".." in lock_target.parts
-            ):
-                raise ConfigError("container lifecycle lock directory is invalid")
-            self.lock_target = lock_target
-        else:
-            self.lock_target = self.state_dir.parent
+        self.lock_target = operation_lock_target(self.state_dir)
         self.create = create
         self._descriptor: int | None = None
 
