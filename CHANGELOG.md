@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Restored clean runtime image builds against Alpine 3.24 by updating the pinned `libcrypto3` and `libssl3` to `3.5.10-r0` and `nginx` to `1.30.8-r1` after Alpine withdrew the previous revisions.
+
 ## [2.5.3] - 2026-12-01
 
 ### Fixed

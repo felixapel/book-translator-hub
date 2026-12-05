@@ -37,12 +37,12 @@ BASE_IMAGE = (
 OPERATOR_DOCKERFILE = ROOT / "Dockerfile.btctl"
 NODE_VERSION = "24.18.0"
 APK_PACKAGES = {
-    "libcrypto3": "3.5.9-r1",
-    "libssl3": "3.5.9-r1",
+    "libcrypto3": "3.5.10-r0",
+    "libssl3": "3.5.10-r0",
     "libuuid": "2.42.3-r1",
     "libgomp": "15.2.0-r5",
     "libxml2": "2.13.9-r5",
-    "nginx": "1.30.8-r0",
+    "nginx": "1.30.8-r1",
     "pcre2": "10.49-r0",
 }
 

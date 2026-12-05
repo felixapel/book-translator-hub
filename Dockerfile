@@ -16,12 +16,12 @@ LABEL org.opencontainers.image.title="Book Translator Hub" \
 # nginx powers the proxy role. Direct and transitive versions are pinned so an
 # Alpine repository update cannot silently change the artifact.
 RUN apk add --no-cache \
-    libcrypto3=3.5.9-r1 \
+    libcrypto3=3.5.10-r0 \
     libgomp=15.2.0-r5 \
-    libssl3=3.5.9-r1 \
+    libssl3=3.5.10-r0 \
     libuuid=2.42.3-r1 \
     libxml2=2.13.9-r5 \
-    nginx=1.30.8-r0 \
+    nginx=1.30.8-r1 \
     pcre2=10.49-r0
 
 # Copy requirements and install. Then strip packaging tooling that is only needed
