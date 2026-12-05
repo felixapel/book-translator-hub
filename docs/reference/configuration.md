@@ -268,9 +268,11 @@ The authenticated `GET /provider-policy` response exposes only `local`/`remote`
 locality plus an opaque per-process generation. Every official-reader
 translation echoes that policy; stale generations receive `409` before cache or
 provider work, then the reader refetches policy without replaying book text.
-The reader stores fallback consent only in the current tab. A remote primary
-always shows an active-cloud warning; a second remote fallback still requires
-the tab switch. Provider names, models, URLs and keys never enter that response.
+The reader stores fallback consent only in memory for the current book session.
+It resets on reload, book changes and reader re-entry, including SPA navigation.
+A remote primary always shows an active-cloud warning; a second remote fallback
+still requires explicit consent. Provider names, models, URLs and keys never
+enter that response.
 
 Named-provider endpoints are fixed in code. `openai-compatible` is always
 remote, requires its dedicated key, rejects credentials/query/fragment in the

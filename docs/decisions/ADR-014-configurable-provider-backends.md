@@ -42,7 +42,7 @@ retrying the same provider.
 
 An authenticated `GET /provider-policy` returns primary/fallback locality plus
 an opaque per-process generation. The reader renders active-remote warnings and
-per-tab remote-fallback consent from that response and binds every translation
+per-book-session remote-fallback consent from that response and binds every translation
 to it. A stale generation is rejected before cache/provider work; the reader
 refetches the policy without automatically replaying book text.
 

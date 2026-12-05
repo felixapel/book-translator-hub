@@ -143,9 +143,12 @@ cannot detach an active API container from its bind source.
   entry and page reload, including when older mode preferences remain in
   browser storage.
   The managed browser contract does not enable browser persistence of
-  translated text. Keys include release,
-  languages, book, chapter, and stable DOM position so repeated text in
-  different literary contexts cannot collide.
+  translated text. Keys include release, languages, book, chapter, stable DOM
+  position and glossary revision so repeated text in different literary
+  contexts cannot collide. Successful glossary edits invalidate the affected
+  book's browser translations using opaque revision markers shared by tabs;
+  the markers contain no book or glossary text. EPUB export selects cached
+  translations from the current chapter in document order.
 
 ### Backend (`book-translator-api`)
 - **Authentication & Admission (`auth.py`, `reader_session.py`)**: Fails closed in token,

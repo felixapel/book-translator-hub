@@ -88,7 +88,8 @@ The Kavita toolbar obtains an
 authenticated locality-only policy: it shows that cloud translation is active
 without exposing provider/model/URL/key details. If the local service is the
 primary and a remote service is the fallback, the remote fallback remains off
-until the reader enables it for that tab.
+until the reader enables it for that book session. Opening a different EPUB
+book in the same tab resets that decision.
 
 On a split installation, provider changes use the provider-only transaction:
 
