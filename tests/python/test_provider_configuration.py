@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import socket
 import unittest
 from unittest import mock
 
@@ -32,6 +33,67 @@ class ProviderConfigurationTests(unittest.TestCase):
 
         self.assertEqual(health["status"], "ok")
         self.assertEqual(call_provider.call_args.kwargs["max_tokens"], 32)
+
+    def test_builtin_provider_connections_use_the_bounded_resolver(self):
+        budget = _budget()
+        address = ("192.0.2.10", 443)
+        connection = deadline_http._DeadlineHTTPSConnection("provider.example.test", 443, timeout=1)
+        sock = mock.Mock()
+        with mock.patch.object(deadline_http._HTTP_CALL_CONTEXT, "budget", budget, create=True), \
+                mock.patch.object(deadline_http, "bounded_getaddrinfo", return_value=[
+                    (2, 1, 6, "", address)
+                ]) as resolve, \
+                mock.patch.object(deadline_http._urllib3_connection, "create_connection", return_value=sock) as connect:
+            self.assertIs(connection._new_conn(), sock)
+        self.assertEqual(resolve.call_args.args, ("provider.example.test", 443))
+        self.assertIs(resolve.call_args.kwargs["budget"], budget)
+        self.assertEqual(connect.call_args.args[0], address)
+
+    def test_builtin_provider_attempts_second_address_after_timeout(self):
+        budget = _budget()
+        connection = deadline_http._DeadlineHTTPSConnection("provider.example.test", 443, timeout=1)
+        addresses = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 443, 0, 0)),
+                     (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 443))]
+        sock = mock.Mock()
+        with mock.patch.object(deadline_http._HTTP_CALL_CONTEXT, "budget", budget, create=True), \
+                mock.patch.object(deadline_http, "bounded_getaddrinfo", return_value=addresses) as resolve, \
+                mock.patch.object(deadline_http._urllib3_connection, "create_connection",
+                                  side_effect=[socket.timeout("timeout"), sock]) as connect:
+            self.assertIs(connection._new_conn(), sock)
+        self.assertIs(resolve.call_args.kwargs["resolver_slots"], deadline_http._PROVIDER_RESOLVER_SLOTS)
+        self.assertEqual(resolve.call_args.kwargs["family"], deadline_http._urllib3_connection.allowed_gai_family())
+        self.assertEqual([call.args[0] for call in connect.call_args_list],
+                         [("2001:db8::1", 443), ("192.0.2.10", 443)])
+
+    def test_budgeted_pinned_provider_reuses_existing_resolution(self):
+        budget = _budget()
+        connection = deadline_http._DeadlineHTTPSConnection("provider.example.test", 443, timeout=1)
+        sock = mock.Mock()
+        with mock.patch.object(deadline_http._HTTP_CALL_CONTEXT, "budget", budget, create=True), \
+                mock.patch.object(deadline_http._HTTP_CALL_CONTEXT, "pinned_host", "provider.example.test", create=True), \
+                mock.patch.object(deadline_http._HTTP_CALL_CONTEXT, "pinned_addresses", ("192.0.2.10",), create=True), \
+                mock.patch.object(deadline_http, "bounded_getaddrinfo") as resolve, \
+                mock.patch.object(deadline_http._urllib3_connection, "create_connection", return_value=sock) as connect:
+            self.assertIs(connection._new_conn(), sock)
+        resolve.assert_not_called()
+        self.assertEqual(connect.call_args.args[0], ("192.0.2.10", 443))
+
+    def test_builtin_resolution_failure_is_fallback_eligible(self):
+        provider = translator._Provider("openai", "test", "key")
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        try:
+            with mock.patch.object(deadline_http, "_PROVIDER_RESOLVER_SLOTS", slots), \
+                    mock.patch.object(translator, "_provider_post", translator._deadline_provider_post), \
+                    mock.patch.object(translator, "_PROVIDER_HTTP_SESSIONS", threading.local()), \
+                    mock.patch.object(deadline_http._socket, "getaddrinfo") as resolve:
+                with self.assertRaises(translator._ProviderCallError) as error:
+                    translator._call_provider(provider, "source", "system", 1, 1, 20, _budget())
+                resolve.assert_not_called()
+            self.assertTrue(error.exception.fallback_eligible)
+            self.assertTrue(error.exception.retryable)
+        finally:
+            slots.release()
 
     def test_expired_budget_never_consumes_dns_thread_capacity(self):
         original_slots = translator._DNS_RESOLVER_SLOTS

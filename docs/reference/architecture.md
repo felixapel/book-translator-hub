@@ -147,7 +147,15 @@ cannot detach an active API container from its bind source.
   position and glossary revision so repeated text in different literary
   contexts cannot collide. Successful glossary edits invalidate the affected
   book's browser translations using opaque revision markers shared by tabs;
-  the markers contain no book or glossary text. EPUB export selects cached
+  the markers contain no book or glossary text and are retained across tabs
+  to reject stale writes, even for memory-only readers. Clear all cache removes
+  the markers and invalidates other open tabs. Clear intent blocks stale cache
+  writes until completion; readers can reconcile an interrupted clear and
+  refresh once without treating removed markers as new glossary edits. On
+  reader activation or glossary edit, markers older than 90 days (including
+  old unversioned markers) or a
+  full marker inventory trigger a browser-cache reset so stale revision-zero
+  entries never become eligible again. EPUB export selects cached
   translations from the current chapter in document order.
 
 ### Backend (`book-translator-api`)

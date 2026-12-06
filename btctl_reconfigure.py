@@ -431,7 +431,7 @@ class ProviderReconfigurer:
         api_name = str(plan.resources["api"]["name"])
         container = self.docker.inspect_container(api_name)
         committed = (
-            journal["status"] == "verified"
+            journal["status"] in {"verified", "rolling-back", "rollback-failed"}
             and journal["new_api_id"] is not None
             and state.resources["api"].get("id") == journal["new_api_id"]
             and state.config_fingerprint == plan.config_fingerprint
@@ -454,7 +454,7 @@ class ProviderReconfigurer:
         # Older journals can survive a rollback state commit with no snapshots.
         legacy_restored = (
             journal["status"] in {"rolling-back", "rollback-failed"}
-            and state.resources["api"].get("id") != journal["old_api_id"]
+            and state.resources["api"].get("id") not in (journal["old_api_id"], journal["new_api_id"])
         )
         if journal["status"] == "rollback-verified" or legacy_restored:
             restored_id = (
@@ -527,9 +527,9 @@ class ProviderReconfigurer:
         self, config: InstallConfig, state: DeploymentState, restored_id: str,
         paths: dict[str, Path], journal: dict,
     ) -> DeploymentState:
-        journal["restored_api_id"] = restored_id
-        journal["status"] = "rollback-verified"
-        self._save_journal(paths["journal"], journal)
+        verified_journal = {**journal, "restored_api_id": restored_id, "status": "rollback-verified"}
+        self._save_journal(paths["journal"], verified_journal)
+        journal.update(verified_journal)
         resources = copy.deepcopy(state.resources)
         resources["api"]["id"] = restored_id
         restored_state = replace(state, resources=resources)
@@ -645,8 +645,24 @@ class ProviderReconfigurer:
             return updated
         except BaseException as exc:
             if committed:
+                raise InstallError("provider reconfiguration committed but journal cleanup failed") from exc
+            if journal["status"] == "verified":
+                # Atomic state replacement may have succeeded before fsync or
+                # interruption raised. Never roll back a durable new state.
+                try:
+                    durable = StateStore(Path(config.state_dir)).load()
+                except Exception as state_exc:
+                    raise InstallError(
+                        "provider reconfiguration commit status is uncertain; private recovery evidence was retained"
+                    ) from state_exc
+                committed = (
+                    durable.install_id == journal["install_id"]
+                    and durable.config_fingerprint == journal["new_config_fingerprint"]
+                    and durable.resources["api"].get("id") == journal["new_api_id"]
+                )
+            if committed:
                 raise InstallError(
-                    "provider reconfiguration committed but journal cleanup failed"
+                    "provider reconfiguration committed but finalization is pending; rerun the same confirmed command"
                 ) from exc
             try:
                 journal["status"] = "rolling-back"

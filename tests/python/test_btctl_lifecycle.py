@@ -700,6 +700,104 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(completed.status, "uninstalled")
             self.assertTrue(completed.resources["session_key"]["removed"])
 
+    def test_uninstall_retry_reconciles_device_only_remount_with_retained_database_evidence(self):
+        for changed_database in (False, True):
+            with self.subTest(changed_database=changed_database), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config, plan, docker, _ = self.installed(root)
+                remove_key = docker.remove_data_credential
+                def remove_then_interrupt(image, path, filename):
+                    remove_key(image, path, filename)
+                    raise OSError("interrupted after unlink")
+                with mock.patch.object(docker, "remove_data_credential", side_effect=remove_then_interrupt):
+                    with self.assertRaises(OSError):
+                        RuntimeUninstaller(docker).uninstall(config, plan)
+                store = StateStore(Path(config.state_dir))
+                interrupted = store.load()
+                credential = interrupted.resources["session_key"]
+                # Simulate the mount device number changing while inodes and
+                # the stopped data directory's retained DB remain unchanged.
+                credential["removal_data_identity"][0] += 1
+                store.save(interrupted)
+                if changed_database:
+                    database = Path(config.data_dir) / "translations.db"
+                    with database.open("ab") as handle:
+                        handle.write(b"changed")
+                    with self.assertRaisesRegex(InstallError, "identity changed"):
+                        RuntimeUninstaller(docker).uninstall(config, plan)
+                    self.assertFalse(store.load().resources["session_key"].get("removed", False))
+                else:
+                    result = RuntimeUninstaller(docker).uninstall(config, plan)
+                    self.assertEqual(result.status, "uninstalled")
+                    self.assertNotIn("removal_database_identity", result.resources["session_key"])
+
+    def test_uninstall_retry_does_not_assume_key_removed_when_data_directory_unavailable(self):
+        for replacement in (False, True):
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config, plan, docker, _ = self.installed(root)
+                with mock.patch.object(docker, "remove_data_credential",
+                                       side_effect=OSError("interrupted removal")):
+                    with self.assertRaises(OSError):
+                        RuntimeUninstaller(docker).uninstall(config, plan)
+                data_dir = Path(config.data_dir)
+                data_dir.rename(root / "offline-data")
+                if replacement:
+                    data_dir.mkdir()
+                message = "identity changed" if replacement else "unavailable"
+                for allow_missing in (False, True):
+                    with self.assertRaisesRegex(InstallError, message):
+                        RuntimeUninstaller(docker).uninstall(config, plan,
+                            _allow_missing_target_data=allow_missing)
+                interrupted = StateStore(Path(config.state_dir)).load()
+                self.assertEqual(interrupted.status, "uninstalling")
+                self.assertFalse(interrupted.resources["session_key"].get("removed", False))
+                self.assertTrue((root / "offline-data" / "reader_session_key").exists())
+
+    def test_legacy_uninstall_journal_requires_existing_data_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, _ = self.installed(root)
+            remove_key = docker.remove_data_credential
+            def remove_then_interrupt(image, path, filename):
+                remove_key(image, path, filename)
+                raise OSError("interrupted removal")
+            with mock.patch.object(docker, "remove_data_credential", side_effect=remove_then_interrupt):
+                with self.assertRaises(OSError):
+                    RuntimeUninstaller(docker).uninstall(config, plan)
+            store = StateStore(Path(config.state_dir))
+            state = store.load()
+            state.resources["session_key"].pop("removal_data_identity")
+            store.save(state)
+            data_dir = Path(config.data_dir)
+            offline = root / "offline-data"
+            data_dir.rename(offline)
+            with self.assertRaisesRegex(InstallError, "unavailable"):
+                RuntimeUninstaller(docker).uninstall(config, plan, _allow_missing_target_data=True)
+            offline.rename(data_dir)
+            result = RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(result.status, "uninstalled")
+
+    def test_uninstall_retry_reverifies_present_key_after_directory_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, _ = self.installed(root)
+            with mock.patch.object(docker, "remove_data_credential",
+                                   side_effect=OSError("interrupted removal")):
+                with self.assertRaises(OSError):
+                    RuntimeUninstaller(docker).uninstall(config, plan)
+            data_dir = Path(config.data_dir)
+            original = root / "old-data"
+            data_dir.rename(original)
+            data_dir.mkdir(mode=0o700)
+            key = data_dir / "reader_session_key"
+            key.write_bytes((original / "reader_session_key").read_bytes())
+            key.chmod(0o600)
+            result = RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(result.status, "uninstalled")
+            self.assertFalse(key.exists())
+            self.assertTrue((original / "reader_session_key").exists())
+
     def test_uninstall_fails_closed_when_removal_does_not_complete(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

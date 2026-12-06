@@ -170,11 +170,20 @@ class ProxyConfigRendererTests(unittest.TestCase):
         self.assertIn("proxy_ssl_verify on;", rendered)
         self.assertIn("proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;", rendered)
         self.assertIn("proxy_request_buffering off;", rendered.split("location / {")[1])
+        self.assertIn("client_body_timeout 30s;", rendered.split("location / {")[1])
 
     def test_custom_cookie_name_is_a_literal_match(self):
         result, output, _ = self.render({"BT_SESSION_COOKIE_NAME": "__Host-bt+session"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("(__Host-bt+session=", output.read_text())
+        rendered = output.read_text()
+        self.assertNotIn("(__Host-bt+session=", rendered)
+        # nginx unescapes the doubled backslashes in its quoted regex.
+        pattern = next(line.strip().split('"', 2)[1][1:]
+                       for line in rendered.splitlines() if line.strip().startswith('"~(?:^|;'))
+        regex = re.compile(pattern.replace(chr(92) * 2, chr(92)).replace("[[:space:]]", chr(92) + "s"))
+        self.assertEqual(regex.search("other=abc; __Host-bt+session=example").group(1),
+                         "__Host-bt+session=example")
+        self.assertIsNone(regex.search("other=abc; __Host-btsession=example"))
 
     def test_valid_contract_renders_only_validated_values(self):
         result, output, browser_output = self.render()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -20,6 +21,7 @@ from btctl_core import (
     DeploymentState,
     InstallAttemptStore,
     InstallConfig,
+    OperationLock,
     ReleaseIdentity,
     StateStore,
 )
@@ -875,6 +877,49 @@ class HubBtctlTests(unittest.TestCase):
                 [call for call in docker.calls if call[0] == "probe_hub_providers"],
                 [("probe_hub_providers", config.install_name)],
             )
+
+    def test_source_lock_rejects_profile_change_during_lock_acquisition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+            docker = TopologyDocker()
+            source = split_source(root, "cwa", docker)
+            state = StateStore(source).load()
+            changed = replace(state, install_profile="unraid" if state.install_profile == "compose-existing" else "compose-existing")
+            migration = HubTopologyMigration(docker)
+            with mock.patch.object(StateStore, "load", side_effect=[state, changed]), \
+                    mock.patch("btctl_hub._TopologyLocks"), \
+                    self.assertRaisesRegex(InstallError, "profiles changed during locking"):
+                with migration._source_locks(config, [source]):
+                    self.fail("migration must not proceed after a profile change")
+
+    def test_topology_rollback_contends_with_each_mixed_profile_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+            plan = HubPlan.from_config(config)
+            docker = TopologyDocker()
+            compose_source = split_source(root, "cwa", docker)
+            unraid_source = split_source(root, "kavita", docker)
+            store = StateStore(unraid_source)
+            store.save(replace(store.load(), install_profile="unraid"))
+            native_lock = root / "native-lock"
+            native_lock.mkdir()
+            journal = {"status": "committed", "sources": {
+                "cwa": {"state_dir": str(compose_source)},
+                "kavita": {"state_dir": str(unraid_source)},
+            }}
+            migration = HubTopologyMigration(docker)
+            with mock.patch("btctl_core.unraid_lock_directory", return_value=native_lock), \
+                    mock.patch.object(migration, "_load_journal", return_value=journal), \
+                    mock.patch("btctl_hub.HubUninstaller.uninstall") as uninstall:
+                for source, native in ((compose_source, False), (unraid_source, True)):
+                    with self.subTest(source=source), mock.patch.dict(os.environ, {
+                        "BTCTL_LOCK_DIRECTORY": str(native_lock) if native else "",
+                    }):
+                        with OperationLock(source), self.assertRaisesRegex(ConfigError, "already in progress"):
+                            migration.rollback(config, plan)
+                uninstall.assert_not_called()
 
     def test_topology_migration_rejects_overlapping_source_before_stopping(self):
         with tempfile.TemporaryDirectory() as directory:

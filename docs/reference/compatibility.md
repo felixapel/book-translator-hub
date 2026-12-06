@@ -35,6 +35,15 @@ CWA and Kavita connectors may share one universal hub container, but always
 retain distinct origins, ports, connector IDs, cookies, databases and keys.
 Split installations remain supported when separate container boundaries matter.
 
+## Upstream transport and completion
+
+Manual Compose deployments using HTTPS reader or API upstreams must trust the
+upstream certificate chain and hostname. Private CAs require a configured
+proxy CA bundle. OpenAI-compatible providers must emit the explicit
+`finish_reason: "stop"` completion marker (also for streams), and Anthropic
+providers must report `end_turn` or `stop_sequence`. See
+[configuration](configuration.md) for details.
+
 ## Host and container runtime
 
 | Environment | Status | Notes |
