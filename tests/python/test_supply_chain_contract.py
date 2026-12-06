@@ -47,7 +47,7 @@ APK_PACKAGES = {
     "libxml2": "2.13.9-r5",
     "musl": "1.2.6-r3",
     "musl-utils": "1.2.6-r3",
-    "nginx": "1.30.8-r1",
+    "nginx": "1.30.8-r2",
     "pcre2": "10.49-r0",
     "ssl_client": "1.37.0-r32",
     "zlib": "1.4-r0",
