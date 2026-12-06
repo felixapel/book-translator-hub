@@ -240,5 +240,6 @@ reader tab.
   unsupported-route checks in the [Kavita guide](kavita.md).
 
 For `doctor`, `adopt`, migration, rollback, uninstall and failure recovery, use
-the [lifecycle guide](../operations/lifecycle.md). Do not recover by exposing
+the [lifecycle guide](../operations/lifecycle.md), including interrupted
+credential removal after restoring or remounting the data volume. Do not recover by exposing
 the API, disabling auth, editing state or applying generated templates.

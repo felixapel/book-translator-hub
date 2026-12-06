@@ -1087,11 +1087,16 @@ def _translate_openai(
     )
     body = _read_capped_json_response(resp, budget)
 
-    choice = body["choices"][0]
+    choices = body.get("choices") if isinstance(body, dict) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError("invalid provider choices")
+    choice = choices[0]
     if choice.get("finish_reason") != "stop":
         raise ValueError("provider translation is incomplete")
-    content = choice.get("message", {}).get("content", "")
-    return _validate_provider_text(content, user_content)
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ValueError("invalid provider message")
+    return _validate_provider_text(message.get("content", ""), user_content)
 
 
 def _translate_anthropic(
@@ -1127,7 +1132,7 @@ def _translate_anthropic(
     )
     body = _read_capped_json_response(resp, budget)
 
-    if body.get("stop_reason") not in ("end_turn", "stop_sequence"):
+    if not isinstance(body, dict) or body.get("stop_reason") not in ("end_turn", "stop_sequence"):
         raise ValueError("provider translation is incomplete")
     content = body.get("content", [])
     translated = "".join(
@@ -1739,17 +1744,30 @@ def _call_provider_stream(
                 continue
             data = line[5:].strip()
             if data == b"[DONE]":
+                if not finished:
+                    raise ValueError("provider stream ended before completion")
                 return
             event = json.loads(data)
+            if not isinstance(event, dict) or event.get("error"):
+                raise ValueError("invalid provider stream event")
             choices = event["choices"]
-            if choices == [] and isinstance(event.get("usage"), dict):
+            # OpenAI-compatible servers may emit metadata-only preamble or
+            # usage chunks. Neither establishes completion or produces text.
+            if choices == []:
                 continue
+            if not isinstance(choices, list) or not isinstance(choices[0], dict):
+                raise ValueError("invalid provider stream choices")
             choice = choices[0]
             reason = choice.get("finish_reason")
             if finished or reason not in (None, "stop"):
                 raise ValueError("provider translation is incomplete")
             finished = reason == "stop"
-            delta = choice["delta"].get("content")
+            delta_body = choice.get("delta") if finished else choice["delta"]
+            if finished and delta_body is None:
+                delta_body = {}
+            if not isinstance(delta_body, dict):
+                raise ValueError("invalid provider stream delta")
+            delta = delta_body.get("content")
             if delta is not None and not isinstance(delta, str):
                 raise ValueError("invalid provider stream delta")
             if delta:
@@ -1869,9 +1887,22 @@ def translate_text_stream(
                 )
                 if _THINK_OPEN not in text:
                     deltas = _skip_leading_reasoning(deltas)
+                leading_whitespace = []
+                leading_bytes = 0
                 for delta in deltas:
+                    if not yielded_any and not delta.strip():
+                        leading_bytes += len(delta.encode("utf-8"))
+                        if leading_bytes > BT_MAX_UPSTREAM_RESPONSE_BYTES:
+                            raise _ProviderResponseTooLarge("provider stream prefix exceeds byte cap")
+                        leading_whitespace.append(delta)
+                        continue
+                    if leading_whitespace:
+                        delta = "".join(leading_whitespace) + delta
+                        leading_whitespace.clear()
                     yielded_any = True
                     yield delta, p.cache_namespace
+                if not yielded_any:
+                    raise ValueError("provider stream produced no translation")
             finally:
                 _UPSTREAM_SEM.release()
         except WorkBudgetExceeded:

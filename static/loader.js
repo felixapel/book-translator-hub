@@ -230,7 +230,7 @@
     function announceRoute() {
         try {
             window.dispatchEvent(new CustomEvent('bt:reader-route'));
-        } catch (e) { /* old browser: interval-based adapter remains safe */ }
+        } catch (e) { /* route notification unavailable */ }
     }
 
     function activateRoute() {

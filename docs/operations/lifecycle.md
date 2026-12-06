@@ -66,7 +66,9 @@ old/new snapshots are digest-bound to a secret-free journal. All configured
 providers, reader authentication and SQLite are probed before new state is
 published. A normal failure restores the old API automatically. If the process
 or host stops mid-cutover, rerun the same confirmed command: it validates the
-journal, restores the old role and then performs a fresh transaction. Do not
+journal. If new state was already durably published and the matching runtime
+is verified, it finalizes that committed transaction without replacing the API
+again. Otherwise it restores the old role and performs a fresh transaction. Do not
 edit or delete `reconfigure.json` or its private snapshots. If automatic
 rollback itself fails, preserve those files and collect `doctor`/Docker inspect
 evidence before changing runtime state.
@@ -138,6 +140,23 @@ left by a crash during its first creation. Reinstalling the same identity and da
 a completed uninstall is supported; a successful reinstall creates a fresh key
 and moves the prior final record into `BT_STATE_DIR/history/`. Active, partial
 or mismatched state is never overwritten.
+
+An interrupted credential removal records the data directory identity before
+unlinking the key. If the key remains present after restoration or a reboot,
+its ownership is reverified and uninstall can resume. If the key is absent
+and only the mount device number changed, uninstall can reconcile it when the
+directory inode and the retained database inode, size, modification time and
+ownership metadata all match the recorded evidence. No database content or
+keys are read for this check. If that evidence is missing or differs, restore
+the original volume or the actual owned credential from a retained backup and
+retry with the same env. If neither is available, preserve state and the data
+volume, collect read-only doctor evidence and seek maintenance support; do not
+create a placeholder key or edit state. Legacy in-progress journals without a
+directory identity can reconcile an absent key only when the recorded data
+directory exists.
+Verify that the original volume is mounted before resuming such an older
+journal. A migration rollback cannot waive missing data once credential
+removal has begun.
 
 New split CWA and Kavita installations have independent schema-3 state and
 connector UUIDs. The universal hub records one schema-3 topology while retaining

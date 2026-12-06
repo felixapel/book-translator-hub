@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 import unittest
 from unittest import mock
 
@@ -29,6 +30,37 @@ def all_cache_miss(entries, *, record_hit=False):
 
 
 class TranslationContractTests(unittest.TestCase):
+    def test_server_cache_contract_matches_glossary_in_actual_batch_prompt(self):
+        texts = ["A Warp gate.", "The ship arrives."]
+        glossary = [("Warp", "Curvatura"), ("Missing term", "Unused")]
+        captured = []
+        def complete(payload, system, **_kwargs):
+            captured.append(system)
+            envelope = json.loads(payload)
+            return json.dumps({
+                "protocol": translator.SEGMENT_PROTOCOL,
+                "translations": [
+                    {"id": segment["id"], "text": "Traducción " + segment["text"]}
+                    for segment in envelope["segments"]
+                ],
+            }), "local"
+
+        with mock.patch.object(translator, "BT_BATCH_SIZE", 2), \
+                mock.patch.object(translator, "_complete", side_effect=complete), \
+                mock.patch.object(server, "get_cached_many", side_effect=all_cache_miss), \
+                mock.patch.object(server, "put_cache_many") as write:
+            result = server._translate_paragraphs(texts, "English", "Spanish", budget(), glossary=glossary)
+        self.assertEqual(result["fresh_count"], 2)
+        self.assertEqual(len(captured), 1)
+        self.assertIn("Curvatura", captured[0])
+        self.assertNotIn("Unused", captured[0])
+        contract = translator.batch_cache_contract(texts, [0, 1], "English", "Spanish", glossary)
+        self.assertEqual(contract.prompt_hash, translator._contract_hash(
+            [translator.TRANSLATION_CONTRACT_VERSION, "batch", captured[0]]
+        ))
+        self.assertEqual(len(write.call_args.args[0]), 2)
+        self.assertTrue(all(entry[4].prompt_hash == contract.prompt_hash for entry in write.call_args.args[0]))
+
     def test_groups_are_stable_over_empty_slots(self) -> None:
         self.assertEqual(
             translator.translation_groups(

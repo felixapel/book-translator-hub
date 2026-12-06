@@ -8,6 +8,7 @@ import copy
 import json
 import hashlib
 from pathlib import Path
+from unittest import mock
 
 from btctl_core import ConfigError, DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
 from btctl_reconfigure import ProviderReconfigurer
@@ -31,6 +32,12 @@ class ReconfigureDocker(FakeDocker):
         self.provider_probes += 1
         if self.fail_first_provider_probe and self.provider_probes == 1:
             raise InstallError("configured provider probe failed")
+
+
+class UniqueIdReconfigureDocker(ReconfigureDocker):
+    def create_container(self, spec):
+        super().create_container(spec)
+        self.containers[spec.name]["Id"] += f"-{len(self.calls)}"
 
 
 class ReconfigureComposeDocker(ComposeFakeDocker):
@@ -431,6 +438,112 @@ class ProviderReconfigureTests(unittest.TestCase):
                 self.assertEqual(result.config_fingerprint, plan.config_fingerprint)
                 self.assertIn("LLM_API_KEY=rotated-openai-secret", paths["active"].read_text())
                 self.assertFalse(paths["journal"].exists())
+
+    def test_state_save_after_replace_preserves_verified_new_deployment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = UniqueIdReconfigureDocker()
+            old_values, _, _, old_state = self.installed(root, docker)
+            config, plan = self.rotated_key_config(old_values)
+            reconfigurer = ProviderReconfigurer(docker)
+            save = StateStore.save
+
+            def save_then_fail(store, state):
+                save(store, state)
+                if state.resources["api"]["id"] != old_state.resources["api"]["id"]:
+                    raise OSError("synthetic post-replace fsync failure")
+
+            with mock.patch.object(StateStore, "save", autospec=True, side_effect=save_then_fail):
+                with self.assertRaisesRegex(InstallError, "finalization is pending; rerun"):
+                    reconfigurer.reconfigure(config, plan)
+            paths = reconfigurer._artifact_paths(config)
+            journal = reconfigurer._load_journal(config, paths["journal"])
+            self.assertEqual(journal["status"], "verified")
+            # Older implementations could write rollback-failed despite the
+            # state commit. Recover only after verifying the new live runtime.
+            journal["status"] = "rollback-failed"
+            reconfigurer._save_journal(paths["journal"], journal)
+            recovered, committed = reconfigurer._recover_if_needed(config, plan)
+            self.assertTrue(committed)
+            self.assertEqual(recovered.resources["api"]["id"], journal["new_api_id"])
+            self.assertFalse(paths["journal"].exists())
+
+    def test_failed_verified_journal_write_is_not_reported_as_committed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = UniqueIdReconfigureDocker(fail_first_provider_probe=True)
+            old_values, _, _, _ = self.installed(root, docker)
+            config, plan = self.rotated_key_config(old_values)
+            reconfigurer = ProviderReconfigurer(docker)
+            save = reconfigurer._save_journal
+
+            def fail_verified(path, journal):
+                if journal["status"] == "rollback-verified":
+                    raise OSError("journal unavailable")
+                save(path, journal)
+
+            with mock.patch.object(reconfigurer, "_save_journal", side_effect=fail_verified):
+                with self.assertRaisesRegex(InstallError, "automatic rollback both failed"):
+                    reconfigurer.reconfigure(config, plan)
+            paths = reconfigurer._artifact_paths(config)
+            self.assertEqual(reconfigurer._load_journal(config, paths["journal"])["status"],
+                             "rollback-failed")
+            self.assertTrue(paths["old"].exists())
+            restored, committed = reconfigurer._recover_if_needed(config, plan)
+            self.assertFalse(committed)
+            self.assertFalse(paths["journal"].exists())
+            self.assertEqual(restored.config_fingerprint, StateStore(Path(config.state_dir)).load().config_fingerprint)
+
+    def test_rollback_verified_recovers_after_state_save_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = UniqueIdReconfigureDocker(fail_first_provider_probe=True)
+            old_values, _, _, old_state = self.installed(root, docker)
+            config, plan = self.rotated_key_config(old_values)
+            reconfigurer = ProviderReconfigurer(docker)
+            with mock.patch.object(StateStore, "save", side_effect=OSError("state unavailable")):
+                with self.assertRaisesRegex(InstallError, "finalization is pending"):
+                    reconfigurer.reconfigure(config, plan)
+            paths = reconfigurer._artifact_paths(config)
+            journal = reconfigurer._load_journal(config, paths["journal"])
+            self.assertEqual(journal["status"], "rollback-verified")
+            self.assertEqual(StateStore(Path(config.state_dir)).load(), old_state)
+            restored, committed = reconfigurer._recover_if_needed(config, plan)
+            self.assertFalse(committed)
+            self.assertEqual(restored.resources["api"]["id"], journal["restored_api_id"])
+            self.assertFalse(paths["journal"].exists())
+
+    def test_rollback_recovery_checks_active_environment_and_live_identity(self):
+        for scenario in ("legacy", "wrong-container", "wrong-environment"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                docker = UniqueIdReconfigureDocker(fail_first_provider_probe=True)
+                old_values, _, _, _ = self.installed(root, docker)
+                config, plan = self.rotated_key_config(old_values)
+                interrupted = PartialCleanupFailReconfigurer(docker, delete_count=2)
+                with self.assertRaises(InstallError):
+                    interrupted.reconfigure(config, plan)
+                paths = interrupted._artifact_paths(config)
+                journal = interrupted._load_journal(config, paths["journal"])
+                reconfigurer = ProviderReconfigurer(docker)
+                if scenario == "legacy":
+                    journal["status"] = "rolling-back"
+                    journal.pop("restored_api_id")
+                    reconfigurer._save_journal(paths["journal"], journal)
+                    restored, committed = reconfigurer._recover_if_needed(config, plan)
+                    self.assertFalse(committed)
+                    self.assertEqual(restored.config_fingerprint, journal["old_config_fingerprint"])
+                    self.assertFalse(paths["journal"].exists())
+                elif scenario == "wrong-container":
+                    docker.containers[str(plan.resources["api"]["name"])]["Id"] = "different-id"
+                    with self.assertRaisesRegex(InstallError, "identity does not match"):
+                        reconfigurer._recover_if_needed(config, plan)
+                    self.assertTrue(paths["journal"].exists())
+                else:
+                    _write_private(paths["active"], paths["active"].read_text() + "# changed\n")
+                    with self.assertRaisesRegex(InstallError, "differs from the verified snapshot"):
+                        reconfigurer._recover_if_needed(config, plan)
+                    self.assertTrue(paths["journal"].exists())
 
     def test_failed_new_provider_probe_restores_old_runtime_and_state(self):
         with tempfile.TemporaryDirectory() as directory:

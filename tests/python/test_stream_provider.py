@@ -34,7 +34,7 @@ def sse(*deltas: str, done: bool = True) -> list[bytes]:
         for delta in deltas
     ]
     if done:
-        lines.append(b"data: [DONE]\n\n")
+        lines.extend([b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', b"data: [DONE]\n\n"])
     return lines
 
 
@@ -124,9 +124,57 @@ class StreamProviderTests(unittest.TestCase):
         ):
             self.assertEqual(self.run_stream(), [("complete", "local")])
 
+    def test_stop_chunk_without_delta_completes_stream(self):
+        chunks = [*sse("complete", done=False),
+                  b'data: {"choices":[{"finish_reason":"stop"}]}\n\n']
+        primary, fallback = self.providers(translator._Provider("local", "m", ""))
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse(chunks)
+        ):
+            self.assertEqual(self.run_stream(), [("complete", "local")])
+
+    def test_null_delta_stop_and_empty_output(self):
+        stop = b'data: {"choices":[{"delta":null,"finish_reason":"stop"}]}\n\n'
+        primary, fallback = self.providers(translator._Provider("local", "m", ""))
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse([*sse("complete", done=False), stop])
+        ):
+            self.assertEqual(self.run_stream(), [("complete", "local")])
+        primary, fallback = self.providers(translator._Provider("local", "m", ""))
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse([stop])
+        ), mock.patch.object(translator, "_record_provider_call") as record:
+            with self.assertRaises(translator.ProviderUnavailableError):
+                self.run_stream()
+            self.assertEqual([call.args[0] for call in record.call_args_list], ["attempt", "failure"])
+
+    def test_literal_think_source_whitespace_only_output_is_a_failed_attempt(self):
+        provider = translator._Provider("local", "m", "")
+        primary, fallback = self.providers(provider)
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse(sse(" ", "\t"))
+        ), mock.patch.object(translator, "_record_provider_call") as record:
+            with self.assertRaises(translator.ProviderUnavailableError):
+                list(translator.translate_text_stream("Literal <think> text", budget=budget()))
+            self.assertEqual([call.args[0] for call in record.call_args_list], ["attempt", "failure"])
+        primary, fallback = self.providers(provider)
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse(sse(" ", "<think>literal</think>"))
+        ):
+            result = list(translator.translate_text_stream("Literal <think> text", budget=budget()))
+        self.assertEqual(result, [(" <think>literal</think>", "local")])
+
+    def test_metadata_only_preamble_does_not_end_stream(self):
+        primary, fallback = self.providers(translator._Provider("local", "m", ""))
+        chunks = [b'data: {"choices":[],"prompt_annotations":[]}\n\n', *sse("complete")]
+        with primary, fallback, mock.patch.object(
+            translator, "_provider_post", return_value=StreamResponse(chunks)
+        ):
+            self.assertEqual(self.run_stream(), [("complete", "local")])
+
     def test_partial_or_truncated_output_never_completes(self):
         partial = sse("partial", done=False)
-        for ending in ([], [b"data: invalid\n\n", *sse()], [
+        for ending in ([], [b"data: [DONE]\n\n"], [b"data: invalid\n\n", *sse()], [
             b'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n', *sse(),
         ]):
             with self.subTest(ending=ending):
@@ -152,6 +200,15 @@ class StreamProviderTests(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     adapter(translator._Provider(name, "m", ""), "source", "system", 2, 20, budget())
+
+    def test_malformed_openai_choices_are_eligible_for_consented_fallback(self):
+        provider = translator._Provider("local", "m", "")
+        for choices in ([], [None]):
+            with self.subTest(choices=choices), mock.patch.object(
+                translator, "_provider_post", return_value=JsonResponse({"choices": choices})
+            ), self.assertRaises(translator._ProviderCallError) as error:
+                translator._call_provider(provider, "source", "system", 1, 2, 20, budget())
+            self.assertTrue(error.exception.fallback_eligible)
 
     def test_json_adapters_require_explicit_completion(self):
         for marker in ({}, {"finish_reason": None}):

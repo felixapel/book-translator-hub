@@ -41,6 +41,68 @@ test('reader startup and controls work when browser storage is denied', async ({
     await expect(page.locator('#bt-bar')).toHaveCSS('top', '22px');
 });
 
+for (const marker of ['old-unversioned', 'expired']) {
+    test(`${marker} glossary markers are pruned even for memory-only readers`, async ({ page }) => {
+        await page.addInitScript(kind => {
+            const value = kind === 'expired' ? `${Date.now() - 91 * 86400000}.old` : 'oldunversioned';
+            localStorage.setItem('bt_glossary_revision_old:', value);
+            localStorage.setItem('bt_cache_v6_Spanish', JSON.stringify({ 'old:0:cached': 'Old cache' }));
+        }, marker);
+        await page.goto('/read/42');
+        await expect(page.locator('#bt-bar')).toBeVisible();
+        expect(await page.evaluate(() => localStorage.getItem('bt_glossary_revision_old:'))).toBeNull();
+        expect(await page.evaluate(() => localStorage.getItem('bt_cache_v6_Spanish'))).toBeNull();
+    });
+}
+
+test('interrupted cache-clear intent is completed before reuse', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.BOOK_TRANSLATOR = { persistCache: true };
+        localStorage.setItem('bt_cache_clear_epoch', 'pending:1:recoveredtoken');
+        localStorage.setItem('bt_cache_v6_Spanish', JSON.stringify({ 'old:0:cached': 'Old cache' }));
+        localStorage.setItem('bt_glossary_revision_old:', `${Date.now()}.old`);
+    });
+    await page.goto('/read/42');
+    await expect(page.locator('#bt-bar')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('bt_cache_clear_epoch')))
+        .toBe('recoveredtoken');
+    expect(await page.evaluate(() => localStorage.getItem('bt_glossary_revision_old:'))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('bt_cache_v6_Spanish'))).toBeNull();
+});
+
+test('cache clear resumes active translation and a restored tab rechecks the epoch', async ({ page }) => {
+    let revision = 'OLD';
+    const requests = [];
+    await page.addInitScript(() => { window.BOOK_TRANSLATOR = { persistCache: true }; });
+    await page.route('**/bt-api/translate/batch', route => {
+        const paragraphs = route.request().postDataJSON().paragraphs;
+        requests.push(revision);
+        return route.fulfill({ json: { translations: paragraphs.map(text => `${revision}: ${text}`) } });
+    });
+    await page.goto('/read/42');
+    const paragraph = page.frameLocator('#viewer iframe').locator('#paragraph-one .bt-translation');
+    await page.locator('#bt-toggle').click();
+    await expect(paragraph).toContainText('OLD:');
+    revision = 'NEW';
+    await page.locator('#bt-gear').click();
+    await page.locator('[data-action="clear-all"]').click();
+    await expect(paragraph).toContainText('NEW:');
+    revision = 'RESTORED';
+    // Same-document storage writes do not dispatch a storage event: this
+    // models an epoch change missed while the page was frozen in bfcache.
+    await page.evaluate(() => {
+        localStorage.setItem('bt_cache_clear_epoch', 'new-epoch');
+        localStorage.removeItem('bt_cache_v6_Spanish');
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', 'off');
+    await page.locator('#bt-toggle').click();
+    await expect(paragraph).toContainText('RESTORED:');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await page.evaluate(() => localStorage.getItem('bt_cache_v6_Spanish'))).toContain('RESTORED:');
+    expect(requests).toContain('RESTORED');
+});
+
 test('short reader sessions renew proportionally instead of once per second across tabs', async ({ page, context }) => {
     let exchanges = 0;
     await context.route('**/bt-config.json', route => route.fulfill({ json: {
@@ -65,13 +127,20 @@ test('short reader sessions renew proportionally instead of once per second acro
 test('expired sessions refresh once and replay glossary, feedback and export actions', async ({ page }) => {
     let sessions = 0;
     let savedTerm = null;
+    let releaseGlossaryRefresh;
+    let delayNextSession = false;
+    const glossaryRefresh = new Promise(resolve => { releaseGlossaryRefresh = resolve; });
     const rejected = new Set();
     await page.route('**/bt-config.json', route => route.fulfill({ json: {
         apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
         readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
     } }));
-    await page.route('**/bt-api/session', route => {
+    await page.route('**/bt-api/session', async route => {
         sessions++;
+        if (delayNextSession) {
+            delayNextSession = false;
+            await glossaryRefresh;
+        }
         return route.fulfill({ json: {
             status: 'ok', reader_type: 'cwa', reader_version: '4.1.0', expires_in: 300,
         } });
@@ -85,6 +154,7 @@ test('expired sessions refresh once and replay glossary, feedback and export act
             : method === 'DELETE' ? 'glossary-delete' : null;
         if (action && !rejected.has(action)) {
             rejected.add(action);
+            if (action === 'glossary-save') delayNextSession = true;
             return route.fulfill({ status: 401, json: { error: 'expired' } });
         }
         if (method === 'GET') return route.fulfill({ json: { entries: savedTerm ? [savedTerm] : [] } });
@@ -122,8 +192,13 @@ test('expired sessions refresh once and replay glossary, feedback and export act
     await page.locator('#bt-gloss-source').fill('reader');
     await page.locator('#bt-gloss-target').fill('lector');
     await page.locator('#bt-gloss-form button[type="submit"]').click();
-    await expect(page.locator('#bt-gloss-list')).toContainText('lector');
     await expect.poll(() => sessions).toBe(3);
+    await page.locator('#bt-toggle').click();
+    await page.locator('#bt-toggle').click();
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', 'off');
+    releaseGlossaryRefresh();
+    await expect(page.locator('#bt-gloss-list')).toContainText('lector');
+    await page.locator('#bt-toggle').click();
 
     await page.locator('.bt-gloss-del').click();
     await expect(page.locator('.bt-gloss-del')).toHaveCount(0);
@@ -138,10 +213,46 @@ test('expired sessions refresh once and replay glossary, feedback and export act
     ]);
 });
 
+for (const changed of [false, true]) {
+    test(`session renewal ${changed ? 'clears' : 'retains'} consent for ${changed ? 'a changed' : 'the same'} policy`, async ({ page }) => {
+        let sessions = 0;
+        const payloads = [];
+        await page.route('**/bt-config.json', route => route.fulfill({ json: {
+            apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+            readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
+        } }));
+        await page.route('**/bt-api/session', route => {
+            sessions++;
+            return route.fulfill({ json: { status: 'ok', reader_type: 'cwa',
+                reader_version: '4.1.0', expires_in: 300 } });
+        });
+        await page.route('**/bt-api/provider-policy', route => route.fulfill({ json: {
+            primary: 'local', fallback: 'remote',
+            generation: changed && payloads.length > 0 ? '1'.repeat(32) : '0'.repeat(32),
+        } }));
+        await page.route('**/bt-api/translate/batch', route => {
+            const payload = route.request().postDataJSON();
+            payloads.push(payload);
+            if (payloads.length === 1) return route.fulfill({ status: 401, json: { error: 'expired' } });
+            return route.fulfill({ json: { translations: payload.paragraphs.map(text => `ES: ${text}`) } });
+        });
+        await page.goto('/read/42');
+        await page.locator('#bt-gear').click();
+        const consent = page.locator('[data-action="cloud-fallback"]');
+        await consent.click();
+        await expect(consent).toHaveAttribute('aria-checked', 'true');
+        await page.locator('#bt-toggle').click();
+        await expect.poll(() => payloads.length).toBeGreaterThanOrEqual(2);
+        expect(payloads[0].allow_cloud_fallback).toBe(true);
+        expect(payloads[1].allow_cloud_fallback).toBe(!changed);
+        await expect(consent).toHaveAttribute('aria-checked', String(!changed));
+    });
+}
+
 test('translated-only mode keeps original inline references keyboard-accessible', async ({ page }) => {
     await page.route('**/chapter/1', route => route.fulfill({
         contentType: 'text/html',
-        body: '<html lang="en"><body><p id="with-footnote">A sentence with a footnote <a href="#footnote-1">[1]</a> and <a href="unsupported:reference">another reference</a>.</p><p id="footnote-1">Original note.</p></body></html>',
+        body: '<html lang="en"><head><base href="/OEBPS/ch01.xhtml"></head><body><p id="with-footnote">A sentence with a footnote <a href="#footnote-1">[1]</a> and <a href="unsupported:reference">another reference</a>.</p><p id="footnote-1">Original note.</p></body></html>',
     }));
     await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
         translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
@@ -152,12 +263,107 @@ test('translated-only mode keeps original inline references keyboard-accessible'
     await expect(chapter.locator('#with-footnote')).toContainText('ES:');
     await page.locator('#bt-toggle').click();
     const reference = chapter.locator('#with-footnote .bt-original-links a');
-    await expect(reference).toHaveAttribute('href', '#footnote-1');
+    await expect(reference).toHaveAttribute('role', 'link');
+    await expect(reference).not.toHaveAttribute('href');
     await expect(reference).toHaveAccessibleName(/(?:original link|enlace original).*\[1\]/i);
     await reference.focus();
     await expect(reference).toBeFocused();
     await reference.press('Enter');
     await expect(chapter.locator('#footnote-1')).toBeInViewport();
+});
+
+test('reference links remain plugin-owned and preserve reader handlers after rediscovery', async ({ page }) => {
+    const requested = [];
+    await page.route('**/chapter/1', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<html lang="en"><head><base href="/OEBPS/ch01.xhtml"></head><body><h2 id="heading"><a id="icon" href="#note"><img alt=""></a> Chapter heading words</h2><p id="note">Original note.</p><script>document.querySelector("#icon").onclick = event => { event.preventDefault(); window.readerLinkClicks = (window.readerLinkClicks || 0) + 1; };</script></body></html>',
+    }));
+    await page.route('**/bt-api/translate/batch', route => {
+        const paragraphs = route.request().postDataJSON().paragraphs;
+        requested.push(...paragraphs);
+        return route.fulfill({ json: { translations: paragraphs.map(text => `ES: ${text}`) } });
+    });
+    await page.goto('/read/42');
+    const chapter = page.frameLocator('#viewer iframe');
+    await page.locator('#bt-toggle').click();
+    await expect(chapter.locator('#heading .bt-translation')).toContainText('ES:');
+    await page.locator('#bt-toggle').click();
+    const reference = chapter.locator('#heading .bt-original-link');
+    await expect(reference).toBeVisible();
+    await reference.click();
+    await expect.poll(() => chapter.locator('body').evaluate(() => window.readerLinkClicks)).toBe(1);
+    await chapter.locator('body').evaluate(el => {
+        const p = el.ownerDocument.createElement('p');
+        p.textContent = 'New paragraph after mutation.';
+        el.appendChild(p);
+    });
+    await expect.poll(() => requested.includes('New paragraph after mutation.')).toBe(true);
+    expect(requested).not.toContain('Enlace original');
+    expect(requested).not.toContain('Original link');
+    await page.locator('#bt-toggle').click();
+    await expect(chapter.locator('#heading #icon')).toBeAttached();
+    await chapter.locator('#heading #icon').evaluate(el => el.click());
+    await expect.poll(() => chapter.locator('body').evaluate(() => window.readerLinkClicks)).toBe(2);
+});
+
+for (const base of ['/OEBPS/ch01.xhtml', 'about:blank']) {
+    test(`translated references retain delegated handlers, nested targets and safe spine navigation (${base})`, async ({ page }) => {
+        await page.route('**/chapter/1', route => route.fulfill({
+            contentType: 'text/html',
+            body: `<html lang="en"><head><base href="${base}"></head><body><p id="refs">Read <a id="relative" href="ch02.xhtml#note">next note</a> and <a id="local" href="#inside">local note</a> and <a id="delegated" href="#missing">handled note</a>.</p><p id="note">A <span id="inside">nested target</span> in this note.</p><script>document.body.addEventListener("click", event => { if (event.target.id === "delegated") { event.preventDefault(); window.delegatedClicks = (window.delegatedClicks || 0) + 1; } });</script></body></html>`,
+        }));
+        await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+            translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+        } }));
+        await page.goto('/read/42');
+        await page.evaluate(base => {
+            window.bookDisplays = [];
+            window.reader = { rendition: {
+                currentLocation: () => ({ start: { href: base === 'about:blank' ? 'OEBPS/ch01.xhtml' : 'other/chapter.xhtml' } }),
+                display: href => window.bookDisplays.push(href),
+            } };
+        }, base);
+        const chapter = page.frameLocator('#viewer iframe');
+        await page.locator('#bt-toggle').click();
+        await expect(chapter.locator('#refs .bt-translation')).toBeVisible();
+        await page.locator('#bt-toggle').click();
+        const target = chapter.locator('#note #inside');
+        await expect(target).toBeAttached();
+        await expect(chapter.locator('#note .bt-original-links')).not.toHaveAttribute('role', 'group');
+        await expect(chapter.locator('#note .bt-original-links')).toHaveCSS('margin-left', '0px');
+        await target.evaluate(el => {
+            el.scrollIntoView = () => { window.mirroredTargetScrolls = (window.mirroredTargetScrolls || 0) + 1; };
+        });
+        await chapter.locator('#delegated').click();
+        await expect.poll(() => chapter.locator('body').evaluate(() => window.delegatedClicks)).toBe(1);
+        await chapter.locator('#local').click();
+        await expect.poll(() => chapter.locator('body').evaluate(() => window.mirroredTargetScrolls)).toBe(1);
+        expect(await page.evaluate(() => window.bookDisplays)).toEqual([]);
+        await chapter.locator('#relative').click();
+        await expect.poll(() => page.evaluate(() => window.bookDisplays)).toEqual(['OEBPS/ch02.xhtml#note']);
+        await chapter.locator('#relative').click({ button: 'middle' });
+        expect(await page.evaluate(() => window.bookDisplays)).toEqual(['OEBPS/ch02.xhtml#note']);
+        await page.locator('#bt-toggle').click();
+        await expect(chapter.locator('#relative')).toHaveAttribute('href', 'ch02.xhtml#note');
+        await expect(chapter.locator('#note span#inside')).toHaveText('nested target');
+    });
+}
+
+test('overlay loaded just after route exit activates on reentry and recreates removed bar', async ({ page }) => {
+    await page.goto('/library');
+    await page.evaluate(() => {
+        window.BOOK_TRANSLATOR = { readerType: 'cwa', apiUrl: '/bt-api' };
+    });
+    await page.addScriptTag({ url: '/bt-static/translator.js' });
+    await expect(page.locator('#bt-bar')).toHaveCount(0);
+    await page.evaluate(() => {
+        history.pushState({}, '', '/read/42');
+        window.dispatchEvent(new Event('bt:reader-route'));
+    });
+    await expect(page.locator('#bt-bar')).toBeVisible();
+    await page.locator('#bt-bar').evaluate(el => el.remove());
+    await expect(page.locator('#bt-bar')).toBeVisible();
+    await expect(page.locator('#bt-menu')).toHaveCount(1);
 });
 
 test('off-route reader releases its polling timer and document observer', async ({ page }) => {
@@ -411,6 +617,48 @@ test('a delayed glossary response from the previous book cannot replace the curr
     }
 });
 
+test('late glossary save with an expired marker refreshes the active book', async ({ page }) => {
+    let releaseSave;
+    let started = false;
+    const gate = new Promise(resolve => { releaseSave = resolve; });
+    let prefix = 'BEFORE';
+    await page.route('**/bt-api/glossary*', async route => {
+        if (route.request().method() === 'POST') {
+            started = true;
+            await gate;
+            return route.fulfill({ json: { entry: route.request().postDataJSON() } });
+        }
+        return route.fulfill({ json: { entries: [] } });
+    });
+    await page.route('**/bt-api/translate/batch', route => {
+        const payload = route.request().postDataJSON();
+        return route.fulfill({ json: { translations: payload.paragraphs.map(text => `${prefix} ${payload.book_id}: ${text}`) } });
+    });
+    try {
+        await page.goto('/read/42');
+        await page.locator('#bt-gear').click();
+        await page.locator('#bt-gloss-source').fill('reader');
+        await page.locator('#bt-gloss-target').fill('lector');
+        await page.locator('#bt-gloss-form button[type="submit"]').click();
+        await expect.poll(() => started).toBe(true);
+        await page.evaluate(() => {
+            history.pushState({}, '', '/read/43');
+            window.dispatchEvent(new Event('bt:reader-route'));
+            document.querySelector('#viewer iframe').src = '/chapter/1?book=43';
+        });
+        await page.locator('#bt-toggle').click();
+        const second = page.frameLocator('#viewer iframe').locator('#paragraph-two .bt-translation');
+        await expect(second).toContainText('BEFORE 43:');
+        await page.evaluate(() => localStorage.setItem('bt_glossary_revision_expired:',
+            `${Date.now() - 91 * 86400000}.old`));
+        prefix = 'AFTER';
+        releaseSave();
+        await expect(second).toContainText('AFTER 43:');
+    } finally {
+        releaseSave();
+    }
+});
+
 test('a glossary edit in a memory-only tab refreshes another tab with opt-in persistence', async ({ page, context }) => {
     let term = null;
     await context.route('**/bt-api/glossary*', route => {
@@ -422,9 +670,12 @@ test('a glossary edit in a memory-only tab refreshes another tab with opt-in per
         return route.fulfill({ json: { entries: term ? [term] : [] } });
     });
     const batches = [];
+    const requestsByPage = new Map();
     await context.route('**/bt-api/translate/batch', route => {
         const { paragraphs } = route.request().postDataJSON();
         batches.push(paragraphs);
+        const reader = route.request().frame().page();
+        requestsByPage.set(reader, (requestsByPage.get(reader) || 0) + 1);
         return route.fulfill({ json: { translations: paragraphs.map(text => `${term?.target || 'Original'}: ${text}`) } });
     });
     const persisted = await context.newPage();
@@ -436,6 +687,7 @@ test('a glossary edit in a memory-only tab refreshes another tab with opt-in per
     const translated = reader => reader.frameLocator('#viewer iframe').locator('#paragraph-two .bt-translation');
     await expect(translated(page)).toContainText('Original:');
     await expect(translated(persisted)).toContainText('Original:');
+    const initialBatches = requestsByPage.get(persisted);
     await persisted.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await page.locator('#bt-gear').click();
     await page.locator('#bt-gloss-source').fill('paragraph');
@@ -448,6 +700,18 @@ test('a glossary edit in a memory-only tab refreshes another tab with opt-in per
     await persisted.locator('#bt-toggle').click();
     await expect(translated(persisted)).toContainText('Revised:');
     expect(batches).toHaveLength(previousCalls);
+    const persistedBeforeClear = requestsByPage.get(persisted);
+    await persisted.locator('#bt-gear').click();
+    await expect(persisted.locator('#bt-gloss-list')).toContainText('Revised');
+    await expect(page.locator('#bt-gloss-list')).toContainText('Revised');
+    await page.locator('[data-action="clear-all"]').click();
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage)
+        .filter(key => key.startsWith('bt_glossary_revision_')).length)).toBe(0);
+    await expect.poll(() => batches.length).toBeGreaterThan(previousCalls);
+    await expect(translated(persisted)).toContainText('Revised:');
+    await expect(persisted.locator('#bt-gloss-list')).toContainText('Revised');
+    await expect(page.locator('#bt-gloss-list')).toContainText('Revised');
+    expect(requestsByPage.get(persisted) - persistedBeforeClear).toBe(initialBatches);
     await persisted.close();
 });
 
@@ -538,6 +802,42 @@ test('Kavita activates only on the pinned EPUB route and refreshes one rejected 
     await expect(page.locator('#kavita-paragraph .bt-translation')).toHaveText(
         'ES: A Kavita EPUB paragraph.'
     );
+
+    // Kavita's rewritten footnote anchors carry reader-owned navigation
+    // attributes and a no-op href. Preserve their native DOM listeners.
+    await page.evaluate(() => {
+        const paragraph = document.createElement('p');
+        paragraph.id = 'kavita-reference';
+        paragraph.textContent = 'A reference in the original chapter ';
+        const link = document.createElement('a');
+        link.href = 'javascript:void(0)';
+        link.setAttribute('kavita-page', '21');
+        link.setAttribute('kavita-part', 'note');
+        const child = document.createElement('span');
+        child.textContent = '[1]';
+        link.appendChild(child);
+        link.addEventListener('click', e => {
+            if (e.target !== link) return;
+            e.preventDefault();
+            window.kavitaReferenceClicks = (window.kavitaReferenceClicks || 0) + 1;
+        });
+        paragraph.appendChild(link);
+        document.querySelector('.book-content').appendChild(paragraph);
+    });
+    await expect(page.locator('#kavita-reference .bt-translation')).toBeVisible();
+    await page.locator('#bt-toggle').click();
+    const note = page.locator('#kavita-reference .bt-original-link');
+    await expect(note).toHaveAttribute('kavita-page', '21');
+    await expect(note).toHaveAttribute('href', '#');
+    await note.click();
+    await expect.poll(() => page.evaluate(() => window.kavitaReferenceClicks)).toBe(1);
+    expect(await note.evaluate(el => !el.dispatchEvent(new MouseEvent('auxclick', {
+        bubbles: true, cancelable: true, button: 1,
+    })))).toBe(true);
+    await page.locator('#bt-toggle').click();
+    await expect(page.locator('#kavita-reference a')).toHaveAttribute('href', 'javascript:void(0)');
+    await page.locator('#bt-toggle').click();
+
 
     await page.locator('#bt-gear').click();
     const fallback = page.locator('[data-action="cloud-fallback"]');

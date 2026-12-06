@@ -81,10 +81,15 @@ that CA alongside the public roots in the proxy container's
 `/etc/ssl/certs/ca-certificates.crt`. A certificate or hostname mismatch
 returns HTTP 502.
 
-Synchronous OpenAI-compatible endpoints must return `finish_reason: "stop"`.
+OpenAI-compatible endpoints must return `finish_reason: "stop"` for both
+synchronous and streaming responses. A streaming `[DONE]` sentinel alone
+does not prove a complete translation.
 Anthropic-compatible endpoints must return `stop_reason` set to `end_turn` or
 `stop_sequence`. Interrupted or truncated completions produce an error and
 leave the translation cache available for a fresh attempt.
+
+Reader uploads stream to the upstream with a 30-second idle-between-reads
+timeout.
 
 ## Translation runtime settings
 
@@ -118,7 +123,7 @@ configuration.
 | `BT_OUTPUT_TOKEN_FLOOR` | `256` | Minimum requested output tokens. |
 | `BT_CONTEXT_WINDOW` | `0` | Surrounding paragraphs included as non-translated context. |
 | `BT_TIMEOUT` | `60` | Per-provider-call timeout in seconds. |
-| `BT_MAX_UPSTREAM_INFLIGHT` | `2` | Process-wide provider concurrency cap. |
+| `BT_MAX_UPSTREAM_INFLIGHT` | `2` | Process-wide provider concurrency cap. DNS resolution for built-in providers additionally has eight bounded resolver slots; saturation fails fast with a retryable provider error. |
 | `BT_UPSTREAM_QUEUE_TIMEOUT` | `15` | Wait for a provider slot before `503`. |
 | `BT_GLOSSARY_MAX_TERMS_IN_PROMPT` | `50` | Maximum glossary terms included per provider prompt. Matching is case-insensitive against the source segments and their supplied context, before applying this limit. |
 | `BT_GLOSSARY_MAX_ENTRIES` | `200` | Maximum glossary terms per reader and book. |

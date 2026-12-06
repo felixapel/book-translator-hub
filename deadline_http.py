@@ -34,6 +34,7 @@ class ResolutionError(RuntimeError):
 
 
 _AUTH_RESOLVER_SLOTS = _threading.BoundedSemaphore(8)
+_PROVIDER_RESOLVER_SLOTS = _threading.BoundedSemaphore(8)
 
 
 def bounded_getaddrinfo(
@@ -42,6 +43,7 @@ def bounded_getaddrinfo(
     *,
     budget: WorkBudget | AuthorityDeadline | None,
     resolver_slots,
+    family: int = _socket.AF_UNSPEC,
 ) -> list[tuple]:
     """Resolve without allowing libc DNS latency to escape the request clock."""
     timeout = 5.0
@@ -56,7 +58,7 @@ def bounded_getaddrinfo(
     def resolve() -> None:
         try:
             outcome["addresses"] = _socket.getaddrinfo(
-                hostname, port, type=_socket.SOCK_STREAM
+                hostname, port, family=family, type=_socket.SOCK_STREAM
             )
         except Exception as exc:
             outcome["error"] = exc
@@ -151,7 +153,7 @@ class _DeadlineConnectionMixin:
     """Install the deadline socket before urllib3 reads response headers."""
 
     def _new_conn(self):
-        """Connect custom hosts only through the addresses vetted this attempt."""
+        """Bound DNS for budgeted calls; use vetted addresses for custom endpoints."""
         pinned_host = getattr(_HTTP_CALL_CONTEXT, "pinned_host", None)
         pinned_addresses = getattr(
             _HTTP_CALL_CONTEXT, "pinned_addresses", None
@@ -163,6 +165,16 @@ class _DeadlineConnectionMixin:
                 pinned_host, self.port, budget=budget, resolver_slots=_AUTH_RESOLVER_SLOTS
             )
             pinned_addresses = tuple(dict.fromkeys(item[4][0] for item in addresses))
+        elif isinstance(budget, WorkBudget) and pinned_host is None and pinned_addresses is None:
+            pinned_host = self._dns_host
+            try:
+                addresses = bounded_getaddrinfo(
+                    pinned_host, self.port, budget=budget, resolver_slots=_PROVIDER_RESOLVER_SLOTS,
+                    family=_urllib3_connection.allowed_gai_family(),
+                )
+            except ResolutionError as exc:
+                raise NewConnectionError(self, "provider DNS resolution failed") from exc
+            pinned_addresses = tuple(dict.fromkeys(item[4][0] for item in addresses))
         if pinned_host is None or pinned_addresses is None:
             return super()._new_conn()
         if self._dns_host.casefold() != pinned_host.casefold():
@@ -171,6 +183,7 @@ class _DeadlineConnectionMixin:
             )
 
         last_error: OSError | None = None
+        non_timeout_error: OSError | None = None
         for address in pinned_addresses:
             try:
                 timeout = self.timeout
@@ -192,15 +205,19 @@ class _DeadlineConnectionMixin:
                         raise
                 return sock
             except _socket.timeout as exc:
-                raise ConnectTimeoutError(
-                    self,
-                    f"Connection timed out. (connect timeout={self.timeout})",
-                ) from exc
-            except OSError as exc:
                 last_error = exc
+            except OSError as exc:
+                non_timeout_error = exc
+                last_error = exc
+        if budget is not None:
+            budget.ensure_active()
+        if isinstance(last_error, _socket.timeout) and non_timeout_error is None:
+            raise ConnectTimeoutError(
+                self, f"Connection timed out. (connect timeout={self.timeout})"
+            ) from last_error
         raise NewConnectionError(
-            self, "failed to connect to a vetted custom endpoint address"
-        ) from last_error
+            self, "failed to connect to a resolved upstream address"
+        ) from (non_timeout_error or last_error)
 
     def _apply_call_budget(self) -> None:
         budget = getattr(_HTTP_CALL_CONTEXT, "budget", None)

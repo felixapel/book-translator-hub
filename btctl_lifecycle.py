@@ -146,6 +146,23 @@ def _verify_session_key(state: DeploymentState, config: InstallConfig) -> None:
         raise InstallError("reader session credential ownership has drifted")
 
 
+def _retained_database_identity(data_dir: Path, directory: os.stat_result) -> list[int] | None:
+    """Corroborate a device-only remount without reading any stored book text or keys."""
+    try:
+        database = (data_dir / "translations.db").lstat()
+    except OSError:
+        return None
+    if (
+        not stat.S_ISREG(database.st_mode)
+        or database.st_nlink != 1
+        or database.st_dev != directory.st_dev
+        or database.st_uid != directory.st_uid
+    ):
+        return None
+    return [database.st_ino, database.st_size, database.st_mtime_ns,
+            database.st_uid, stat.S_IMODE(database.st_mode)]
+
+
 class DeploymentDoctor:
     """Collect structural checks without changing Docker or local state."""
 
@@ -555,21 +572,57 @@ class RuntimeUninstaller:
             credential = resources["session_key"]
             if not credential.get("removed"):
                 data_dir = Path(config.data_dir)
-                if _allow_missing_target_data and not data_dir.exists():
+                if (_allow_missing_target_data and not data_dir.exists()
+                        and not data_dir.is_symlink()
+                        and not credential.get("removal_started")
+                        and "removal_data_identity" not in credential
+                        and "removal_database_identity" not in credential):
                     pass
                 else:
                     key_path = data_dir / "reader_session_key"
+                    try:
+                        data_metadata = data_dir.lstat()
+                    except OSError as exc:
+                        raise InstallError(
+                            "reader session data directory is unavailable; restore the data volume and retry"
+                        ) from exc
+                    data_identity = [data_metadata.st_dev, data_metadata.st_ino]
+                    if not stat.S_ISDIR(data_metadata.st_mode):
+                        raise InstallError("reader session data path is not a directory")
                     if (
                         credential.get("removal_started") is True
                         and not key_path.exists()
                         and not key_path.is_symlink()
                     ):
-                        # The journaled uninstall inventory owns this exact key,
-                        # and the saved intent proves removal had begun.
-                        pass
+                        # Absence alone is evidence only on the same data directory.
+                        # A present credential is re-verified instead, so rebooted
+                        # or restored volumes can still finish an uninstall.
+                        saved_identity = credential.get("removal_data_identity")
+                        if "removal_data_identity" in credential and saved_identity != data_identity:
+                            saved_database = credential.get("removal_database_identity")
+                            # Mount device numbers can change across a reboot.
+                            # Accept only a device-only change corroborated by
+                            # unchanged directory and retained database evidence.
+                            remounted = (
+                                isinstance(saved_identity, list) and len(saved_identity) == 2
+                                and saved_identity[1] == data_identity[1]
+                                and saved_database is not None
+                                and saved_database == _retained_database_identity(data_dir, data_metadata)
+                            )
+                            if not remounted:
+                                raise InstallError(
+                                    "reader session data directory identity changed; "
+                                    "restore the original volume or the owned key from backup and retry"
+                                )
+                        # Pre-identity journals retain the prior retry contract
+                        # when the data directory exists (see lifecycle guide).
                     else:
                         _verify_session_key(current, config)
                         credential["removal_started"] = True
+                        credential["removal_data_identity"] = data_identity
+                        credential["removal_database_identity"] = _retained_database_identity(
+                            data_dir, data_metadata
+                        )
                         store.save(current)
                         self.docker.remove_data_credential(
                             config.image,
@@ -578,6 +631,8 @@ class RuntimeUninstaller:
                         )
                 credential["removed"] = True
                 credential.pop("removal_started", None)
+                credential.pop("removal_data_identity", None)
+                credential.pop("removal_database_identity", None)
                 store.save(current)
         private = resources["private_network"]
         private_name = str(private["name"])

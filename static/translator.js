@@ -186,6 +186,7 @@
     }
 
     let readerRouteActive = false;
+    let readerScopeGeneration = 0;
 
     // UI / status state
     let prefetchEnabled = storageGet('bt_prefetch') === '1'; // default ON for zero-wait reading
@@ -195,10 +196,12 @@
     function readerBookIsCurrent(scope = activePreferenceScope) {
         return readerRouteActive && activePreferenceScope === scope && bookScopeId() === scope;
     }
-    async function fetchWithSessionRefresh(send, { isCurrent = () => true, beforeRetry = null } = {}) {
+    async function fetchWithSessionRefresh(send, { isCurrent = () => true, beforeRetry = null, userAction = false } = {}) {
         const requestGeneration = generation;
         const requestScope = bookScopeId();
-        const stillCurrent = () => generation === requestGeneration
+        const scopeGeneration = readerScopeGeneration;
+        const stillCurrent = () => (userAction || generation === requestGeneration)
+            && readerScopeGeneration === scopeGeneration
             && readerBookIsCurrent(requestScope) && isCurrent();
         let response = await send();
         if (response.status !== 401 || AUTH_MODE !== 'reader_session'
@@ -247,7 +250,12 @@
     const CACHE_PREFIX = 'bt_cache_v6_';
     const LEGACY_CACHE_PREFIXES = ['bt_cache_v2_', 'bt_cache_v3_', 'bt_cache_v4_', 'bt_cache_v5_'];
     const GLOSSARY_REVISION_PREFIX = 'bt_glossary_revision_';
+    const CACHE_CLEAR_EPOCH = 'bt_cache_clear_epoch';
+    let cacheClearEpoch = storageGet(CACHE_CLEAR_EPOCH) || '0';
+    let pendingCacheClearTimer = null;
+    const pendingCacheClear = epoch => /^pending:\d+:[a-z0-9]+$/.test(epoch);
     const glossaryRevisions = new Map();
+    const GLOSSARY_MARKER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
     const CACHE_MAX_ENTRIES = 5000;      // safety cap to stay under the localStorage quota
 
     // v2 omitted source context; v3 may hold unsanitized reasoning; v4 lacks
@@ -264,7 +272,7 @@
     } catch (e) { /* storage may be unavailable */ }
 
     function loadCacheForLang(lang) {
-        if (!PERSIST_CACHE) return {};
+        if (!PERSIST_CACHE || pendingCacheClear(storageGet(CACHE_CLEAR_EPOCH) || '0')) return {};
         try {
             return parseStoredCache(storageGet(CACHE_PREFIX + lang));
         } catch (e) { /* ignore corrupt/missing cache */ }
@@ -288,9 +296,14 @@
     function persistCacheNow() {
         if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
         if (!PERSIST_CACHE) return;
+        // Another tab may have cleared both cache entries and revision
+        // markers before its storage event arrives here.
+        if (pendingCacheClear(cacheClearEpoch)
+                || (storageGet(CACHE_CLEAR_EPOCH) || '0') !== cacheClearEpoch) return;
         const snapshot = cacheForPersistence();
         const keys = Object.keys(snapshot).slice(-CACHE_MAX_ENTRIES);
         const saveKeys = (selected) => {
+            if ((storageGet(CACHE_CLEAR_EPOCH) || '0') !== cacheClearEpoch) return false;
             const values = Object.fromEntries(selected.map(key => [key, snapshot[key]]));
             return storageSet(CACHE_PREFIX + TARGET_LANG, JSON.stringify(values));
         };
@@ -350,9 +363,118 @@
         return true;
     }
 
+    function refreshReaderAfterCacheReset({ reloadGlossary = false } = {}) {
+        if (!readerRouteActive) return;
+        // A browser-cache reset does not delete server glossary entries.
+        // Keep the visible terms while checking for missed cross-tab edits.
+        if (reloadGlossary) {
+            glossaryLoadedBook = null;
+            glossaryLoading = null;
+        }
+        withCwaReaderAnchor(() => removeAllTranslations());
+        scheduleTranslate('cache_cleared', { immediate: true });
+        buildMenu();
+        if (reloadGlossary && document.getElementById('bt-menu')?.classList.contains('bt-open')) {
+            loadGlossary().then(() => buildMenu());
+        }
+    }
+
+    function resetBrowserCacheState({ refresh = false, reloadGlossary = false } = {}) {
+        if (persistTimer !== null) {
+            clearTimeout(persistTimer);
+            persistTimer = null;
+        }
+        newGeneration();
+        translatedParagraphs = {};
+        glossaryRevisions.clear();
+        failedParagraphs.clear();
+        rateLimitResponses.clear();
+        errorCount = 0;
+        if (refresh) refreshReaderAfterCacheReset({ reloadGlossary });
+    }
+
+    function finishPendingCacheClear(pending) {
+        if (storageGet(CACHE_CLEAR_EPOCH) !== pending) return;
+        for (const key of storageKeys().filter(k =>
+            k.startsWith(CACHE_PREFIX) || k.startsWith(GLOSSARY_REVISION_PREFIX))) {
+            if (storageGet(CACHE_CLEAR_EPOCH) !== pending) return;
+            storageRemove(key);
+        }
+        const completed = pending.split(':')[2];
+        // The completion event is emitted only after marker deletion, so
+        // another tab does not restart translation under a retiring revision.
+        if (storageGet(CACHE_CLEAR_EPOCH) === pending) storageSet(CACHE_CLEAR_EPOCH, completed);
+    }
+
+    function recoverPendingCacheClear(pending) {
+        if (pendingCacheClearTimer !== null) return;
+        const started = Number(pending.split(':')[1]);
+        pendingCacheClearTimer = setTimeout(() => {
+            pendingCacheClearTimer = null;
+            // A crashed tab may have left an incomplete clear. Completing
+            // its idempotent removal is safer than reviving old entries.
+            finishPendingCacheClear(pending);
+            syncCacheClearEpoch();
+        }, Math.min(5000, Math.max(0, 5000 - (Date.now() - started))));
+    }
+
+    function syncCacheClearEpoch() {
+        const epoch = storageGet(CACHE_CLEAR_EPOCH) || '0';
+        if (epoch === cacheClearEpoch) {
+            if (pendingCacheClear(epoch)) recoverPendingCacheClear(epoch);
+            return false;
+        }
+        if (pendingCacheClearTimer !== null) {
+            clearTimeout(pendingCacheClearTimer);
+            pendingCacheClearTimer = null;
+        }
+        cacheClearEpoch = epoch;
+        if (pendingCacheClear(epoch)) {
+            resetBrowserCacheState();
+            recoverPendingCacheClear(epoch);
+        } else {
+            resetBrowserCacheState({ refresh: true, reloadGlossary: true });
+        }
+        return true;
+    }
+
+    function clearBrowserCache({ refresh = false } = {}) {
+        // Publish intent before discarding data (block stale writes), then
+        // publish completion after cleanup (one refresh per observing tab).
+        if (pendingCacheClearTimer !== null) {
+            clearTimeout(pendingCacheClearTimer);
+            pendingCacheClearTimer = null;
+        }
+        const now = Date.now();
+        const pending = `pending:${now}:${hashText(`${now}:${Math.random()}`)}`;
+        storageSet(CACHE_CLEAR_EPOCH, pending);
+        finishPendingCacheClear(pending);
+        cacheClearEpoch = storageGet(CACHE_CLEAR_EPOCH) || '0';
+        if (pendingCacheClear(cacheClearEpoch)) recoverPendingCacheClear(cacheClearEpoch);
+        resetBrowserCacheState({ refresh: refresh && !pendingCacheClear(cacheClearEpoch) });
+    }
+
+    function pruneExpiredGlossaryMarkers() {
+        if (pendingCacheClear(storageGet(CACHE_CLEAR_EPOCH) || '0')) return false;
+        const markers = storageKeys().filter(k => k.startsWith(GLOSSARY_REVISION_PREFIX));
+        const cutoff = Date.now() - GLOSSARY_MARKER_TTL_MS;
+        if (markers.length >= CACHE_MAX_ENTRIES || markers.some(key => {
+            const timestamp = Number((storageGet(key) || '').split('.')[0]);
+            return !Number.isFinite(timestamp) || timestamp <= cutoff;
+        })) {
+            // Reset the cache as well as the revisions: simply dropping a
+            // marker could make a pre-edit revision-zero entry usable again.
+            clearBrowserCache();
+            return true;
+        }
+        return false;
+    }
+
     function invalidateBookCache(bookId) {
+        const cacheReset = pruneExpiredGlossaryMarkers();
         const prefix = cacheBookPrefix(bookId);
-        const revision = hashText(`${Date.now()}:${Math.random()}`);
+        const now = Date.now();
+        const revision = `${now}.${hashText(`${now}:${Math.random()}`)}`;
         glossaryRevisions.set(prefix, revision);
         pruneBookCache(translatedParagraphs, prefix, revision);
         // Revision markers contain no book text and are shared even when
@@ -367,6 +489,7 @@
             }
         } catch (e) { /* in-memory invalidation still applies */ }
         if (!markerStored) markerStored = storageSet(GLOSSARY_REVISION_PREFIX + prefix, revision);
+        return cacheReset;
     }
 
     // ── In-flight request control (responsive buttons + language switches) ──
@@ -874,6 +997,7 @@
         persistCacheNow();
         destinationPreviousParagraphs = getTranslatableElements(getReaderRoot());
         activePreferenceScope = nextScope;
+        readerScopeGeneration++;
         SOURCE_LANG_SETTING = bookPrefGet('bt_source_lang')
             || (cfg.sourceLang && cfg.sourceLang !== 'English' ? cfg.sourceLang : 'Auto');
         detectedSourceLang = null;
@@ -1149,6 +1273,7 @@
         // The settings popover lives at body level (NOT inside #bt-bar) because the
         // bar uses overflow:hidden to clip the progress bar, which would also clip
         // a child popover — that's why the gear "did nothing" before.
+        document.getElementById('bt-menu')?.remove();
         const menu = document.createElement('div');
         menu.id = 'bt-menu';
         menu.setAttribute('role', 'dialog');
@@ -1172,17 +1297,6 @@
         const gear = document.getElementById('bt-gear');
         gear.onclick = (e) => { e.stopPropagation(); toggleMenu(); };
 
-
-        // Close on outside click (anywhere not on the bar or the menu)...
-        document.addEventListener('click', (e) => {
-            if (menu.classList.contains('bt-open') && !bar.contains(e.target) && !menu.contains(e.target)) {
-                closeMenu({ restoreFocus: false });
-            }
-        });
-        // ...and on Escape.
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && menu.classList.contains('bt-open')) closeMenu();
-        });
 
         const retryFailed = () => {
             if (bar.dataset.state === 'error') {
@@ -1380,13 +1494,7 @@
                     showToast(t.cleared);
                     buildMenu();
                 } else if (action === 'clear-all') {
-                    translatedParagraphs = {};
-                    failedParagraphs.clear();
-                    rateLimitResponses.clear();
-                    try {
-                        storageKeys().filter(k => k.startsWith(CACHE_PREFIX))
-                            .forEach(k => storageRemove(k));
-                    } catch (e2) {}
+                    clearBrowserCache({ refresh: true });
                     showToast(t.cleared);
                     buildMenu();
                 }
@@ -1592,10 +1700,7 @@
     }
 
     function isPluginNode(el) {
-        return !!(el.closest && el.closest('#bt-bar, #bt-menu, #bt-toast'))
-            || (el.classList && (el.classList.contains('bt-translation')
-                || el.classList.contains('bt-loading') || el.classList.contains('bt-feedback')
-                || el.classList.contains('bt-original-links')));
+        return isBtNode(el);
     }
 
     function isReaderChromeNode(el) {
@@ -2028,8 +2133,11 @@
     }
 
     function glossaryChanged(bookId) {
-        invalidateBookCache(bookId);
-        if (!readerBookIsCurrent() || currentBookId() !== bookId) return Promise.resolve(true);
+        const cacheReset = invalidateBookCache(bookId);
+        if (!readerBookIsCurrent() || currentBookId() !== bookId) {
+            if (cacheReset) refreshReaderAfterCacheReset();
+            return Promise.resolve(true);
+        }
         refreshAfterGlossaryChange();
         return loadGlossary().then(() => true);
     }
@@ -2045,7 +2153,7 @@
                 source, target,
                 book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+        }), { userAction: true, isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
             .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return glossaryChanged(scope.book_id);
@@ -2062,7 +2170,7 @@
             body: JSON.stringify({
                 source, book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+        }), { userAction: true, isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
             .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return glossaryChanged(scope.book_id);
@@ -2081,14 +2189,14 @@
         const elements = readerBookIsCurrent() && !destinationContentPending()
             ? getTranslatableElements(getReaderRoot()) : [];
         const contexts = elementContextIds(elements);
+        const scope = translationScope();
         const texts = elements.map(el => translatedParagraphs[
-            cacheKeyForText(getParagraphText(el), contexts.get(el))])
+            cacheKeyForText(getParagraphText(el), contexts.get(el), scope)])
             .filter((tr) => !isBadTranslation(tr));
         if (!texts.length || !TRANSLATOR_URL) {
             showToast(!texts.length ? t.exportEmpty : t.exportFailed);
             return Promise.resolve(false);
         }
-        const scope = translationScope();
         return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/epub`, {
             method: 'POST',
             headers: apiRequestHeaders({ json: true }),
@@ -2101,7 +2209,7 @@
                 book_id: scope.book_id,
                 chapter_id: scope.chapter_id,
             }),
-        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+        }), { userAction: true, isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
             .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.blob();
@@ -2161,8 +2269,7 @@
         return result;
     }
 
-    function cacheKeyForText(text, elementContext = 'unscoped-element') {
-        const scope = translationScope();
+    function cacheKeyForText(text, elementContext = 'unscoped-element', scope = translationScope()) {
         const prefix = cacheBookPrefix(scope.book_id);
         // Preserve the existing opaque paragraph identity for feedback, while
         // the cache namespace changes when a glossary edit invalidates it.
@@ -2217,10 +2324,14 @@
             && /^[a-f0-9]{32}$/.test(policy.generation);
     }
 
-    async function loadProviderPolicy({ force = false } = {}) {
+    async function loadProviderPolicy({ force = false, preserveConsent = false } = {}) {
         if (!force && providerPolicyState) return true;
         if (providerPolicyPromise) return providerPolicyPromise;
         if (!TRANSLATOR_URL) return false;
+        const previousPolicy = providerPolicyState;
+        const consentScope = preserveConsent && cloudFallbackConsent() ? cloudFallbackBook : null;
+        const consentGeneration = readerScopeGeneration;
+        const requestGeneration = generation;
         if (force) {
             providerPolicyState = null;
             cloudFallbackBook = null;
@@ -2244,6 +2355,13 @@
                 if (timedOut || controller.signal.aborted || !validProviderPolicy(policy)) return false;
                 providerPolicyState = policy;
                 if (policy.fallback !== 'remote') cloudFallbackBook = null;
+                else if (consentScope && readerScopeGeneration === consentGeneration
+                        && generation === requestGeneration && readerBookIsCurrent(consentScope)
+                        && previousPolicy?.generation === policy.generation
+                        && previousPolicy.primary === policy.primary
+                        && previousPolicy.fallback === policy.fallback) {
+                    cloudFallbackBook = consentScope;
+                }
                 buildMenu();
                 return true;
             })().catch((e) => {
@@ -2280,6 +2398,7 @@
         const out = [];
         const seen = new Set();
         const contexts = elementContextIds(elements);
+        const scope = translationScope();
         for (const el of elements) {
             const text = getParagraphText(el);
             if (!text || text.length < 2) continue;
@@ -2287,7 +2406,7 @@
                 console.warn(`[BookTranslator] skipping oversized element (${text.length} chars) — likely a container, not a paragraph`);
                 continue;
             }
-            const hash = cacheKeyForText(text, contexts.get(el));
+            const hash = cacheKeyForText(text, contexts.get(el), scope);
             if (translatedParagraphs[hash] || failedParagraphs.has(hash) || seen.has(hash)) continue;
             seen.add(hash);
             out.push({ el, text, hash });
@@ -2334,7 +2453,7 @@
             const resp = await fetchWithSessionRefresh(send, {
                 isCurrent: () => !controller.signal.aborted
                     && requestStillCurrent(expectedGeneration),
-                beforeRetry: () => loadProviderPolicy({ force: true }),
+                beforeRetry: () => loadProviderPolicy({ force: true, preserveConsent: true }),
             });
             if (!resp) {
                 if (controller.signal.aborted || !requestStillCurrent(expectedGeneration)) {
@@ -2572,6 +2691,7 @@
 
     async function translateCurrentPage() {
         if (translationMode === 'off' || !readerRouteActive) return;
+        if (syncCacheClearEpoch() || pendingCacheClear(cacheClearEpoch)) return;
         if (destinationContentPending()) return;
         
         const myGen = generation;
@@ -2668,6 +2788,12 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
 .bt-heading-translation{border-left:none;background:transparent;padding-left:0;font-size:0.72em;opacity:0.92;margin-top:0.3em;break-inside:avoid;page-break-inside:avoid;}
 .bt-center{text-align:center;}
 .bt-loading{opacity:0.6;font-style:italic;}
+.bt-original-links[role="group"]{display:inline-flex;gap:0.45em;margin-left:0.4em;font-style:normal;font-size:0.9em;}
+.bt-original-links:not([role="group"]){display:contents;}
+.bt-original-link{text-decoration:underline;text-underline-offset:0.12em;cursor:pointer;}
+.bt-original-link > *{pointer-events:none;}
+.bt-reference-target{position:absolute;width:0;height:0;overflow:hidden;}
+.bt-reference-target::before,.bt-reference-target::after{content:none!important;}
 `;
 
     function ensureIframeStyles(idoc) {
@@ -2697,14 +2823,130 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     }
 
     // ── Rendering ──────────────────────────────────────────────────────
-    // Cloned original children of inline-replaced elements. dataset.originalText
+    // Original children of inline-replaced elements (including reader event handlers). dataset.originalText
     // (plain text) remains the marker + hash source, but restoring from it
     // would permanently strip markup. Keeping nodes avoids reparsing EPUB
     // markup through an innerHTML sink during restoration.
     const originalContent = new WeakMap();
+    const movedReferenceLinks = new WeakMap();
+
+    function restoreReferenceLinks(el) {
+        for (const { link, marker, attributes, label, listeners } of movedReferenceLinks.get(el) || []) {
+            for (const [type, listener] of listeners) link.removeEventListener(type, listener);
+            if (label) label.remove();
+            for (const [name, value] of attributes) {
+                if (value === null) link.removeAttribute(name);
+                else link.setAttribute(name, value);
+            }
+            marker.replaceWith(link);
+        }
+        movedReferenceLinks.delete(el);
+    }
+
+    function followInternalReference(link, href) {
+        const doc = link.ownerDocument;
+        if (href.startsWith('#')) {
+            let id;
+            try { id = decodeURIComponent(href.slice(1)); } catch (e) { return; }
+            const target = doc.getElementById(id) || Array.from(doc.getElementsByName(id))[0];
+            if (target) target.scrollIntoView();
+            return; // A missing fragment must not jump to the chapter start.
+        }
+        const rendition = window.reader && window.reader.rendition;
+        if (READER_TYPE !== 'cwa' || typeof rendition?.display !== 'function') return;
+        try {
+            // Use only the authoritative spine href, not the cache's CFI,
+            // index or document-URL fallback.
+            const documentBase = doc.querySelector('base')?.getAttribute('href')?.trim();
+            const relativeBase = documentBase && !/^[a-z][a-z0-9+.-]*:/i.test(documentBase)
+                && !documentBase.startsWith('//') && !documentBase.startsWith('#');
+            const chapter = relativeBase ? documentBase : rendition.currentLocation?.()?.start?.href;
+            if (typeof chapter !== 'string' || !chapter || /^epubcfi\(|^\d+$/i.test(chapter)) return;
+            const base = new URL(chapter, 'https://epub.invalid/');
+            const destination = new URL(href, base);
+            if (base.origin === 'https://epub.invalid' && destination.origin === base.origin) {
+                Promise.resolve(rendition.display(destination.pathname.slice(1) + destination.search + destination.hash))
+                    .catch(() => {});
+            }
+        } catch (e) { /* reader not ready or invalid spine href */ }
+    }
+
+    function moveOriginalReference(el, link, references, { href, internal, kavita }) {
+        const marker = link.ownerDocument.createComment('bt-reference');
+        link.replaceWith(marker);
+        const attributes = ['href', 'class', 'aria-label', 'role', 'tabindex', 'rel']
+            .map(name => [name, link.getAttribute(name)]);
+        const text = link.textContent.trim();
+        const label = text ? null : link.ownerDocument.createTextNode(t.originalLink);
+        if (label) link.appendChild(label);
+        link.classList.add('bt-original-link');
+        link.setAttribute('aria-label', text ? `${t.originalLink}: ${text}` : t.originalLink);
+        const listeners = [];
+        const on = (type, listener) => {
+            link.addEventListener(type, listener);
+            listeners.push([type, listener]);
+        };
+        if (kavita) {
+            // Preserve the host's actual page/part anchor and handlers, never
+            // expose its no-op JavaScript URL on the reference.
+            link.setAttribute('href', '#');
+            on('click', event => event.preventDefault());
+            on('auxclick', event => event.preventDefault());
+        } else if (internal) {
+            // A non-navigating, keyboard-accessible anchor allows the original
+            // reader's direct and delegated handlers to consume the event.
+            // No raw EPUB resource can be opened by auxiliary clicks.
+            link.removeAttribute('href');
+            link.setAttribute('role', 'link');
+            link.setAttribute('tabindex', '0');
+            on('keydown', event => {
+                if (event.key === 'Enter') { event.preventDefault(); link.click(); }
+            });
+            on('click', event => {
+                // Wait until all host listeners, including delegated ones,
+                // have run. A canceled event means the reader handled it.
+                setTimeout(() => {
+                    if (!event.defaultPrevented && readerRouteActive
+                            && link.isConnected && link.closest('.bt-original-links')) {
+                        followInternalReference(link, href);
+                    }
+                }, 0);
+            });
+        } else if (link.target === '_blank') {
+            const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+            rel.add('noopener');
+            rel.add('noreferrer');
+            link.setAttribute('rel', Array.from(rel).join(' '));
+        }
+        references.appendChild(link);
+        const moved = movedReferenceLinks.get(el) || [];
+        moved.push({ link, marker, attributes, label, listeners });
+        movedReferenceLinks.set(el, moved);
+    }
+
+    function preserveReferenceTargets(original, references) {
+        // The original fragment is detached in translated-only mode. Keep
+        // addressable, zero-size targets at the translated paragraph so a
+        // backlink or host scroll lookup can still find nested IDs and names.
+        const seen = new Set();
+        original.querySelectorAll('[id], a[name]').forEach(source => {
+            const id = source.getAttribute('id');
+            const name = source.tagName.toLowerCase() === 'a' ? source.getAttribute('name') : null;
+            const keys = [id && 'id:' + id, name && 'name:' + name].filter(Boolean);
+            if (!keys.length || keys.every(key => seen.has(key))) return;
+            const target = references.ownerDocument.createElement(name ? 'a' : 'span');
+            if (id && !seen.has('id:' + id)) target.id = id;
+            if (name && !seen.has('name:' + name)) target.setAttribute('name', name);
+            keys.forEach(key => seen.add(key));
+            target.className = 'bt-reference-target';
+            target.setAttribute('aria-hidden', 'true');
+            references.appendChild(target);
+        });
+    }
 
     function restoreOriginal(el) {
         if (el.dataset.originalText === undefined) return;
+        restoreReferenceLinks(el);
         const fragment = originalContent.get(el);
         if (fragment !== undefined) el.replaceChildren(fragment);
         else el.textContent = el.dataset.originalText; // fallback (pre-fix entries)
@@ -2714,10 +2956,11 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
 
     function showTranslationsBilingual(paragraphs) {
         const contexts = elementContextIds(paragraphs);
+        const scope = translationScope();
         paragraphs.forEach((el) => {
             const text = getParagraphText(el);
             if (!text) return;
-            const hash = cacheKeyForText(text, contexts.get(el));
+            const hash = cacheKeyForText(text, contexts.get(el), scope);
             const translated = translatedParagraphs[hash];
             if (isBadTranslation(translated) || translated === text) return;
 
@@ -2764,7 +3007,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 para_key: paraKey, rating,
                 book_id: scope.book_id, chapter_id: scope.chapter_id,
             }),
-        }), { isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
+        }), { userAction: true, isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
             .then((resp) => {
             if (!resp || !resp.ok) return false;
             if (controls) {
@@ -2812,22 +3055,22 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
 
     function showTranslationsInline(mode, paragraphs) {
         const contexts = elementContextIds(paragraphs);
+        const scope = translationScope();
         paragraphs.forEach((el) => {
             const text = getParagraphText(el);
             if (!text) return;
-            const hash = cacheKeyForText(text, contexts.get(el));
+            const hash = cacheKeyForText(text, contexts.get(el), scope);
             const translated = translatedParagraphs[hash];
             if (isBadTranslation(translated)) return;
 
             // Store the CLEAN original so toggling back restores correctly even
             // after bilingual rendering: plain text in dataset (marker + hash
-            // source) and cloned markup nodes in the WeakMap (see restoreOriginal).
+            // source) and actual DOM nodes in the WeakMap (see restoreOriginal).
             if (!el.dataset.originalText) {
                 el.dataset.originalText = text;
-                const clone = el.cloneNode(true);
-                clone.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
+                el.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
                 const fragment = el.ownerDocument.createDocumentFragment();
-                while (clone.firstChild) fragment.appendChild(clone.firstChild);
+                while (el.firstChild) fragment.appendChild(el.firstChild);
                 originalContent.set(el, fragment);
             }
             // Plugin-owned original-reference links remain reachable without
@@ -2836,36 +3079,33 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             if (first && first.nodeType === 3 && first.nodeValue === translated
                     && (!first.nextSibling || (first.nextSibling === el.lastChild
                         && first.nextSibling.classList?.contains('bt-original-links')))) return;
+            restoreReferenceLinks(el);
             const original = originalContent.get(el);
             const links = original ? Array.from(original.querySelectorAll('a[href]')) : [];
             el.textContent = translated;
-            if (links.length) {
+            if (original) {
                 const references = el.ownerDocument.createElement('span');
                 references.className = 'bt-original-links';
-                references.setAttribute('role', 'group');
-                references.setAttribute('aria-label', t.originalLinks);
-                links.forEach((sourceLink) => {
-                    const href = sourceLink.getAttribute('href');
-                    if (!href || !(href.startsWith('#')
-                            || ['http:', 'https:', 'mailto:', 'tel:'].includes(sourceLink.protocol))) return;
-                    const link = el.ownerDocument.createElement('a');
-                    link.className = 'bt-original-link';
-                    link.href = href;
-                    link.textContent = sourceLink.textContent.trim() || t.originalLink;
-                    link.setAttribute('aria-label', `${t.originalLink}: ${link.textContent}`);
-                    ['target', 'rel', 'title'].forEach((attribute) => {
-                        if (sourceLink.hasAttribute(attribute)) {
-                            link.setAttribute(attribute, sourceLink.getAttribute(attribute));
-                        }
-                    });
-                    if (link.target === '_blank') {
-                        const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
-                        rel.add('noopener');
-                        rel.add('noreferrer');
-                        link.setAttribute('rel', Array.from(rel).join(' '));
-                    }
-                    references.appendChild(link);
+                links.forEach(sourceLink => {
+                    const href = sourceLink.getAttribute('href')?.trim();
+                    const kavita = READER_TYPE === 'kavita' && href === 'javascript:void(0)'
+                        && /^\d+$/.test(sourceLink.getAttribute('kavita-page') || '');
+                    if (!href || /[\x00-\x1f\x7f]/.test(href)) return;
+                    const internal = href.startsWith('#')
+                        || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('//'));
+                    // An EPUB-relative href can resolve to blob: or about:
+                    // in a reader iframe; it is still an inert book reference.
+                    if (!kavita && !internal
+                            && !['http:', 'https:', 'mailto:', 'tel:'].includes(sourceLink.protocol)) return;
+                    moveOriginalReference(el, sourceLink, references, { href, internal, kavita });
                 });
+                if (references.childNodes.length) {
+                    references.setAttribute('role', 'group');
+                    references.setAttribute('aria-label', t.originalLinks);
+                } else {
+                    references.setAttribute('aria-hidden', 'true');
+                }
+                preserveReferenceTargets(original, references);
                 if (references.childNodes.length) el.appendChild(references);
             }
         });
@@ -2979,6 +3219,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         if (!supported) {
             if (wasActive) {
                 readerRouteActive = false;
+                readerScopeGeneration++;
                 stopReaderRouteWork();
                 clearTimeout(translateTimeout);
                 translationMode = 'off';
@@ -2995,6 +3236,10 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         if (wasActive && activePreferenceScope === bookScopeId()
                 && document.getElementById('bt-bar')) return true;
 
+        if (!wasActive) {
+            syncCacheClearEpoch();
+            pruneExpiredGlossaryMarkers();
+        }
         const preferencesChanged = restoreBookPreferences();
         if (preferencesChanged) {
             disconnectReaderContentObserver();
@@ -3169,6 +3414,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
                 stopReaderRouteWork();
                 return;
             }
+            if (!document.getElementById('bt-bar')) syncReaderRoute();
             if (READER_TYPE === 'cwa') attachEpubHooks();
             if (translationMode === 'off') {
                 // A delayed EPUB iframe still needs Alt+T, without observing
@@ -3328,6 +3574,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
 
     // ── Start ──────────────────────────────────────────────────────────
     function onShortcutKeydown(e) {
+        if (!readerRouteActive) return;
         // Alt+T cycles the mode (Ctrl/Cmd+T is reserved by the browser for new tabs).
         if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
             e.preventDefault();
@@ -3361,6 +3608,17 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     }
 
     function setupKeyboardShortcut() {
+        // Bind dismissal once; it follows the current bar if the host rerenders it.
+        document.addEventListener('click', (e) => {
+            const menu = document.getElementById('bt-menu');
+            const bar = document.getElementById('bt-bar');
+            if (menu?.classList.contains('bt-open') && !bar?.contains(e.target) && !menu.contains(e.target)) {
+                closeMenu({ restoreFocus: false });
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('bt-menu')?.classList.contains('bt-open')) closeMenu();
+        });
         document.addEventListener('keydown', onShortcutKeydown);
         document.addEventListener('keydown', onNavKeydown);
     }
@@ -3378,17 +3636,25 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
     }
 
     function init() {
-        if (!syncReaderRoute({ initial: true })) return;
-        void loadProviderPolicy();
-        setupObservers();
-        attachEpubHooks();
+        window.addEventListener('bt:reader-route', () => {
+            if (syncReaderRoute()) {
+                void loadProviderPolicy();
+                attachEpubHooks();
+                ensureIframeShortcut();
+            }
+        });
         setupKeyboardShortcut();
-        ensureIframeShortcut();
-        window.addEventListener('bt:reader-route', () => syncReaderRoute());
+        if (syncReaderRoute({ initial: true })) {
+            void loadProviderPolicy();
+            attachEpubHooks();
+            ensureIframeShortcut();
+        }
         window.addEventListener('pageshow', (event) => {
             if (event.persisted) {
+                readerScopeGeneration++;
                 cloudFallbackBook = null;
                 setMode('off', { silent: true });
+                syncCacheClearEpoch();
                 if (syncGlossaryRevision(cacheBookPrefix(currentBookId()))) {
                     resetGlossaryState();
                     closeMenu({ restoreFocus: false });
@@ -3397,8 +3663,22 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             }
         });
         window.addEventListener('storage', (event) => {
-            if (!event.key || !event.key.startsWith(GLOSSARY_REVISION_PREFIX) || !event.newValue) return;
+            if (event.key === CACHE_CLEAR_EPOCH) {
+                syncCacheClearEpoch();
+                return;
+            }
+            if (!event.key || !event.key.startsWith(GLOSSARY_REVISION_PREFIX)) return;
+            // The epoch event subsumes removals of its old revision markers.
+            // Re-read it here too in case its notification was delayed.
+            syncCacheClearEpoch();
+            if (pendingCacheClear(cacheClearEpoch)) return;
             const prefix = event.key.slice(GLOSSARY_REVISION_PREFIX.length);
+            if (!event.newValue && !storageGet(event.key)) {
+                if ((glossaryRevisions.get(prefix) || '0') === '0') return;
+                for (const key of Object.keys(translatedParagraphs)) {
+                    if (key.startsWith(prefix)) delete translatedParagraphs[key];
+                }
+            }
             // Ignore delayed events superseded by another successful edit.
             if (!syncGlossaryRevision(prefix)) return;
             if (readerBookIsCurrent() && cacheBookPrefix(currentBookId()) === prefix) {
@@ -3437,7 +3717,9 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             if (document.visibilityState === 'hidden') persistCacheNow();
         });
         // Brief version toast helps Felix confirm the correct JS is loaded after deploys.
-        setTimeout(() => showToast(`BookTranslator ${BT_UI_VERSION}`), 1200);
+        setTimeout(() => {
+            if (readerRouteActive) showToast(`BookTranslator ${BT_UI_VERSION}`);
+        }, 1200);
         if (translationMode !== 'off') {
             translateCurrentPage();
         }

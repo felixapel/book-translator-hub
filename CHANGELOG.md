@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored clean runtime image builds against Alpine 3.24 by updating the pinned `libcrypto3` and `libssl3` to `3.5.10-r0` and `nginx` to `1.30.8-r1` after Alpine withdrew the previous revisions.
 - Updated inherited BusyBox, Kerberos, musl, and zlib packages to address high-severity image-scan findings, and reserved the existing `101:102` runtime account before package installation to prevent system account allocation conflicts.
 - Scoped remote fallback consent to the active book session, fixed translated EPUB export to use current chapter paragraphs in reading order, and refreshed browser translation caches for the affected book after glossary changes.
+- Preserved original reader references and their navigation handlers during translation and paragraph rediscovery; ensured session refresh does not cancel same-reader user actions.
+- Fixed retry-safe Compose and Unraid reconfiguration, uninstall recovery and mixed-profile migration locking. The stock-Unraid bootstrap also supports `reconfigure`.
+
+### Changed
+
+- The v3 server cache contract separates translation context and glossary revisions; the first request for previously cached text after upgrade may need a new provider call.
+- OpenAI-compatible translations now require an explicit `finish_reason: "stop"` (including streaming); Anthropic requires `end_turn` or `stop_sequence`.
+- Bounded DNS resolution for built-in providers and preserved address failover within the request deadline.
+- Reader uploads now have a 30-second idle-between-reads timeout.
+- The first reader activation after upgrading resets browser caches containing old unversioned glossary revision markers; the durable server cache is unchanged.
+- HTTPS upstream certificate and hostname verification is enabled. Manual Compose installations using private CA certificates must configure their CA bundle before upgrading.
 
 ## [2.5.3] - 2026-12-01
 
