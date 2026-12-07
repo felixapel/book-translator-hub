@@ -27,7 +27,7 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
-from tools.parity.source import verify_reference
+from tools.parity.source import reference_source
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADERS = (
@@ -57,6 +57,35 @@ def normalize_json(value, request_id, *, timing=False):
     return value
 
 
+class ProviderTrace(list):
+    """Thread-safe fixture activity measurements, independent of the engine."""
+
+    def __init__(self, delay_seconds, stream_complete, response_mode):
+        super().__init__()
+        self.delay_seconds = delay_seconds
+        self.stream_complete = stream_complete
+        self.response_mode = response_mode
+        self.peak_inflight = 0
+        self.active = 0
+        self._lock = threading.Lock()
+        self.first_started = threading.Event()
+
+    @contextmanager
+    def record(self, request):
+        with self._lock:
+            self.append(request)
+            self.active += 1
+            self.peak_inflight = max(self.peak_inflight, self.active)
+            self.first_started.set()
+        try:
+            if self.delay_seconds:
+                time.sleep(self.delay_seconds)
+            yield
+        finally:
+            with self._lock:
+                self.active -= 1
+
+
 class Provider(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -78,46 +107,74 @@ class Provider(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             envelope = None
         segments = envelope.get('segments') if isinstance(envelope, dict) else None
-        self.server.calls.append({'model': payload['model'], 'stream': stream,
-                                  'segment_count': len(segments) if segments else 1})
-        if stream:
-            chunks = [
-                {'choices': [{'delta': {'content': 'Texto'}, 'finish_reason': None}]},
-                {'choices': [{'delta': {'content': ' sintético.'}, 'finish_reason': None}]},
-                {'choices': [{'delta': {}, 'finish_reason': 'stop'}]},
-            ]
-            body = (''.join('data: ' + json.dumps(chunk) + '\n\n' for chunk in chunks)
-                    + 'data: [DONE]\n\n').encode()
-            content_type = 'text/event-stream'
-        else:
-            translation = 'Texto sintético.'
-            if segments:
-                translation = json.dumps({
-                    'protocol': 'cwa-translate-segments/v1',
-                    'translations': [
-                        {'id': segment['id'], 'text': f'Texto sintético {i + 1}.'}
-                        for i, segment in enumerate(segments)
-                    ],
-                })
-            body = json.dumps({'choices': [{'message': {'content': translation},
-                                           'finish_reason': 'stop'}]}).encode()
-            content_type = 'application/json'
-        self.send_response(200)
+        with self.server.calls.record({'model': payload['model'], 'stream': stream,
+                                       'segment_count': len(segments) if segments else 1}):
+            mode = self.server.calls.response_mode
+            status = 200
+            retry_after = None
+            if mode in ('rate-limit', 'unavailable'):
+                status = 429 if mode == 'rate-limit' else 503
+                retry_after = '3' if mode == 'rate-limit' else None
+                body = json.dumps({'error': 'synthetic provider response'}).encode()
+                content_type = 'application/json'
+            elif stream:
+                chunks = [
+                    {'choices': [{'delta': {'content': 'Texto'}, 'finish_reason': None}]},
+                    {'choices': [{'delta': {'content': ' sintético.'}, 'finish_reason': None}]},
+                    {'choices': [{'delta': {}, 'finish_reason': 'stop' if self.server.calls.stream_complete else 'length'}]},
+                ]
+                if mode == 'early-incomplete':
+                    chunks = [{'choices': [{'delta': {}, 'finish_reason': 'length'}]}]
+                elif mode == 'blank':
+                    chunks = [
+                        {'choices': [{'delta': {'content': '   '}, 'finish_reason': None}]},
+                        {'choices': [{'delta': {}, 'finish_reason': 'stop'}]},
+                    ]
+                body = (''.join('data: ' + json.dumps(chunk) + '\n\n' for chunk in chunks)
+                        + 'data: [DONE]\n\n').encode()
+                if mode == 'invalid-json':
+                    body = b'data: {\n\n'
+                content_type = 'text/event-stream'
+            else:
+                translation = 'Texto sintético.'
+                if segments:
+                    translation = json.dumps({
+                        'protocol': 'cwa-translate-segments/v1',
+                        'translations': [
+                            {'id': segment['id'], 'text': f'Texto sintético {i + 1}.'}
+                            for i, segment in enumerate(segments)
+                        ],
+                    })
+                body = json.dumps({'choices': [{'message': {'content': translation},
+                                               'finish_reason': 'stop'}]}).encode()
+                content_type = 'application/json'
+        # Count fixture work until the response is prepared; once bytes
+        # arrive at the engine it may admit the next request before this
+        # handler thread is scheduled again.
+        self.send_response(status)
+        if retry_after is not None:
+            self.send_header('Retry-After', retry_after)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
 
-def exchange(port, token, method, path, payload=None, *, origin=False, timing=False):
+def exchange(port, token, method, path, payload=None, *, origin=False, timing=False,
+             raw_body=None, content_type=None):
     headers = {'X-BT-Token': token} if token else {}
     if origin:
-        headers['Origin'] = 'https://reader.example.test'
+        headers['Origin'] = 'https://reader.example.test' if origin is True else origin
+    if raw_body is not None and payload is not None:
+        raise ValueError('choose either JSON or raw fixture body')
     if payload is not None:
-        headers['Content-Type'] = 'application/json'
+        headers['Content-Type'] = content_type or 'application/json'
+    elif content_type is not None:
+        headers['Content-Type'] = content_type
+    body_to_send = raw_body if raw_body is not None else None if payload is None else json.dumps(payload)
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
     try:
-        connection.request(method, path, body=None if payload is None else json.dumps(payload),
+        connection.request(method, path, body=body_to_send,
                            headers=headers)
         response = connection.getresponse()
         body = response.read(2_097_153)
@@ -202,37 +259,64 @@ def exchange(port, token, method, path, payload=None, *, origin=False, timing=Fa
 
 
 @contextmanager
-def launch():
+def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_mode='normal', auth_mode='token'):
     """One Gunicorn worker/eight threads as in the v2 runtime; no host env."""
-    verify_reference()
-    if sys.version_info[:2] != (3, 11) or (ROOT / 'VERSION').read_text().strip() != '2.5.3':
-        raise RuntimeError('the frozen reference requires Python 3.11 and checkout VERSION 2.5.3')
-    with tempfile.TemporaryDirectory(prefix='bth-parity-') as directory:
+    if not 0 <= provider_delay <= 0.5:
+        raise ValueError('fixture delay must be between 0 and 0.5 seconds')
+    if auth_mode not in {'token', 'reader_session'}:
+        raise ValueError('unsupported fixture auth mode')
+    if response_mode not in {'normal', 'rate-limit', 'unavailable', 'early-incomplete', 'blank', 'invalid-json'}:
+        raise ValueError('unsupported synthetic provider mode')
+    settings = {} if settings is None else dict(settings)
+    allowed = {'BT_RATE_LIMIT_PER_MINUTE', 'BT_AUTH_RATE_LIMIT_PER_MINUTE',
+               'BT_AUTH_MAX_INFLIGHT_PER_CLIENT', 'BT_MAX_UPSTREAM_INFLIGHT',
+               'BT_UPSTREAM_QUEUE_TIMEOUT', 'BT_MAX_UPSTREAM_RESPONSE_BYTES'}
+    if not settings.keys() <= allowed:
+        raise ValueError('only selected documented numeric fixture settings are allowed')
+    if any(not isinstance(value, str) or not math.isfinite(float(value)) or not 0 < float(value) <= 1048576
+           for value in settings.values()):
+        raise ValueError('fixture settings must be bounded positive numbers')
+    if sys.version_info[:2] != (3, 11):
+        raise RuntimeError('the frozen reference requires Python 3.11')
+    with reference_source() as source_root, tempfile.TemporaryDirectory(prefix='bth-parity-') as directory:
         data = Path(directory) / 'private'
         data.mkdir(mode=0o700)
         with ThreadingHTTPServer(('127.0.0.1', 0), Provider) as provider:
-            provider.calls = []
+            provider.calls = ProviderTrace(provider_delay, stream_complete, response_mode)
             thread = threading.Thread(target=provider.serve_forever, daemon=True)
             thread.start()
             try:
                 with socket.socket() as listener, tempfile.TemporaryFile() as log:
                     listener.bind(('127.0.0.1', 0))
-                    listener.listen(128)
+                    listener.listen(2048)
                     port = listener.getsockname()[1]
                     token = secrets.token_urlsafe(32)
                     env = {
                         'PATH': os.defpath, 'LANG': 'C.UTF-8', 'HOME': directory,
-                        'PYTHONPATH': str(ROOT), 'PYTHONDONTWRITEBYTECODE': '1',
+                        'PYTHONPATH': str(source_root), 'PYTHONDONTWRITEBYTECODE': '1',
                         'BT_AUTH_MODE': 'token', 'BT_API_TOKEN': token,
                         'BT_CACHE_DIR': str(data), 'DB_PATH': str(data / 'translations.db'),
                         'LLM_PROVIDER': 'local', 'LLM_MODEL': 'synthetic-fixture',
                         'BT_LOCAL_URL': f'http://127.0.0.1:{provider.server_port}/v1/chat/completions',
                         'BT_ALLOWED_ORIGINS': 'https://reader.example.test',
                     }
+                    if auth_mode == 'reader_session':
+                        # A local synthetic account endpoint is configured only
+                        # to exercise normal rejected session requests. No real
+                        # proof or credentials are supplied to it.
+                        env.update({
+                            'BT_AUTH_MODE': 'reader_session', 'BT_READER_TYPE': 'kavita',
+                            'BT_READER_VERSION': '0.9.1.4',
+                            'BT_READER_AUTH_URL': f'http://127.0.0.1:{provider.server_port}/api/Account',
+                            'BT_READER_CONNECTOR_ID': '01234567-89ab-4cde-8123-0123456789ab',
+                            'BT_PUBLIC_ORIGIN': 'https://reader.example.test',
+                            'BT_SESSION_KEY_PATH': str(data / 'reader_session_key'),
+                        })
+                    env.update(settings)
                     proc = subprocess.Popen(
                         [sys.executable, '-m', 'gunicorn', '--bind', f'fd://{listener.fileno()}',
                          '--workers', '1', '--threads', '8', '--timeout', '120',
-                         '--chdir', str(ROOT), 'server:app'],
+                         '--worker-tmp-dir', '/dev/shm', '--chdir', str(source_root), 'server:app'],
                         env=env, cwd=directory, stdout=log, stderr=log,
                         pass_fds=(listener.fileno(),), start_new_session=True,
                     )

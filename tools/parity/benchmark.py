@@ -14,6 +14,7 @@ import statistics
 import time
 
 from tools.parity.reference import exchange, launch
+from tools.parity.provenance import describe
 
 
 def rss_kib(pid):
@@ -60,7 +61,7 @@ def run(repeats=3, requests=40):
                 raise AssertionError('unexpected provider count')
             run_result.update(provider_calls=len(calls), sampled_peak_rss_kib=peak_rss)
             results.append(run_result)
-    return {'requests_per_cohort': requests, 'repeats': results}
+    return {'reference_environment': describe(), 'requests_per_cohort': requests, 'repeats': results}
 
 
 if __name__ == '__main__':

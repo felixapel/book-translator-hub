@@ -1,0 +1,193 @@
+{
+  "cases": [
+    {
+      "first": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Synthetic input."
+        },
+        "headers": {
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Content-Type": "application/json",
+          "Vary": "Origin"
+        },
+        "status": 200
+      },
+      "id": "api_admission",
+      "json": {
+        "source_lang": "English",
+        "target_lang": "English",
+        "text": "Synthetic input."
+      },
+      "provider_calls": 0,
+      "second": {
+        "body": {
+          "error": "rate_limited",
+          "request_id": "<request-id>",
+          "retry_after": 10,
+          "retry_safe": true,
+          "scope": "api_admission"
+        },
+        "headers": {
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Content-Type": "application/json",
+          "Retry-After": "10",
+          "Vary": "Origin"
+        },
+        "status": 429
+      },
+      "settings": {
+        "BT_RATE_LIMIT_PER_MINUTE": "1"
+      }
+    },
+    {
+      "first": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Synthetic input."
+        },
+        "headers": {
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Content-Type": "application/json",
+          "Vary": "Origin"
+        },
+        "status": 200
+      },
+      "id": "auth_admission",
+      "json": {
+        "source_lang": "English",
+        "target_lang": "English",
+        "text": "Synthetic input."
+      },
+      "provider_calls": 0,
+      "second": {
+        "body": {
+          "error": "rate_limited",
+          "request_id": "<request-id>",
+          "retry_after": 10,
+          "retry_safe": true,
+          "scope": "auth_admission"
+        },
+        "headers": {
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Content-Type": "application/json",
+          "Retry-After": "10",
+          "Vary": "Origin"
+        },
+        "status": 429
+      },
+      "settings": {
+        "BT_AUTH_RATE_LIMIT_PER_MINUTE": "1"
+      }
+    },
+    {
+      "active": {
+        "body": {
+          "backend": "local",
+          "cached": false,
+          "elapsed_ms": "<nonnegative elapsed_ms>",
+          "request_id": "<request-id>",
+          "translated": "Texto sintético."
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      },
+      "id": "provider_queue",
+      "provider_calls": [
+        {
+          "model": "synthetic-fixture",
+          "segment_count": 1,
+          "stream": false
+        }
+      ],
+      "provider_delay_seconds": 0.5,
+      "queued_json": {
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "text": "Synthetic queued paragraph."
+      },
+      "settings": {
+        "BT_MAX_UPSTREAM_INFLIGHT": "1",
+        "BT_UPSTREAM_QUEUE_TIMEOUT": "0.05"
+      },
+      "waiting": {
+        "body": {
+          "error": "work_budget_exhausted",
+          "reason": "queue",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Retry-After": "1"
+        },
+        "status": 503
+      }
+    },
+    {
+      "allowed_origin_without_proof": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Access-Control-Allow-Credentials": "true",
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Content-Type": "application/json",
+          "Vary": "Origin"
+        },
+        "status": 401
+      },
+      "auth_mode": "reader_session",
+      "bad_origin": {
+        "body": {
+          "error": "forbidden",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 403
+      },
+      "disallowed_preflight": {
+        "body": "",
+        "headers": {
+          "Allow": [
+            "DELETE",
+            "OPTIONS",
+            "POST"
+          ],
+          "Content-Type": "text/html; charset=utf-8"
+        },
+        "status": 200
+      },
+      "id": "reader_origin_rejection",
+      "method": "POST",
+      "no_proof": true,
+      "path": "/session",
+      "provider_calls": 0
+    }
+  ]
+}

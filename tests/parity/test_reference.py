@@ -24,7 +24,8 @@ class ReferenceParity(unittest.TestCase):
 
         def launch_process(*args, **kwargs):
             process = actual_popen(*args, **kwargs)
-            spawned.append(process)
+            if "gunicorn" in args[0]:
+                spawned.append(process)
             return process
 
         with mock.patch.object(reference.subprocess, 'Popen', side_effect=launch_process), \

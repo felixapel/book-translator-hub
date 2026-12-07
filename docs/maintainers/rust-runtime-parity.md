@@ -24,16 +24,17 @@ The [case ledger](../../tests/parity/fixtures/reference-test-ledger.csv)
 identifies each unittest method and each executed translation/hardening
 script check by name, planned owner milestone and evidence or replacement.
 Subtests and assertion expansions within a unittest method must still be
-preserved. The conservative first classification assigns replacement-required
-where equivalence is not established. It does not certify the future Rust
+preserved. The ledger assigns a reference fixture source to every case and links supplemental observations where available. Replacement-required still means that the candidate assertion must be extracted and qualified; an existing Python fixture is not equivalent Rust evidence. It does not certify the future Rust
 candidate. Frontend assertions and all Chromium cases remain a separate
-unchanged browser lane; rerun with the actual candidate and stock readers in
-addition to existing mocked API browser tests.
+unchanged browser lane; the [browser and external gate ledger](../../tests/parity/fixtures/reference-gates.json)
+records discovered browser case identities and each existing container,
+operator and release script gate with its candidate milestone. Rerun with
+the actual candidate and stock readers in addition to existing mocked API
+browser tests.
 
 ### Reproduce the reference corpus
 
-Use a Linux development host, Python 3.11 and the project's hashed dependency
-lock. The launcher uses POSIX descriptor passing; the benchmark reads Linux
+Use a Linux development host, Python 3.11 and the project's hashed dependency lock. The source runner checks the pinned installed dependency versions and Unicode database; calibration output records actual Python patch, SQLite and host provenance. The launcher uses POSIX descriptor passing; the benchmark reads Linux
 `/proc`. These commands
 start only disposable localhost processes with temporary private directories,
 an empty deployment environment and a synthetic provider; no Docker, no
@@ -47,11 +48,13 @@ python3.11 -m tests.python.test_translation > /tmp/bth-translation.log 2>&1
 python3.11 -m tests.python.test_hardening > /tmp/bth-hardening.log 2>&1
 python3.11 -m tools.parity.inventory --translation-log /tmp/bth-translation.log --hardening-log /tmp/bth-hardening.log
 python3.11 -m tools.parity.benchmark --repeats 3 --requests 40
+python3.11 -m tools.parity.cohorts --repeats 3 --requests 16 --delay 0.05
+npx playwright test --list --reporter=json > /tmp/bth-browser-list.json
+python3.11 -m tools.parity.gates /tmp/bth-browser-list.json
 ```
 
 The [source manifest](../../tests/parity/fixtures/reference-source.json) pins the
-reference source artifacts by SHA-256 to the stated immutable revision. Both
-extractors refuse modified reference files.
+reference source artifacts by SHA-256 to the stated immutable revision. The harness extracts the exact commit with git archive into a temporary root, verifies all pinned source artifacts, and imports the reference from that root. A source-only checkout without Git must match the manifest. Future v2 patches do not silently change the frozen reference. A reviewed re-baseline requires a new pinned revision/manifest and explicit fixture diffs.
 
 The HTTP corpus launches Gunicorn with one worker/eight threads, on a
 reserved loopback socket, and terminates it when done. It compares status,
@@ -64,8 +67,10 @@ elapsed timing on designated variable-timing cases; preserve required zero
 elapsed time where contractually significant. Allow header method ordering
 is semantically unordered; the complete method set is compared. Compare
 version to the selected engine identity rather than deleting it from the
-contract. Candidate launcher, concurrent/slow-provider cohorts, streaming
-interruptions, long-session and physical evidence are separate gates.
+contract. Candidate launch, client disconnect/backpressure and long-session/physical
+evidence remain separate gates. The bounded concurrent slow-provider
+calibration and incomplete-completion/retry fixtures now cover additional
+reference behavior, not Rust parity.
 
 The [HTTP corpus](../../tests/parity/fixtures/reference-http.json) and
 [vector corpus](../../tests/parity/fixtures/reference-vectors.json) are
@@ -104,8 +109,28 @@ authentication, 403 origin rejection, 404/405 framework errors, 409 stale
 policy, 413 limits, 429 admission and retry hints, 503 bounded/unavailable
 work, plus provider-specific and stream-terminal cases from existing tests.
 Do not infer a generic error mapping when the reference distinguishes them.
-The remaining per-route exact negative schemas and precedence fixtures
-must be reviewed before M1; an inventory row alone does not freeze them.
+The remaining per-route exact negative schemas and precedence fixtures must still be reviewed before M1; partial fixtures are not authority to tighten behavior.
+
+The [validation corpus](../../tests/parity/fixtures/reference-validation.json)
+pins ordinary invalid input/size/stale-policy responses from the actual
+reference with zero provider calls. The [incomplete stream corpus](../../tests/parity/fixtures/reference-stream-failure.json)
+pins the SSE error terminal and an uncached successful retry with row counts.
+The [admission corpus](../../tests/parity/fixtures/reference-admission.json)
+uses documented lowered numeric settings in disposable processes to pin 429
+API/auth admission and 503 queue-timeout results, plus reader-session origin rejection and missing-proof behavior (no live authority). The
+[provider failure corpus](../../tests/parity/fixtures/reference-provider-failures.json)
+uses ordinary local synthetic failed completions and status responses; the
+[offline policy corpus](../../tests/parity/fixtures/reference-provider-policy.json)
+records consent-filtered eligibility, Retry-After and streaming error
+classification. These are not a client-disconnect, real upstream timeout,
+or broad authentication matrix; continue to use the referenced defensive offline/unit/container
+cases in their assigned milestones. Do not treat the validation corpus as exhaustive across authentication modes.
+For the existing public wire contract, compare the exact present JSON
+fields, status and machine error codes; legacy human validation messages
+are pinned by default unless an intentional wording-only change is approved.
+Python exception class names in offline startup diagnostics are reference
+evidence, not a Rust type contract. Do not substitute generic framework
+errors for the existing wire shape.
 
 ## Runtime and config registry
 
@@ -114,9 +139,21 @@ Reference parsers: `envconfig.py`, `translator.py`, `server.py`,
 `proxy/render_config.py`, `hub_runtime.py`, `btctl_core.py`, and managed
 example environments. M0 must freeze all defaults, aliases, accepted and
 rejected values, normalized config, and inter-setting constraints. The
-numeric/raw-env vectors are a first shared subset, including Python Unicode
-digits/underscore integer acceptance and literal raw values after the first
-equals sign. Keep operator-owned parsers and gate both implementations.
+[fresh-process configuration corpus](../../tests/parity/fixtures/reference-configuration.json)
+captures defaults and startup errors for literal numeric readers, local
+endpoint aliases/precedence, exact CORS parsing, limits and inter-setting
+constraints. The [managed profile corpus](../../tests/parity/fixtures/reference-profiles.json)
+captures split CWA aliases, both exact Kavita versions, managed host types,
+forwarded profile planning, hub single/dual cases, allocation rules, per-reader
+provider/local URL overrides, and browser/process descriptions. The [literal configuration registry](../../tests/parity/fixtures/reference-config-registry.json)
+records explicit source references, parser case links and remaining
+qualification milestones. It is an inventory, not proof that every setting
+has an exercised positive and negative case; dynamic reader-prefix settings
+and shell startup paths retain their source/fixture lanes. Parser-family
+distinctions (whitespace, Unicode decimal/integer input) and raw KEY=value
+vectors remain separate. Pure plans and rendered process descriptions do
+not prove that a physical reader/container works. Keep operator-owned parsers
+and gate both implementations.
 
 | Area | Baseline contract to retain | Gate |
 |---|---|---|
@@ -151,9 +188,11 @@ equals sign. Keep operator-owned parsers and gate both implementations.
   tenant/CWA keys vs renewable session key and cleanup credential. The
   initial vectors cover authority canonicalization and opaque token/forwarded
   derivation, reader-session subject derivation and synthetic legacy CWA
-  durable subjects; add session-fallback identity cases,
-  cross-engine round-trip, notification-free re-login and file-hardening
-  evidence before M2. Never use raw real proof in a fixture.
+  durable subjects. The [identity configuration and key corpus](../../tests/parity/fixtures/reference-identities.json)
+  covers offline reader/legacy defaults, validation and temporary session-key
+  renewal while retaining tenant identity, key length and private modes. The [data artifact corpus](../../tests/parity/fixtures/reference-data-modes.json) records disposable private root and generated cache/key/cleanup artifact names, modes and link counts; no key/DB bytes are recorded.
+  Add session-fallback identity cases and full cross-engine data round-trip,
+  re-login and file-hardening evidence before M2. Never use raw real proof in a fixture.
 - Store fixtures in isolated directories; use SQLite-supported backup or
   quiesced snapshot with WAL correctness. No raw copy of a live database;
   no concurrent writers. Test glossary/feedback ownership and visibility
@@ -169,11 +208,19 @@ ports the operator. Current authoritative code and fixture families:
 | Split state | Schemas 1/2/3; exact field sets, schema 1 defaults CWA contract; states installed/adopted/uninstalling/uninstalled/rolled_back | `btctl_core.DeploymentState`, `test_btctl.py`; parser vectors |
 | Hub state | Schema 3, topology, readers and resources; exact top-level set | `btctl_hub.HubState`, `test_btctl_hub.py`; parser vector |
 | Install attempt | Schema 1, identity, fingerprint, resources, cleanup errors; prepared/starting/cleaned/cleanup-failed | `InstallAttemptStore`, installer tests; parser vector |
-| Historical migration | `migration-v214.json`, schema 1; current loader checks object/schema, not exact field set | `btctl_lifecycle.py`, `test_btctl_lifecycle.py`; prepared shape vector; full journal/recovery fixtures pending |
-| Topology migration | `topology-migration.json`, schema 1; current loader checks object/schema | `btctl_hub.py`, hub tests; prepared shape vector; full journal/recovery fixtures pending |
-| Provider reconfigure | `reconfigure.json`, schema 1 exact root fields plus optional restored_api_id; explicit recovery states | `btctl_reconfigure.py`, reconfigure tests; prepared shape vector; full journal and recovery fixtures pending |
-| Mount plan | Protocol v3, filesystem identity, exact snapshot digest, command access and revalidation | ADR-011 context, current `btctl_container.py` and dispatcher/shell tests |
-| Plan/env | Deterministic redacted plan and fingerprint, raw KEY=value artifacts, private modes and operation lock | `btctl_core.py`, `btctl_reconfigure.py`, operator tests; split/hub plan vectors; full matrix pending |
+| Historical migration | `migration-v214.json`, schema 1; current loader checks object/schema, not exact field set | `btctl_lifecycle.py`, `test_btctl_lifecycle.py`; synthetic loader and serializer vectors; observed fake-Docker shapes; actual recovery tests remain required |
+| Topology migration | `topology-migration.json`, schema 1; current loader checks object/schema | `btctl_hub.py`, hub tests; synthetic loader and serializer vectors; observed fake-Docker shapes; actual recovery tests remain required |
+| Provider reconfigure | `reconfigure.json`, schema 1 exact root fields plus optional restored_api_id; explicit recovery states | `btctl_reconfigure.py`, reconfigure tests; synthetic loader and serializer vectors; observed fake-Docker shapes; actual recovery tests remain required |
+| Mount plan | Protocol v3, filesystem identity, exact snapshot digest, command access and revalidation | ADR-011 context, current `btctl_container.py` and dispatcher/shell tests; synthetic wire serialization |
+| Plan/env | Deterministic redacted plan and fingerprint, raw KEY=value artifacts, private modes and operation lock | `btctl_core.py`, `btctl_reconfigure.py`, operator tests; profile matrix vectors |
+
+The [lifecycle record corpus](../../tests/parity/fixtures/reference-lifecycle.json)
+records state/attempt/journal readbacks, exact UTF-8 serialized records,
+private file/directory modes, byte digests and a synthetic mount-plan v3 wire sample. The [transition-shape corpus](../../tests/parity/fixtures/reference-transition-shapes.json) separately records fields/nullability and non-secret status enums actually written by successful saves in frozen fake-Docker lifecycle tests. It
+does not authorize executing a mount plan, prove a valid owned deployment,
+simulate a host crash, or certify recovery. Actual lifecycle and recovery
+tests remain mandatory; legacy/topology loaders check schema and object,
+rather than performing all reconciliation checks at load time.
 
 Inventory the engine-neutral local image ABI from `btctl_docker.DockerCLI`:
 `prepare_data_directory`, `prepare_hub_data_directory`,
@@ -182,7 +229,10 @@ Inventory the engine-neutral local image ABI from `btctl_docker.DockerCLI`:
 `prepare_migration_source` (verified legacy image),
 `probe_http`, `probe_auth`, `probe_reader_auth`, `probe_image_version`,
 `probe_sqlite`, `probe_providers`, and `probe_hub_providers`.
-Their call sites in split/hub/lifecycle/reconfigure and the container smoke
+Also preserve image HEALTHCHECK and role selection (api, proxy, all, hub,
+auto), version artifact /app/VERSION, runtime helper paths, uid 101:102,
+shell/entrypoint overrides and required system utilities for the verified
+legacy image. Their call sites in split/hub/lifecycle/reconfigure and the container smoke
 scripts must be qualified by target-image version, input/output, exit,
 execution identity, resource flags, fixed paths and timeout. No public
 network admin endpoint; no replacement that weakens ownership checks.
@@ -212,10 +262,30 @@ unless a prerequisite upgrade/deprecation policy is explicitly approved.
 | M7 | All candidate gates, independent reviews and release/maintenance policy before immutable stable promotion |
 | M6b | Separately qualified compiled operator |
 
-Open owner decisions: minimum stock-host resource envelope and cold-build
-fallback, exact runtime and SQLite dependency policy after spike, worker
-failure and blocking-task limits, legacy support and rollback prerequisites,
-explicit v2 maintenance window and RC publication policy. No production
-deployment, build default, release tag or VERSION change is authorized by
+The [proposed M0 decision matrix](../decisions/ADR-022-incremental-rust-runtime.md#proposed-m0-decision-matrix)
+states recommended supervision/admission, legacy scope, cold-build cohort
+and fallback, v2 maintenance and untagged candidate policy for owner approval.
+The candidate toolchain and dependency policy must still be measured in M1.
+Do not equate source-only fixture or calibration evidence with container,
+physical-host, or actual image parity.
+
+### Residual acceptance decisions
+
+The source-only reference corpora and test inventory are reproducible, but
+full M0 acceptance is not automatic. Ask the owner to explicitly accept or
+reject milestone-owned extraction of the remaining cases named in the
+ledger; do not reclassify them as portable evidence without equivalent
+assertions. In particular, the literal configuration registry identifies
+unexercised/partially exercised settings, including dynamic environment
+families and shell startup, while the native authority, exact multi-fault
+precedence, provider timeout, client disconnect, recovery and cross-engine
+data cases retain their existing reference fixture sources and later
+qualification lanes. An owner who requires each replacement extracted
+before M1 must keep M0 open until the corresponding fixtures exist. There
+is no physical runtime/image or Rust-engine verification from the source
+corpora. Review the exact final revision independently before accepting
+ADR-022; do not infer approval from a local commit or a passing script.
+
+No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.

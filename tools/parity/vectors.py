@@ -12,30 +12,21 @@ import subprocess
 import sys
 import tempfile
 
-from tools.parity.source import verify_reference
+from tools.parity.source import activate_reference, run_extractor
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def observe():
-    with tempfile.TemporaryDirectory(prefix='bth-vectors-') as directory:
-        env = {
-            'PATH': os.defpath, 'HOME': directory, 'LANG': 'C.UTF-8',
-            'PYTHONPATH': str(ROOT), 'PYTHONDONTWRITEBYTECODE': '1',
-            'LLM_PROVIDER': 'local', 'LLM_MODEL': 'synthetic-fixture',
-            'BT_LOCAL_URL': 'http://127.0.0.1:1/v1/chat/completions',
-            'DB_PATH': str(Path(directory) / 'translations.db'),
-            'BT_CACHE_DIR': directory,
-        }
-        output = subprocess.check_output(
-            [sys.executable, '-m', 'tools.parity.vectors', '--extract'],
-            cwd=directory, env=env, timeout=20,
-        )
-        return json.loads(output)
+    return run_extractor('tools.parity.vectors', prefix='bth-vectors-', overrides=lambda directory: {
+        'LLM_PROVIDER': 'local', 'LLM_MODEL': 'synthetic-fixture',
+        'BT_LOCAL_URL': 'http://127.0.0.1:1/v1/chat/completions',
+        'DB_PATH': str(directory / 'translations.db'), 'BT_CACHE_DIR': str(directory),
+    })
 
 
 def extract():
-    verify_reference()
+    activate_reference()
     from dataclasses import asdict
     from datetime import datetime, timezone
     import hashlib

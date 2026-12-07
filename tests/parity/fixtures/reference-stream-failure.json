@@ -1,0 +1,88 @@
+{
+  "incomplete": {
+    "body": [
+      {
+        "data": {
+          "cached": false,
+          "delta": "Texto"
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "cached": false,
+          "delta": " sintético."
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "error": "provider_stream_interrupted",
+          "error_code": "provider_stream_interrupted",
+          "request_id": "<request-id>"
+        },
+        "event": "error"
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no"
+    },
+    "status": 200
+  },
+  "input": {
+    "book_id": "stream-fixture",
+    "source_lang": "English",
+    "target_lang": "Spanish",
+    "text": "Synthetic interrupted paragraph."
+  },
+  "provider_calls": [
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 1,
+      "stream": true
+    },
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 1,
+      "stream": true
+    }
+  ],
+  "retry": {
+    "body": [
+      {
+        "data": {
+          "cached": false,
+          "delta": "Texto"
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "cached": false,
+          "delta": " sintético."
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "backend": "local",
+          "cached": false,
+          "elapsed_ms": "<nonnegative elapsed_ms>",
+          "request_id": "<request-id>",
+          "translated": "Texto sintético."
+        },
+        "event": "done"
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no"
+    },
+    "status": 200
+  },
+  "rows_after_failure": 0,
+  "rows_after_retry": 1
+}

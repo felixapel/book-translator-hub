@@ -1,0 +1,1519 @@
+{
+  "cases": [
+    {
+      "id": "translate-non-object",
+      "json": [],
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-missing-field",
+      "json": {},
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'text' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-invalid-field-type",
+      "json": {
+        "text": 17
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'text' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-unsupported-language",
+      "json": {
+        "target_lang": "Not a language",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Invalid language(s): target_lang 'Not a language'. Valid: ['Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Aymara', 'Basque', 'Bengali', 'Bosnian', 'Bulgarian', 'Burmese', 'Catalan', 'Cebuano', 'Chewa', 'Chinese', 'Chinese (Traditional)', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Esperanto', 'Estonian', 'Finnish', 'French', 'Gaelic', 'Galician', 'Ganda', 'German', 'Greek', 'Guarani', 'Gujarati', 'Hausa', 'Hawaiian', 'Hebrew', 'Hindi', 'Hungarian', 'Icelandic', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Javanese', 'Kannada', 'Kazakh', 'Khmer', 'Korean', 'Kyrgyz', 'Lao', 'Latin', 'Latvian', 'Lingala', 'Lithuanian', 'Macedonian', 'Maithili', 'Malagasy', 'Malay', 'Malayalam', 'Maori', 'Marathi', 'Mongolian', 'Nahuatl', 'Navajo', 'Nepali', 'Norwegian', 'Odia', 'Oromo', 'Pashto', 'Persian', 'Polish', 'Portuguese', 'Punjabi', 'Quechua', 'Romanian', 'Russian', 'Samoan', 'Serbian', 'Shona', 'Sindhi', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Sundanese', 'Swahili', 'Swedish', 'Tagalog', 'Tajik', 'Tamil', 'Telugu', 'Thai', 'Tibetan', 'Turkish', 'Turkmen', 'Ukrainian', 'Urdu', 'Uzbek', 'Vietnamese', 'Welsh', 'Xhosa', 'Yoruba', 'Zulu']"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-invalid-book",
+      "json": {
+        "book_id": "",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-invalid-chapter",
+      "json": {
+        "chapter_id": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'chapter_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-consent-type",
+      "json": {
+        "allow_cloud_fallback": "false",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'allow_cloud_fallback' must be a boolean"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-policy-shape",
+      "json": {
+        "provider_policy": {},
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'provider_policy' must be an exact locality policy"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-old-policy",
+      "json": {
+        "provider_policy": {
+          "fallback": null,
+          "generation": "00000000000000000000000000000000",
+          "primary": "local"
+        },
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "provider_policy_changed",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 409
+      }
+    },
+    {
+      "id": "stream-non-object",
+      "json": [],
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-missing-field",
+      "json": {},
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'text' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-invalid-field-type",
+      "json": {
+        "text": 17
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'text' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-unsupported-language",
+      "json": {
+        "target_lang": "Not a language",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "Invalid language(s): target_lang 'Not a language'. Valid: ['Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Aymara', 'Basque', 'Bengali', 'Bosnian', 'Bulgarian', 'Burmese', 'Catalan', 'Cebuano', 'Chewa', 'Chinese', 'Chinese (Traditional)', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Esperanto', 'Estonian', 'Finnish', 'French', 'Gaelic', 'Galician', 'Ganda', 'German', 'Greek', 'Guarani', 'Gujarati', 'Hausa', 'Hawaiian', 'Hebrew', 'Hindi', 'Hungarian', 'Icelandic', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Javanese', 'Kannada', 'Kazakh', 'Khmer', 'Korean', 'Kyrgyz', 'Lao', 'Latin', 'Latvian', 'Lingala', 'Lithuanian', 'Macedonian', 'Maithili', 'Malagasy', 'Malay', 'Malayalam', 'Maori', 'Marathi', 'Mongolian', 'Nahuatl', 'Navajo', 'Nepali', 'Norwegian', 'Odia', 'Oromo', 'Pashto', 'Persian', 'Polish', 'Portuguese', 'Punjabi', 'Quechua', 'Romanian', 'Russian', 'Samoan', 'Serbian', 'Shona', 'Sindhi', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Sundanese', 'Swahili', 'Swedish', 'Tagalog', 'Tajik', 'Tamil', 'Telugu', 'Thai', 'Tibetan', 'Turkish', 'Turkmen', 'Ukrainian', 'Urdu', 'Uzbek', 'Vietnamese', 'Welsh', 'Xhosa', 'Yoruba', 'Zulu']"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-invalid-book",
+      "json": {
+        "book_id": "",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-invalid-chapter",
+      "json": {
+        "chapter_id": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'chapter_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-consent-type",
+      "json": {
+        "allow_cloud_fallback": "false",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'allow_cloud_fallback' must be a boolean"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-policy-shape",
+      "json": {
+        "provider_policy": {},
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'provider_policy' must be an exact locality policy"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-old-policy",
+      "json": {
+        "provider_policy": {
+          "fallback": null,
+          "generation": "00000000000000000000000000000000",
+          "primary": "local"
+        },
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "provider_policy_changed",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 409
+      }
+    },
+    {
+      "id": "batch-non-object",
+      "json": [],
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-missing-field",
+      "json": {},
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-invalid-field-type",
+      "json": {
+        "paragraphs": 17
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-unsupported-language",
+      "json": {
+        "paragraphs": [
+          "Synthetic paragraph."
+        ],
+        "target_lang": "Not a language"
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Invalid language(s): target_lang 'Not a language'. Valid: ['Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Aymara', 'Basque', 'Bengali', 'Bosnian', 'Bulgarian', 'Burmese', 'Catalan', 'Cebuano', 'Chewa', 'Chinese', 'Chinese (Traditional)', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Esperanto', 'Estonian', 'Finnish', 'French', 'Gaelic', 'Galician', 'Ganda', 'German', 'Greek', 'Guarani', 'Gujarati', 'Hausa', 'Hawaiian', 'Hebrew', 'Hindi', 'Hungarian', 'Icelandic', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Javanese', 'Kannada', 'Kazakh', 'Khmer', 'Korean', 'Kyrgyz', 'Lao', 'Latin', 'Latvian', 'Lingala', 'Lithuanian', 'Macedonian', 'Maithili', 'Malagasy', 'Malay', 'Malayalam', 'Maori', 'Marathi', 'Mongolian', 'Nahuatl', 'Navajo', 'Nepali', 'Norwegian', 'Odia', 'Oromo', 'Pashto', 'Persian', 'Polish', 'Portuguese', 'Punjabi', 'Quechua', 'Romanian', 'Russian', 'Samoan', 'Serbian', 'Shona', 'Sindhi', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Sundanese', 'Swahili', 'Swedish', 'Tagalog', 'Tajik', 'Tamil', 'Telugu', 'Thai', 'Tibetan', 'Turkish', 'Turkmen', 'Ukrainian', 'Urdu', 'Uzbek', 'Vietnamese', 'Welsh', 'Xhosa', 'Yoruba', 'Zulu']"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-invalid-book",
+      "json": {
+        "book_id": "",
+        "paragraphs": [
+          "Synthetic paragraph."
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-invalid-chapter",
+      "json": {
+        "chapter_id": 17,
+        "paragraphs": [
+          "Synthetic paragraph."
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'chapter_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-consent-type",
+      "json": {
+        "allow_cloud_fallback": "false",
+        "paragraphs": [
+          "Synthetic paragraph."
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'allow_cloud_fallback' must be a boolean"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-policy-shape",
+      "json": {
+        "paragraphs": [
+          "Synthetic paragraph."
+        ],
+        "provider_policy": {}
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'provider_policy' must be an exact locality policy"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-old-policy",
+      "json": {
+        "paragraphs": [
+          "Synthetic paragraph."
+        ],
+        "provider_policy": {
+          "fallback": null,
+          "generation": "00000000000000000000000000000000",
+          "primary": "local"
+        }
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "provider_policy_changed",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 409
+      }
+    },
+    {
+      "id": "single-validation-order",
+      "json": {
+        "target_lang": "Not a language"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'text' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "single-language-before-scope",
+      "json": {
+        "book_id": "",
+        "target_lang": "Not a language",
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Invalid language(s): target_lang 'Not a language'. Valid: ['Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Aymara', 'Basque', 'Bengali', 'Bosnian', 'Bulgarian', 'Burmese', 'Catalan', 'Cebuano', 'Chewa', 'Chinese', 'Chinese (Traditional)', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Esperanto', 'Estonian', 'Finnish', 'French', 'Gaelic', 'Galician', 'Ganda', 'German', 'Greek', 'Guarani', 'Gujarati', 'Hausa', 'Hawaiian', 'Hebrew', 'Hindi', 'Hungarian', 'Icelandic', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Javanese', 'Kannada', 'Kazakh', 'Khmer', 'Korean', 'Kyrgyz', 'Lao', 'Latin', 'Latvian', 'Lingala', 'Lithuanian', 'Macedonian', 'Maithili', 'Malagasy', 'Malay', 'Malayalam', 'Maori', 'Marathi', 'Mongolian', 'Nahuatl', 'Navajo', 'Nepali', 'Norwegian', 'Odia', 'Oromo', 'Pashto', 'Persian', 'Polish', 'Portuguese', 'Punjabi', 'Quechua', 'Romanian', 'Russian', 'Samoan', 'Serbian', 'Shona', 'Sindhi', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Sundanese', 'Swahili', 'Swedish', 'Tagalog', 'Tajik', 'Tamil', 'Telugu', 'Thai', 'Tibetan', 'Turkish', 'Turkmen', 'Ukrainian', 'Urdu', 'Uzbek', 'Vietnamese', 'Welsh', 'Xhosa', 'Yoruba', 'Zulu']"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-not-string",
+      "json": {
+        "paragraphs": [
+          17
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "All 'paragraphs' entries must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-limit",
+      "json": {
+        "paragraphs": [
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x"
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Too many paragraphs (51); max 50 per request"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "batch-limit-before-entry-type",
+      "json": {
+        "paragraphs": [
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17,
+          17
+        ]
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Too many paragraphs (51); max 50 per request"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "export-empty",
+      "json": {
+        "paragraphs": []
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "'paragraphs' must not be empty"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-title",
+      "json": {
+        "paragraphs": [
+          "x"
+        ],
+        "title": ""
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'title' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-language",
+      "json": {
+        "paragraphs": [
+          "x"
+        ],
+        "source_lang": "Not a language"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Invalid language(s): source_lang 'Not a language'. Valid: ['Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Aymara', 'Basque', 'Bengali', 'Bosnian', 'Bulgarian', 'Burmese', 'Catalan', 'Cebuano', 'Chewa', 'Chinese', 'Chinese (Traditional)', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Esperanto', 'Estonian', 'Finnish', 'French', 'Gaelic', 'Galician', 'Ganda', 'German', 'Greek', 'Guarani', 'Gujarati', 'Hausa', 'Hawaiian', 'Hebrew', 'Hindi', 'Hungarian', 'Icelandic', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Javanese', 'Kannada', 'Kazakh', 'Khmer', 'Korean', 'Kyrgyz', 'Lao', 'Latin', 'Latvian', 'Lingala', 'Lithuanian', 'Macedonian', 'Maithili', 'Malagasy', 'Malay', 'Malayalam', 'Maori', 'Marathi', 'Mongolian', 'Nahuatl', 'Navajo', 'Nepali', 'Norwegian', 'Odia', 'Oromo', 'Pashto', 'Persian', 'Polish', 'Portuguese', 'Punjabi', 'Quechua', 'Romanian', 'Russian', 'Samoan', 'Serbian', 'Shona', 'Sindhi', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Sundanese', 'Swahili', 'Swedish', 'Tagalog', 'Tajik', 'Tamil', 'Telugu', 'Thai', 'Tibetan', 'Turkish', 'Turkmen', 'Ukrainian', 'Urdu', 'Uzbek', 'Vietnamese', 'Welsh', 'Xhosa', 'Yoruba', 'Zulu']"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-not-string",
+      "json": {
+        "paragraphs": [
+          17
+        ]
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "All 'paragraphs' entries must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "glossary-empty-book",
+      "json": null,
+      "method": "GET",
+      "path": "/glossary?book_id=",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "glossary-missing-target",
+      "json": {
+        "source": "word"
+      },
+      "method": "POST",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'source'/'target' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "glossary-empty-term",
+      "json": {
+        "source": "",
+        "target": "palabra"
+      },
+      "method": "POST",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "error": "glossary source must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "glossary-missing-source",
+      "json": {},
+      "method": "DELETE",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'source' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "glossary-not-found",
+      "json": {
+        "source": "absent"
+      },
+      "method": "DELETE",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "error": "glossary_term_not_found",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
+      }
+    },
+    {
+      "id": "feedback-empty-book",
+      "json": null,
+      "method": "GET",
+      "path": "/feedback/summary?book_id=",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-missing-rating",
+      "json": {
+        "para_key": "sample"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "Missing 'para_key'/'rating' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-rating",
+      "json": {
+        "para_key": "sample",
+        "rating": "neutral"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback rating must be +1/-1 (or 'up'/'down')"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "cleanup-zero-days",
+      "json": {
+        "days": 0
+      },
+      "method": "POST",
+      "path": "/cache/cleanup",
+      "response": {
+        "body": {
+          "error": "'days' must be an integer between 1 and 3650"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "cleanup-boolean-days",
+      "json": {
+        "days": true
+      },
+      "method": "POST",
+      "path": "/cache/cleanup",
+      "response": {
+        "body": {
+          "error": "'days' must be an integer between 1 and 3650"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "cleanup-too-many-days",
+      "json": {
+        "days": 3651
+      },
+      "method": "POST",
+      "path": "/cache/cleanup",
+      "response": {
+        "body": {
+          "error": "'days' must be an integer between 1 and 3650"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "single-character-limit",
+      "json_recipe": {
+        "base": {},
+        "char": "x",
+        "count": 8001,
+        "repeat_field": "text"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'text' exceeds the 8000-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "stream-character-limit",
+      "json_recipe": {
+        "base": {},
+        "char": "x",
+        "count": 8001,
+        "repeat_field": "text"
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'text' exceeds the 8000-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "body-limit",
+      "json_recipe": {
+        "base": {},
+        "char": "x",
+        "count": 2097152,
+        "repeat_field": "text"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "Request body exceeds the 2097152-byte limit",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "export-title-limit",
+      "json_recipe": {
+        "base": {
+          "paragraphs": [
+            "synthetic"
+          ]
+        },
+        "char": "x",
+        "count": 201,
+        "repeat_field": "title"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "'title' exceeds the 200-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "id": "non-bmp-character-limit",
+      "json_recipe": {
+        "base": {},
+        "char": "🌱",
+        "count": 8001,
+        "repeat_field": "text"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'text' exceeds the 8000-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "content_type": "text/plain",
+      "id": "plain-text",
+      "method": "POST",
+      "path": "/translate/stream",
+      "raw_body_hex": "6e6f74204a534f4e",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "incomplete-json",
+      "method": "POST",
+      "path": "/translate/stream",
+      "raw_body_hex": "7b",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": null,
+      "id": "no-content-type",
+      "method": "POST",
+      "path": "/translate/stream",
+      "raw_body_hex": "7b2274657874223a2253796e746865746963207061726167726170682e227d",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "empty-body",
+      "method": "POST",
+      "path": "/translate/stream",
+      "raw_body_hex": "",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "non-bmp-exact-limit",
+      "json_recipe": {
+        "base": {
+          "source_lang": "English",
+          "target_lang": "English"
+        },
+        "char": "🌱",
+        "count": 8000,
+        "repeat_field": "text"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": {
+            "code_points": 8000,
+            "sha256_utf8": "09c772331073f850d473387eb1db5efa023e7bdc936615547564c80113328ade"
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "cleanup-valid-1",
+      "json": {
+        "days": 1
+      },
+      "method": "POST",
+      "path": "/cache/cleanup",
+      "response": {
+        "body": {
+          "days": 1,
+          "deleted": 0
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "cleanup-valid-3650",
+      "json": {
+        "days": 3650
+      },
+      "method": "POST",
+      "path": "/cache/cleanup",
+      "response": {
+        "body": {
+          "days": 3650,
+          "deleted": 0
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "batch-exact-limit",
+      "json": {
+        "paragraphs": [
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x"
+        ],
+        "source_lang": "English",
+        "target_lang": "English"
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "backends": [
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped",
+            "skipped"
+          ],
+          "cached": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "cached_count": 0,
+          "error_codes": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "fresh_count": 0,
+          "request_id": "<request-id>",
+          "retry_after_seconds": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "skipped": "source==target",
+          "total_elapsed_ms": "<nonnegative elapsed_ms>",
+          "translations": [
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x",
+            "x"
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "provider_calls": 0
+}

@@ -1,0 +1,4587 @@
+{
+  "cases": [
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-legacy",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "cwa-epub-v1",
+          "readerType": "cwa",
+          "readerVersion": "4.0.6"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://synthetic-reader:8083/ajax/emailstat",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_VERSION": "4.0.6",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "cwa-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "b0c463d7dc735dfac49bc32cc616dc2a92f00502fa8da668e696af81a49e2bbd",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "synthetic-reader",
+        "BT_READER_NETWORK": "fixture_network",
+        "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+        "BT_READER_VERSION": "4.0.6",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-canonical",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "cwa-epub-v1",
+          "readerType": "cwa",
+          "readerVersion": "4.0.6"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://synthetic-reader:8083/ajax/emailstat",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_VERSION": "4.0.6",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "cwa-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "b0c463d7dc735dfac49bc32cc616dc2a92f00502fa8da668e696af81a49e2bbd",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "synthetic-reader",
+        "BT_READER_NETWORK": "fixture_network",
+        "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+        "BT_READER_VERSION": "4.0.6",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-matching-aliases",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "cwa-epub-v1",
+          "readerType": "cwa",
+          "readerVersion": "4.0.6"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://synthetic-reader:8083/ajax/emailstat",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_VERSION": "4.0.6",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "cwa-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "b0c463d7dc735dfac49bc32cc616dc2a92f00502fa8da668e696af81a49e2bbd",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_VERSION": "4.0.8",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-conflicting-aliases",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_READER_VERSION conflicts with the legacy BT_CWA_VERSION value"
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/mnt/user/fixture/backups",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/mnt/user/fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "unraid",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_STATE_DIR": "/mnt/user/fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-unraid",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "cwa-epub-v1",
+          "readerType": "cwa",
+          "readerVersion": "4.0.6"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://synthetic-reader:8083/ajax/emailstat",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_VERSION": "4.0.6",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "cwa-session",
+          "backup_dir": "/mnt/user/fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "dc25c831769f613c29a35a2c751d769034f62d14dc3905787597c0ae8fefa349",
+          "data_dir": "/mnt/user/fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "unraid",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "api_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-cwa-translate-api.xml"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/mnt/user/fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "proxy_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-cwa-translate-proxy.xml"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/mnt/user/fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/mnt/user/fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "reader-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "kavita",
+        "BT_READER_NETWORK": "kavita_fixture",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_UPSTREAM": "http://kavita:5000",
+        "BT_READER_VERSION": "0.9.0.2",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "kavita-0.9.0.2",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "kavita-0.9.0.2-epub-v1",
+          "readerType": "kavita",
+          "readerVersion": "0.9.0.2"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_VERSION": "0.9.0.2",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "reader-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "certified",
+          "config_fingerprint": "155ee7d9abaf3432dbcf7af44eb2be2472d8c2d9e2abc99ebae1369217f7fd79",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/kavita-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_UPSTREAM": "http://kavita:5000",
+            "BT_READER_VERSION": "0.9.0.2"
+          },
+          "reader_contract_version": "kavita-0.9.0.2-epub-v1",
+          "reader_type": "kavita",
+          "reader_version": "0.9.0.2",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "kavita",
+              "ownership": "external",
+              "type": "kavita",
+              "version": "0.9.0.2"
+            },
+            "reader_network": {
+              "name": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "reader-session",
+        "BT_BACKUP_DIR": "/mnt/user/fixture/backups",
+        "BT_DATA_DIR": "/mnt/user/fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "unraid",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "kavita",
+        "BT_READER_NETWORK": "kavita_fixture",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_UPSTREAM": "http://kavita:5000",
+        "BT_READER_VERSION": "0.9.0.2",
+        "BT_STATE_DIR": "/mnt/user/fixture/state",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "kavita-0.9.0.2-unraid",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "kavita-0.9.0.2-epub-v1",
+          "readerType": "kavita",
+          "readerVersion": "0.9.0.2"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_VERSION": "0.9.0.2",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "reader-session",
+          "backup_dir": "/mnt/user/fixture/backups",
+          "compatibility_tier": "certified",
+          "config_fingerprint": "f87f1d3bebc1e0119505cff97331d43f1e2285f76844e2ef61c4ad6eba0e60e8",
+          "data_dir": "/mnt/user/fixture/data",
+          "image": "local/kavita-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "unraid",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.0.2-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_UPSTREAM": "http://kavita:5000",
+            "BT_READER_VERSION": "0.9.0.2"
+          },
+          "reader_contract_version": "kavita-0.9.0.2-epub-v1",
+          "reader_type": "kavita",
+          "reader_version": "0.9.0.2",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "api_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-kavita-translate-api.xml"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/mnt/user/fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "proxy_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-kavita-translate-proxy.xml"
+            },
+            "reader": {
+              "name": "kavita",
+              "ownership": "external",
+              "type": "kavita",
+              "version": "0.9.0.2"
+            },
+            "reader_network": {
+              "name": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/mnt/user/fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/mnt/user/fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "reader-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "kavita",
+        "BT_READER_NETWORK": "kavita_fixture",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_UPSTREAM": "http://kavita:5000",
+        "BT_READER_VERSION": "0.9.1.4",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "kavita-0.9.1.4",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+          "readerType": "kavita",
+          "readerVersion": "0.9.1.4"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_VERSION": "0.9.1.4",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "reader-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "certified",
+          "config_fingerprint": "8394af4c33da893b9845af10788a18c7d844eef56e9c877ef93bab4f60ee3991",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/kavita-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_UPSTREAM": "http://kavita:5000",
+            "BT_READER_VERSION": "0.9.1.4"
+          },
+          "reader_contract_version": "kavita-0.9.1.4-epub-v1",
+          "reader_type": "kavita",
+          "reader_version": "0.9.1.4",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "kavita",
+              "ownership": "external",
+              "type": "kavita",
+              "version": "0.9.1.4"
+            },
+            "reader_network": {
+              "name": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "reader-session",
+        "BT_BACKUP_DIR": "/mnt/user/fixture/backups",
+        "BT_DATA_DIR": "/mnt/user/fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "unraid",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_CONTAINER": "kavita",
+        "BT_READER_NETWORK": "kavita_fixture",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_UPSTREAM": "http://kavita:5000",
+        "BT_READER_VERSION": "0.9.1.4",
+        "BT_STATE_DIR": "/mnt/user/fixture/state",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "kavita-0.9.1.4-unraid",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 5,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+          "readerType": "kavita",
+          "readerVersion": "0.9.1.4"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_VERSION": "0.9.1.4",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "reader-session",
+          "backup_dir": "/mnt/user/fixture/backups",
+          "compatibility_tier": "certified",
+          "config_fingerprint": "026edfa980d4f7fe6940083f9f3ebc4f721717bc84a37bb8899d83fd290d8867",
+          "data_dir": "/mnt/user/fixture/data",
+          "image": "local/kavita-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "unraid",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+            "BT_READER_TYPE": "kavita",
+            "BT_READER_UPSTREAM": "http://kavita:5000",
+            "BT_READER_VERSION": "0.9.1.4"
+          },
+          "reader_contract_version": "kavita-0.9.1.4-epub-v1",
+          "reader_type": "kavita",
+          "reader_version": "0.9.1.4",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "api_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-kavita-translate-api.xml"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/mnt/user/fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "proxy_template": {
+              "ownership": "owned",
+              "path": "/boot/config/plugins/dockerMan/templates-user/my-kavita-translate-proxy.xml"
+            },
+            "reader": {
+              "name": "kavita",
+              "ownership": "external",
+              "type": "kavita",
+              "version": "0.9.1.4"
+            },
+            "reader_network": {
+              "name": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/mnt/user/fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/mnt/user/fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_BATCH_SIZE": "8",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_BATCH_PARAGRAPHS": "5",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "batch-over-limit",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_BATCH_SIZE must not exceed BT_MAX_BATCH_PARAGRAPHS"
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_BATCH_SIZE": " 7 ",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "managed-number-whitespace",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_BATCH_SIZE must be a clean single-line value"
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTH_PROFILE": "cwa-session",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_BATCH_SIZE": "７",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_INGRESS_MODE": "published",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "8385",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "managed-number-unicode",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "reader_session",
+          "batchSize": 7,
+          "credentials": "same-origin",
+          "prefetchGapMs": 0,
+          "readerContractVersion": "cwa-epub-v1",
+          "readerType": "cwa",
+          "readerVersion": "4.0.6"
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "reader_session",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "7",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_AUTH_URL": "http://synthetic-reader:8083/ajax/emailstat",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_VERSION": "4.0.6",
+            "BT_SESSION_KEY_PATH": "/app/data/reader_session_key",
+            "BT_TRUSTED_PROXY_HOST": "translator-proxy",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "cwa-session",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "526613de093999db26cde959bdd59ed4b3c8a0cad00e4d32c7d68bbb67d49cd1",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "published",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "7",
+            "BT_BROWSER_AUTH_MODE": "reader_session",
+            "BT_BROWSER_CREDENTIALS": "same-origin",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            },
+            "session_key": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-fixture/data/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_AUTHENTIK_OUTPOST_URL": "http://synthetic-outpost:9000",
+        "BT_AUTHENTIK_VERSION": "2026.5.4",
+        "BT_AUTH_PROFILE": "authentik-forwarded",
+        "BT_BACKUP_DIR": "/srv/synthetic-fixture/backups",
+        "BT_CWA_CONTAINER": "synthetic-reader",
+        "BT_CWA_NETWORK": "fixture_network",
+        "BT_CWA_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-fixture/data",
+        "BT_EDGE_NETWORK": "fixture_edge",
+        "BT_IDENTITY_PROXY_IP": "192.0.2.7/32",
+        "BT_INGRESS_MODE": "docker-edge",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_PROXY_PORT": "",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_REVERSE_PROXY": "nginx",
+        "BT_STATE_DIR": "/srv/synthetic-fixture/state",
+        "CWA_UPSTREAM": "http://synthetic-reader:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "split",
+      "id": "cwa-forwarded",
+      "result": {
+        "accepted": true,
+        "browser": {
+          "apiUrl": "/bt-api",
+          "authMode": "forwarded",
+          "batchSize": 5,
+          "credentials": "include",
+          "prefetchGapMs": 0
+        },
+        "plan": {
+          "api_environment": {
+            "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+            "BT_AUTH_MODE": "forwarded",
+            "BT_BATCH_MAX_TOKENS": "8192",
+            "BT_BATCH_SIZE": "5",
+            "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+            "BT_CACHE_OPERATOR_GROUP_ACCESS": "true",
+            "BT_FORWARDED_ROLES_HEADER": "",
+            "BT_FORWARDED_SUBJECT_HEADER": "X-authentik-uid",
+            "BT_IDENTITY_TRUSTED_PROXIES": "192.0.2.7/32",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_BATCH_PARAGRAPHS": "50",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_TRUSTED_PROXIES": "192.0.2.7/32",
+            "LLM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_API_KEY": "<redacted>",
+            "LLM_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_API_KEY": "<redacted>",
+            "LLM_FALLBACK_CUSTOM_ENDPOINT": "<redacted>",
+            "LLM_FALLBACK_MODEL": "",
+            "LLM_FALLBACK_PROVIDER": "",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "auth_profile": "authentik-forwarded",
+          "backup_dir": "/srv/synthetic-fixture/backups",
+          "compatibility_tier": "tier1",
+          "config_fingerprint": "27a0e85c1d4bef1d51c9bfc3f2d031d86cf88e57363b778685add82b03404e61",
+          "data_dir": "/srv/synthetic-fixture/data",
+          "image": "local/cwa-translate:2.5.3-aaaaaaaaaaaa",
+          "ingress_mode": "docker-edge",
+          "install_profile": "compose-existing",
+          "proxy_environment": {
+            "BT_BATCH_SIZE": "5",
+            "BT_BROWSER_AUTH_MODE": "forwarded",
+            "BT_BROWSER_CREDENTIALS": "include",
+            "BT_CLIENT_PREFETCH_GAP_MS": "0",
+            "BT_CWA_IDENTITY_HEADER": "Remote-User",
+            "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+            "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+            "BT_READER_TYPE": "cwa",
+            "BT_READER_UPSTREAM": "http://synthetic-reader:8083",
+            "BT_READER_VERSION": "4.0.6",
+            "CWA_UPSTREAM": "http://synthetic-reader:8083"
+          },
+          "reader_contract_version": "cwa-epub-v1",
+          "reader_type": "cwa",
+          "reader_version": "4.0.6",
+          "resources": {
+            "api": {
+              "name": "cwa-translate-api",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "api"
+            },
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-fixture/data",
+              "retention": "always-preserve"
+            },
+            "edge_network": {
+              "name": "fixture_edge",
+              "ownership": "external"
+            },
+            "identity_edge_config": {
+              "ownership": "owned",
+              "path": "/srv/synthetic-fixture/state/authentik-edge.nginx.conf"
+            },
+            "private_network": {
+              "name": "cwa-translate-private",
+              "ownership": "owned"
+            },
+            "proxy": {
+              "name": "cwa-translate-proxy",
+              "ownership": "owned",
+              "published_ports": [],
+              "role": "proxy"
+            },
+            "reader": {
+              "name": "synthetic-reader",
+              "ownership": "external",
+              "type": "cwa",
+              "version": "4.0.6"
+            },
+            "reader_network": {
+              "name": "fixture_network",
+              "ownership": "external"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-fixture/state",
+          "version": "2.5.3"
+        }
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "dual-default",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "b160d20cdb17f0930a44beb5db07805c66180e14971200f9a1db9e9caac95811",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "false",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "cwa-only",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "3af750ae1d89f37a6e252ae34c0eb542c811478be409f79a26c0503b60546301",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "false",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "2",
+              "BT_MAX_UPSTREAM_INFLIGHT": "2",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "false",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "kavita-only",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "95cee54d8e596b9b5acacab139c553a5a2e074f7ba7ea895d922be11b26e3fd0",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_ENABLE_CWA": "false",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "2",
+              "BT_MAX_UPSTREAM_INFLIGHT": "2",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/mnt/user/fixture/backups",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/mnt/user/fixture/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "unraid",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/mnt/user/fixture/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "dual-unraid",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/mnt/user/fixture/backups",
+          "config_fingerprint": "e77bc8ff72ae69a7423f53fa02234b82c7ce60ea2c8c6b9d411a11e79cd5466f",
+          "data_dir": "/mnt/user/fixture/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "unraid",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/mnt/user/fixture/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/mnt/user/fixture/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/mnt/user/fixture/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/mnt/user/fixture/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_CONCURRENT": "3",
+        "BT_MAX_UPSTREAM_INFLIGHT": "3",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "dual-odd-total",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "23168244dd3316c92ec2cc3675f97b505d54c4ac3a86ba0c98f0d165021d7ecc",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "3",
+            "BT_MAX_UPSTREAM_INFLIGHT": "3",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "2",
+              "BT_MAX_UPSTREAM_INFLIGHT": "2",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_CONCURRENT": "1",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_MAX_CONCURRENT": "3",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_CONCURRENT": "4",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_CONCURRENT-explicit",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "4cc6b879bafb88412be23523365e57668c7a2da298c454418946cf62a354ffb4",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_MAX_CONCURRENT": "1",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_MAX_CONCURRENT": "3",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "4",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "3",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_CONCURRENT": "1",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_CONCURRENT-partial",
+      "result": {
+        "accepted": false,
+        "diagnostic": "all enabled readers must define a BT_MAX_CONCURRENT allocation"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_CONCURRENT": "2",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_MAX_CONCURRENT": "2",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_CONCURRENT-over-total",
+      "result": {
+        "accepted": false,
+        "diagnostic": "per-reader BT_MAX_CONCURRENT allocations exceed the hub total"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_CONCURRENT": "1",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_CONCURRENT-under-total",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_MAX_CONCURRENT must provide at least one slot per enabled reader"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_UPSTREAM_INFLIGHT": "1",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_MAX_UPSTREAM_INFLIGHT": "3",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_UPSTREAM_INFLIGHT": "4",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_UPSTREAM_INFLIGHT-explicit",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "34a03988513831dcedc984661c88ce296492804030c1bf6f279d962412b6f2a7",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_MAX_UPSTREAM_INFLIGHT": "1",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_MAX_UPSTREAM_INFLIGHT": "3",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "4",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "3",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_UPSTREAM_INFLIGHT": "1",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_UPSTREAM_INFLIGHT-partial",
+      "result": {
+        "accepted": false,
+        "diagnostic": "all enabled readers must define a BT_MAX_UPSTREAM_INFLIGHT allocation"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_MAX_UPSTREAM_INFLIGHT": "2",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_MAX_UPSTREAM_INFLIGHT": "2",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_UPSTREAM_INFLIGHT-over-total",
+      "result": {
+        "accepted": false,
+        "diagnostic": "per-reader BT_MAX_UPSTREAM_INFLIGHT allocations exceed the hub total"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_UPSTREAM_INFLIGHT": "1",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "MAX_UPSTREAM_INFLIGHT-under-total",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_MAX_UPSTREAM_INFLIGHT must provide at least one slot per enabled reader"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_LLM_MODEL": "synthetic-kavita-model",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "per-reader-model",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "1acfe73d66804a344dc0303c3466d21c8b17a1f68c6eb2708dfa85cc118686c1",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_LLM_MODEL": "synthetic-kavita-model",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-kavita-model",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_LOCAL_URL": "http://alternate:1234/v1/chat/completions",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "per-reader-local-url",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "91fbe3df0d1884a33967e17d73a528444bac4a99e04583d62a72be0e36a14b67",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_LOCAL_URL": "http://alternate:1234/v1/chat/completions",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://alternate:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8385",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "duplicate-port",
+      "result": {
+        "accepted": false,
+        "diagnostic": "enabled reader published ports must be distinct"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_BATCH_SIZE": "8",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_MAX_BATCH_PARAGRAPHS": "5",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "batch-over-limit",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_BATCH_SIZE must not exceed BT_MAX_BATCH_PARAGRAPHS"
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_REQUEST_DEADLINE_SECONDS": "150.25",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "long-deadline",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "eaeb624620e354a89b1695b29b637914367f2269c4c6657e4c0641a1f04be1b2",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_REQUEST_DEADLINE_SECONDS": "150.25",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "181",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "181",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_REQUEST_DEADLINE_SECONDS": "150.25",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_REQUEST_DEADLINE_SECONDS": "150.25",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "CWA_URL": "http://cwa:8083",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "cwa-upstream-alias",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "b160d20cdb17f0930a44beb5db07805c66180e14971200f9a1db9e9caac95811",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    },
+    {
+      "environment": {
+        "BT_BACKUP_DIR": "/srv/synthetic-hub/backup",
+        "BT_CWA_AUTH_PROFILE": "reader-session",
+        "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+        "BT_CWA_PUBLISHED_PORT": "8385",
+        "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_CWA_READER_CONTAINER": "cwa",
+        "BT_CWA_READER_NETWORK": "cwa_fixture",
+        "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+        "BT_CWA_READER_VERSION": "4.0.6",
+        "BT_DATA_DIR": "/srv/synthetic-hub/data",
+        "BT_ENABLE_CWA": "true",
+        "BT_ENABLE_KAVITA": "true",
+        "BT_INSTALL_NAME": "fixture-hub",
+        "BT_INSTALL_PROFILE": "compose-existing",
+        "BT_KAVITA_AUTH_PROFILE": "reader-session",
+        "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+        "BT_KAVITA_PUBLISHED_PORT": "8386",
+        "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+        "BT_KAVITA_READER_CONTAINER": "kavita",
+        "BT_KAVITA_READER_NETWORK": "kavita_fixture",
+        "BT_KAVITA_READER_VERSION": "0.9.1.4",
+        "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+        "BT_STATE_DIR": "/srv/synthetic-hub/state",
+        "BT_TOPOLOGY": "hub",
+        "KAVITA_URL": "http://kavita:5000",
+        "LLM_MODEL": "synthetic-fixture",
+        "LLM_PROVIDER": "local"
+      },
+      "family": "hub",
+      "id": "kavita-upstream-alias",
+      "result": {
+        "accepted": true,
+        "plan": {
+          "backup_dir": "/srv/synthetic-hub/backup",
+          "config_fingerprint": "b160d20cdb17f0930a44beb5db07805c66180e14971200f9a1db9e9caac95811",
+          "data_dir": "/srv/synthetic-hub/data",
+          "environment": {
+            "BT_CWA_AUTH_PROFILE": "reader-session",
+            "BT_CWA_PUBLIC_ORIGIN": "https://cwa.example.test",
+            "BT_CWA_PUBLISHED_PORT": "8385",
+            "BT_CWA_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+            "BT_CWA_READER_UPSTREAM": "http://cwa:8083",
+            "BT_CWA_READER_VERSION": "4.0.6",
+            "BT_ENABLE_CWA": "true",
+            "BT_ENABLE_KAVITA": "true",
+            "BT_KAVITA_AUTH_PROFILE": "reader-session",
+            "BT_KAVITA_PUBLIC_ORIGIN": "https://kavita.example.test",
+            "BT_KAVITA_PUBLISHED_PORT": "8386",
+            "BT_KAVITA_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+            "BT_KAVITA_READER_UPSTREAM": "http://kavita:5000",
+            "BT_KAVITA_READER_VERSION": "0.9.1.4",
+            "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+            "BT_MAX_CONCURRENT": "2",
+            "BT_MAX_UPSTREAM_INFLIGHT": "2",
+            "BT_ROLE": "hub",
+            "LLM_MODEL": "synthetic-fixture",
+            "LLM_PROVIDER": "local"
+          },
+          "image": "local/book-translator-hub:2.5.3-aaaaaaaaaaaa",
+          "install_profile": "compose-existing",
+          "readers": {
+            "cwa": {
+              "container": "cwa",
+              "contract": "cwa-epub-v1",
+              "network": "cwa_fixture",
+              "published_port": 8385,
+              "version": "4.0.6"
+            },
+            "kavita": {
+              "container": "kavita",
+              "contract": "kavita-0.9.1.4-epub-v1",
+              "network": "kavita_fixture",
+              "published_port": 8386,
+              "version": "0.9.1.4"
+            }
+          },
+          "resources": {
+            "data": {
+              "ownership": "external",
+              "path": "/srv/synthetic-hub/data",
+              "retention": "always-preserve"
+            },
+            "hub": {
+              "name": "fixture-hub",
+              "ownership": "owned",
+              "published_ports": [
+                8385,
+                8386
+              ],
+              "role": "hub"
+            },
+            "reader_cwa": {
+              "name": "cwa",
+              "network": "cwa_fixture",
+              "ownership": "external"
+            },
+            "reader_kavita": {
+              "name": "kavita",
+              "network": "kavita_fixture",
+              "ownership": "external"
+            },
+            "session_key_cwa": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+              "retention": "remove-on-uninstall"
+            },
+            "session_key_kavita": {
+              "ownership": "owned-credential",
+              "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+              "retention": "remove-on-uninstall"
+            }
+          },
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "schema_version": 3,
+          "state_dir": "/srv/synthetic-hub/state",
+          "topology": "hub",
+          "version": "2.5.3"
+        },
+        "processes": [
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8391",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-cwa"
+          },
+          {
+            "argv": [
+              "gunicorn",
+              "--bind",
+              "127.0.0.1:8392",
+              "--workers",
+              "1",
+              "--threads",
+              "8",
+              "--worker-tmp-dir",
+              "/dev/shm",
+              "--timeout",
+              "120",
+              "server:app"
+            ],
+            "name": "api-kavita"
+          },
+          {
+            "argv": [
+              "nginx",
+              "-c",
+              "/app/proxy/nginx-main.conf",
+              "-e",
+              "/dev/stderr",
+              "-g",
+              "daemon off;"
+            ],
+            "name": "nginx"
+          }
+        ],
+        "readers": [
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://cwa.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/cwa",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://cwa.example.test",
+              "BT_READER_AUTH_URL": "http://cwa:8083/ajax/emailstat",
+              "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "cwa-epub-v1",
+              "BT_READER_TYPE": "cwa",
+              "BT_READER_VERSION": "4.0.6",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-cwa-session",
+              "BT_SESSION_KEY_PATH": "/app/data/cwa/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/cwa/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8391"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "cwa-epub-v1",
+              "readerType": "cwa",
+              "readerVersion": "4.0.6"
+            },
+            "name": "cwa"
+          },
+          {
+            "api": {
+              "BT_ALLOWED_ORIGINS": "https://kavita.example.test",
+              "BT_AUTH_MODE": "reader_session",
+              "BT_BATCH_MAX_TOKENS": "8192",
+              "BT_BATCH_SIZE": "5",
+              "BT_BATCH_SOURCE_TOKEN_BUDGET": "0",
+              "BT_CACHE_DIR": "/app/data/kavita",
+              "BT_CLIENT_PREFETCH_GAP_MS": "0",
+              "BT_LOCAL_URL": "http://fixture-provider:1234/v1/chat/completions",
+              "BT_MAX_BATCH_PARAGRAPHS": "50",
+              "BT_MAX_CONCURRENT": "1",
+              "BT_MAX_UPSTREAM_INFLIGHT": "1",
+              "BT_PUBLIC_ORIGIN": "https://kavita.example.test",
+              "BT_READER_AUTH_URL": "http://kavita:5000/api/Account",
+              "BT_READER_CONNECTOR_ID": "11234567-89ab-4cde-8123-0123456789ab",
+              "BT_READER_CONTRACT_VERSION": "kavita-0.9.1.4-epub-v1",
+              "BT_READER_TYPE": "kavita",
+              "BT_READER_VERSION": "0.9.1.4",
+              "BT_SESSION_COOKIE_NAME": "__Host-bt-kavita-session",
+              "BT_SESSION_KEY_PATH": "/app/data/kavita/reader_session_key",
+              "BT_TRUSTED_PROXIES": "127.0.0.1/32",
+              "DB_PATH": "/app/data/kavita/translations.db",
+              "LLM_MODEL": "synthetic-fixture",
+              "LLM_PROVIDER": "local",
+              "PORT": "8392"
+            },
+            "browser": {
+              "apiUrl": "/bt-api",
+              "authMode": "reader_session",
+              "batchSize": 5,
+              "credentials": "same-origin",
+              "prefetchGapMs": 0,
+              "readerContractVersion": "kavita-0.9.1.4-epub-v1",
+              "readerType": "kavita",
+              "readerVersion": "0.9.1.4"
+            },
+            "name": "kavita"
+          }
+        ]
+      }
+    }
+  ],
+  "scope": "pure parser plans, browser config and process descriptions only"
+}

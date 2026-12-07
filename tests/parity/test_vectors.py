@@ -9,16 +9,17 @@ from tools.parity import inventory, source, vectors
 
 class GoldenVectors(unittest.TestCase):
     def test_reference_source_identity(self):
-        source.verify_reference()
+        with source.reference_source() as root:
+            source.verify_reference(root)
 
     def test_modified_reference_source_is_rejected(self):
-        with tempfile.TemporaryDirectory(prefix='reference-source-test-') as directory:
+        with source.reference_source() as original, tempfile.TemporaryDirectory(prefix='reference-source-test-') as directory:
             root = Path(directory)
             manifest = json.loads(source.MANIFEST.read_text())
             for relative in manifest['sha256']:
                 destination = root / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source.ROOT / relative, destination)
+                shutil.copyfile(original / relative, destination)
             source.verify_reference(root)
             version = root / 'VERSION'
             version.write_text('9.9.9\n')

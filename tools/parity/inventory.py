@@ -36,7 +36,7 @@ def validate(translation_log=None, hardening_log=None):
     case_ids = [row['case'] for row in rows]
     if len(set(case_ids)) != len(case_ids):
         raise ValueError('duplicate case in parity ledger')
-    if any(row['category'] not in CATEGORIES or not row['milestone'] or not row['evidence_or_replacement']
+    if any(row['category'] not in CATEGORIES or not row['milestone'] or not row['evidence_or_replacement'] or not row['reference_fixture']
            for row in rows):
         raise ValueError('unclassified parity case')
     saved_unit = {case for case in case_ids if
