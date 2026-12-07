@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import argparse
+import http.client
 import json
 import time
 
@@ -104,6 +105,40 @@ def two_reader_once():
                 'outcomes': outcomes,
                 'provider_calls_per_process': [len(first[2]), len(second[2])],
                 'fixture_peak_active_per_process': [first[2].peak_inflight, second[2].peak_inflight]}
+
+
+def handler_occupancy_once():
+    """Bounded, event-controlled reference cohort, separate from default capacity."""
+    with launch(settings={'BT_MAX_UPSTREAM_INFLIGHT': '8'}, provider_hold=True) as (port, token, calls, _data, _pid):
+        def translate(index):
+            return exchange(port, token, 'POST', '/translate', {
+                'text': f'Synthetic occupied handler {index}.',
+                'source_lang': 'English', 'target_lang': 'Spanish',
+            }, timing=True)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            pending = [pool.submit(translate, index) for index in range(8)]
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                if not calls.wait_active(8, timeout=3):
+                    raise AssertionError('eight ordinary fixture requests did not reach the provider')
+                # The fixture keeps all eight requests in progress until the
+                # health request has been sent, avoiding sleep-based guesses.
+                connection.request('GET', '/ping')
+                if not calls.wait_active(8, timeout=0):
+                    raise AssertionError('fixture hold ended before the health probe')
+                calls.release.set()
+                health = connection.getresponse()
+                health.read()
+                status = health.status
+            finally:
+                calls.release.set()
+                connection.close()
+            results = [future.result(timeout=10) for future in pending]
+        if status != 200 or any(item['status'] != 200 for item in results) or len(calls) != 8:
+            raise AssertionError('controlled occupancy cohort did not complete')
+        return {'configured_fixture_upstream_limit': 8, 'active_when_probe_sent': 8,
+                'health_status': status, 'successful_translations': len(results), 'provider_calls': len(calls)}
 
 
 if __name__ == '__main__':

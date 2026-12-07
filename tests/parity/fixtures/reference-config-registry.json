@@ -544,7 +544,8 @@
         "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-minimum",
         "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-negative",
         "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-normalized",
-        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-zero"
+        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-zero",
+        "reference-m1-logic.json#auth_reservation"
       ],
       "first_required": "M1",
       "name": "BT_AUTH_MAX_INFLIGHT_PER_CLIENT",
@@ -7843,7 +7844,8 @@
         "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-minimum",
         "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-negative",
         "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-normalized",
-        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-zero"
+        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-zero",
+        "reference-m1-logic.json#auth_reservation"
       ],
       "first_required": "M1",
       "name": "BT_RATE_LIMIT_MAX_CLIENTS",
@@ -7907,7 +7909,8 @@
         "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-minimum",
         "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-negative",
         "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-normalized",
-        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-zero"
+        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-zero",
+        "reference-m1-logic.json#response_metrics"
       ],
       "first_required": "M1",
       "name": "BT_RATE_LIMIT_PER_MINUTE",

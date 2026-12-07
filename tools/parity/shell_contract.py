@@ -68,6 +68,35 @@ def gunicorn_defaults():
     return {key: config.settings[key].value for key in keys}
 
 
+def transport_observations():
+    """Ordinary documented HTTP parsing bounds of the disposable listener."""
+    cases = []
+    with launch() as (port, _token, calls, _data, _master):
+        def sample(case, path='/ping', headers=None):
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                connection.request('GET', path, headers=headers or {})
+                response = connection.getresponse()
+                response.read(16_384)
+                cases.append({'id': case, 'status': response.status,
+                              'content_type': response.getheader('Content-Type'),
+                              'request_id_present': response.getheader('X-Request-ID') is not None})
+            finally:
+                connection.close()
+
+        # Public health query with benign text at the documented line cap.
+        line_overhead = len('GET /ping?note= HTTP/1.1')
+        for size in (4094, 4095):
+            sample(f'line-{size}', '/ping?note=' + 'a' * (size - line_overhead))
+        for count in (98, 99):
+            sample(f'fixture-headers-{count}', headers={f'X-Fixture-{i}': 'sample' for i in range(count)})
+        for size in (32, 8191):
+            sample(f'header-value-{size}', headers={'X-Fixture-Note': 'a' * size})
+        if calls:
+            raise AssertionError('ordinary transport boundary probes used provider')
+    return cases
+
+
 def worker_pid(master):
     # The caller supplies only the PID returned by our own isolated launcher.
     children = Path(f'/proc/{master}/task/{master}/children').read_text().split()
@@ -116,12 +145,60 @@ def restart_observation():
                 'cache_reused': True, 'provider_calls': len(calls)}
 
 
+def watchdog_observation():
+    """Shortened Gunicorn timeout for the disposable reference only."""
+    with launch(worker_timeout=2) as (port, _token, calls, _data, master):
+        worker = worker_pid(master)
+        # This is a supervised-process lifecycle test: pause only our own
+        # child, so its heartbeat stops, and observe the master replace it.
+        # The production watchdog settings are not changed.
+        if worker_pid(master) != worker:
+            raise AssertionError('fixture worker changed before watchdog test')
+        os.kill(worker, signal.SIGSTOP)
+        try:
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline:
+                try:
+                    if worker_pid(master) != worker:
+                        break
+                except (AssertionError, OSError):
+                    pass
+                time.sleep(0.05)
+            else:
+                raise AssertionError('disposable fixture watchdog did not replace the stalled worker')
+        finally:
+            # On failure, resume only the original harness child, if it
+            # still exists; launch() owns termination/reaping of its group.
+            try:
+                if worker_pid(master) == worker:
+                    os.kill(worker, signal.SIGCONT)
+            except (AssertionError, OSError):
+                pass
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                if exchange(port, None, 'GET', '/ping')['status'] == 200:
+                    break
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(0.05)
+        else:
+            raise AssertionError('replacement fixture worker did not become ready')
+        if calls:
+            raise AssertionError('watchdog health check used a provider')
+        return {'fixture_worker_timeout_seconds': 2, 'master_survived': True,
+                'worker_replaced': True, 'ping_status': 200, 'provider_calls': 0}
+
+
 def observe():
+    from tools.parity.cohorts import handler_occupancy_once
     with reference_source() as root:
         ports = port_cases(root)
-    return {'scope': 'Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart; not container/host/watchdog qualification.',
+    return {'scope': 'Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart and shortened watchdog; not container/host qualification.',
             'ports': ports, 'gunicorn_defaults': gunicorn_defaults(),
-            'graceful_worker_restart': restart_observation()}
+            'transport_bounds': transport_observations(),
+            'controlled_handler_occupancy': handler_occupancy_once(),
+            'graceful_worker_restart': restart_observation(), 'shortened_watchdog': watchdog_observation()}
 
 
 if __name__ == '__main__':

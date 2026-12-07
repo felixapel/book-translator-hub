@@ -87,6 +87,9 @@ def observe():
             evidence[name].add(f'reference-admission.json#{case["id"]}')
     for name in ARTIFACT_CONFIG:
         evidence[name].add('reference-data-modes.json#cases')
+    for name in ('BT_AUTH_MAX_INFLIGHT_PER_CLIENT', 'BT_RATE_LIMIT_MAX_CLIENTS'):
+        evidence[name].add('reference-m1-logic.json#auth_reservation')
+    evidence['BT_RATE_LIMIT_PER_MINUTE'].add('reference-m1-logic.json#response_metrics')
     for case in json.loads((FIXTURES / 'reference-m1-shell.json').read_text())['ports']:
         for name in case['environment']:
             reference = f'reference-m1-shell.json#ports/{case["id"]}'

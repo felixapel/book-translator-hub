@@ -60,7 +60,7 @@ def normalize_json(value, request_id, *, timing=False):
 class ProviderTrace(list):
     """Thread-safe fixture activity measurements, independent of the engine."""
 
-    def __init__(self, delay_seconds, stream_complete, response_mode):
+    def __init__(self, delay_seconds, stream_complete, response_mode, hold=False):
         super().__init__()
         self.delay_seconds = delay_seconds
         self.stream_complete = stream_complete
@@ -68,22 +68,34 @@ class ProviderTrace(list):
         self.peak_inflight = 0
         self.active = 0
         self._lock = threading.Lock()
+        self._activity = threading.Condition(self._lock)
         self.first_started = threading.Event()
+        self.release = threading.Event()
+        if not hold:
+            self.release.set()
+
+    def wait_active(self, count, timeout):
+        with self._activity:
+            return self._activity.wait_for(lambda: self.active == count, timeout=timeout)
 
     @contextmanager
     def record(self, request):
-        with self._lock:
+        with self._activity:
             self.append(request)
             self.active += 1
             self.peak_inflight = max(self.peak_inflight, self.active)
             self.first_started.set()
+            self._activity.notify_all()
         try:
+            if not self.release.wait(5):
+                raise RuntimeError('disposable provider hold expired')
             if self.delay_seconds:
                 time.sleep(self.delay_seconds)
             yield
         finally:
-            with self._lock:
+            with self._activity:
                 self.active -= 1
+                self._activity.notify_all()
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -259,10 +271,12 @@ def exchange(port, token, method, path, payload=None, *, origin=False, timing=Fa
 
 
 @contextmanager
-def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_mode='normal', auth_mode='token'):
+def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_mode='normal', auth_mode='token', worker_timeout=120, provider_hold=False):
     """One Gunicorn worker/eight threads as in the v2 runtime; no host env."""
     if not 0 <= provider_delay <= 0.5:
         raise ValueError('fixture delay must be between 0 and 0.5 seconds')
+    if worker_timeout not in (2, 120):
+        raise ValueError('unsupported disposable fixture worker timeout')
     if auth_mode not in {'token', 'reader_session'}:
         raise ValueError('unsupported fixture auth mode')
     if response_mode not in {'normal', 'rate-limit', 'unavailable', 'early-incomplete', 'blank', 'invalid-json'}:
@@ -282,7 +296,7 @@ def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_
         data = Path(directory) / 'private'
         data.mkdir(mode=0o700)
         with ThreadingHTTPServer(('127.0.0.1', 0), Provider) as provider:
-            provider.calls = ProviderTrace(provider_delay, stream_complete, response_mode)
+            provider.calls = ProviderTrace(provider_delay, stream_complete, response_mode, hold=provider_hold)
             thread = threading.Thread(target=provider.serve_forever, daemon=True)
             thread.start()
             try:
@@ -315,7 +329,7 @@ def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_
                     env.update(settings)
                     proc = subprocess.Popen(
                         [sys.executable, '-m', 'gunicorn', '--bind', f'fd://{listener.fileno()}',
-                         '--workers', '1', '--threads', '8', '--timeout', '120',
+                         '--workers', '1', '--threads', '8', '--timeout', str(worker_timeout),
                          '--worker-tmp-dir', '/dev/shm', '--chdir', str(source_root), 'server:app'],
                         env=env, cwd=directory, stdout=log, stderr=log,
                         pass_fds=(listener.fileno(),), start_new_session=True,
@@ -348,6 +362,7 @@ def launch(*, provider_delay=0.0, stream_complete=True, settings=None, response_
                         if completed and proc.returncode != 0:
                             raise RuntimeError(f'reference engine exited with {proc.returncode}')
             finally:
+                provider.calls.release.set()
                 provider.shutdown()
                 thread.join(timeout=5)
 

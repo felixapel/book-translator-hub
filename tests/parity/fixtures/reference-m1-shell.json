@@ -1,4 +1,11 @@
 {
+  "controlled_handler_occupancy": {
+    "active_when_probe_sent": 8,
+    "configured_fixture_upstream_limit": 8,
+    "health_status": 200,
+    "provider_calls": 8,
+    "successful_translations": 8
+  },
   "graceful_worker_restart": {
     "cache_reused": true,
     "hit_count_after": 1,
@@ -131,5 +138,50 @@
       "id": "legacy-bt-port-invalid"
     }
   ],
-  "scope": "Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart; not container/host/watchdog qualification."
+  "scope": "Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart and shortened watchdog; not container/host qualification.",
+  "shortened_watchdog": {
+    "fixture_worker_timeout_seconds": 2,
+    "master_survived": true,
+    "ping_status": 200,
+    "provider_calls": 0,
+    "worker_replaced": true
+  },
+  "transport_bounds": [
+    {
+      "content_type": "application/json",
+      "id": "line-4094",
+      "request_id_present": true,
+      "status": 200
+    },
+    {
+      "content_type": "text/html",
+      "id": "line-4095",
+      "request_id_present": false,
+      "status": 400
+    },
+    {
+      "content_type": "application/json",
+      "id": "fixture-headers-98",
+      "request_id_present": true,
+      "status": 200
+    },
+    {
+      "content_type": "text/html",
+      "id": "fixture-headers-99",
+      "request_id_present": false,
+      "status": 431
+    },
+    {
+      "content_type": "application/json",
+      "id": "header-value-32",
+      "request_id_present": true,
+      "status": 200
+    },
+    {
+      "content_type": "text/html",
+      "id": "header-value-8191",
+      "request_id_present": false,
+      "status": 431
+    }
+  ]
 }

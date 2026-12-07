@@ -367,8 +367,18 @@ criteria, not source-only evidence that the spike has already succeeded.
 The [M1 shell corpus](../../tests/parity/fixtures/reference-m1-shell.json)
 pins the entrypoint's isolated pure port parser and Gunicorn defaults, plus
 an ordinary graceful restart of a disposable reference worker with cache
-hit flush and reuse. It does not execute the full image entrypoint or test
-physical host boot/watchdog behavior. The expanded configuration and wire
+hit flush and reuse, the transport's normal input limits, and worker
+replacement under a deliberately shortened local fixture watchdog. It does
+not execute the full image entrypoint or qualify physical host timing.
+The controlled occupancy observation holds eight ordinary fixture provider
+requests until a public health probe is sent, using an explicitly configured
+eight-call limit; it is separate from the default-limit calibration and
+does not change the production admission policy.
+The [offline M1 logic corpus](../../tests/parity/fixtures/reference-m1-logic.json)
+records ordinary auth reservation/release, bounded client capacity, response
+metrics and sanitized internal-framework error envelopes with a synthetic
+test-client fault. These are offline observations, not live authority or
+wire fault-injection qualification. The expanded configuration and wire
 validation corpora exercise ordinary startup bounds, exact character and
 byte limits, token-mode credential rejection, and health/admission behavior.
 The parity suite also runs the original M1 unit assertions from the frozen

@@ -1,0 +1,44 @@
+{
+  "auth_reservation": {
+    "client_capacity": 2,
+    "client_capacity_decisions": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "empty_after_release": true,
+    "per_client_limit": 2,
+    "reserve_reserve_denied_release_reserve": [
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "internal_error": {
+    "body": {
+      "error": "internal_error",
+      "request_id": "<request-id>"
+    },
+    "content_type": "application/json",
+    "diagnostic_absent": true,
+    "log_diagnostic_absent": true,
+    "status": 500
+  },
+  "response_metrics": {
+    "api_rate_limited": 1,
+    "http_responses": {
+      "2xx": 1,
+      "3xx": 0,
+      "4xx": 2,
+      "5xx": 0
+    },
+    "statuses": [
+      200,
+      429,
+      400
+    ]
+  },
+  "scope": "Offline reference reservation and internal error observations; not a wire fault reproduction or authority test."
+}
