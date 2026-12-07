@@ -23,6 +23,10 @@
     "limit_request_line": 4094,
     "worker_connections": 1000
   },
+  "normal_keepalive": {
+    "idle_close_within_1_5_to_5_seconds": true,
+    "sequential_reuse": true
+  },
   "ports": [
     {
       "api_port": "8390",
@@ -176,6 +180,18 @@
       "id": "header-value-32",
       "request_id_present": true,
       "status": 200
+    },
+    {
+      "content_type": "application/json",
+      "id": "header-value-8172",
+      "request_id_present": true,
+      "status": 200
+    },
+    {
+      "content_type": "text/html",
+      "id": "header-value-8173",
+      "request_id_present": false,
+      "status": 431
     },
     {
       "content_type": "text/html",

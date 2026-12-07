@@ -5,16 +5,21 @@ use crate::{
     http::{CANDIDATE_VERSION, router},
 };
 use axum::{
-    extract::connect_info::Connected,
-    serve::{IncomingStream, Listener},
+    Router,
+    body::Body,
+    extract::ConnectInfo,
+    http::{Request, StatusCode, Version, header},
+    response::Response,
+    serve::Listener,
 };
+use hyper::{body::Incoming, server::conn::http1, service::service_fn};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::process::{
     Pid, Signal, geteuid, getpid, getppid, kill_process, set_parent_process_death_signal,
 };
 use socket2::{Domain, Protocol, Socket, Type};
 use std::sync::Arc;
 use std::{
-    future::IntoFuture,
     io,
     net::SocketAddr,
     pin::Pin,
@@ -27,9 +32,11 @@ use tokio::{
     net::{TcpListener, TcpStream},
     process::{Child, Command},
     signal::unix::{Signal as TokioSignal, SignalKind, signal},
-    sync::{OwnedSemaphorePermit, Semaphore, oneshot},
+    sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch},
+    task::JoinSet,
     time::{Instant, timeout},
 };
+use tower::ServiceExt;
 
 const CONNECTIONS: usize = 1000;
 const BACKLOG: i32 = 2048;
@@ -114,12 +121,6 @@ impl Listener for BoundedListener {
         self.listener.local_addr()
     }
 }
-impl Connected<IncomingStream<'_, BoundedListener>> for Peer {
-    fn connect_info(stream: IncomingStream<'_, BoundedListener>) -> Self {
-        Self(*stream.remote_addr())
-    }
-}
-
 struct StopSignals {
     term: TokioSignal,
     interrupt: TokioSignal,
@@ -158,11 +159,7 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
     let listener = BoundedListener::bind(config.listen)?;
     let app = router(config.policy);
     let (tx, rx) = oneshot::channel();
-    let server = axum::serve(listener, app.into_make_service_with_connect_info::<Peer>())
-        .with_graceful_shutdown(async {
-            let _ = rx.await;
-        })
-        .into_future();
+    let server = serve_http(listener, app, rx);
     tokio::pin!(server);
     println!("READY {}", config.listen.port());
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
@@ -302,4 +299,156 @@ pub async fn supervise(config: CandidateConfig, env: Environment) -> io::Result<
             _ = tokio::time::sleep(RESTART_DELAY) => {}
         }
     }
+}
+
+// Transport guards operate on Hyper's already parsed HTTP/1 request. They
+// preserve ordinary line/count/value boundaries without implementing another
+// raw HTTP parser. Raw framing/whitespace equivalence remains unqualified.
+const REQUEST_LINE: usize = 4094;
+const HEADER_FIELDS: usize = 100;
+const HEADER_FIELD_BYTES: usize = 8190;
+const KEEPALIVE: Duration = Duration::from_secs(2);
+const PARSER_HEADER_SLOTS: usize = 128;
+const PARSER_BYTES: usize = 1024 * 1024;
+
+fn transport_rejection(request: &Request<Incoming>) -> Option<Response> {
+    let version = match request.version() {
+        Version::HTTP_10 => "HTTP/1.0",
+        Version::HTTP_11 => "HTTP/1.1",
+        _ => return Some(transport_error(StatusCode::BAD_REQUEST)),
+    };
+    let line_bytes =
+        request.method().as_str().len() + 1 + request.uri().to_string().len() + 1 + version.len();
+    if line_bytes > REQUEST_LINE {
+        return Some(transport_error(StatusCode::BAD_REQUEST));
+    }
+    if request.headers().len() > HEADER_FIELDS
+        || request.headers().iter().any(|(name, value)| {
+            name.as_str().len() + 4 + value.as_bytes().len() > HEADER_FIELD_BYTES
+        })
+    {
+        return Some(transport_error(StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE));
+    }
+    None
+}
+
+fn transport_error(status: StatusCode) -> Response {
+    let mut response = Response::new(Body::from("<html><body>Request rejected</body></html>"));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "text/html".parse().expect("static header"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, "close".parse().expect("static header"));
+    response
+}
+
+#[derive(Clone, Copy)]
+enum Activity {
+    FirstRequest,
+    Handling,
+    Idle(Instant),
+}
+
+async fn serve_connection(
+    stream: LimitedStream,
+    peer: SocketAddr,
+    app: Router,
+    mut stop: watch::Receiver<bool>,
+) {
+    let (activity, mut state) = watch::channel(Activity::FirstRequest);
+    let service = service_fn(move |request: Request<Incoming>| {
+        let app = app.clone();
+        let activity = activity.clone();
+        async move {
+            activity.send_replace(Activity::Handling);
+            let response = match transport_rejection(&request) {
+                Some(rejection) => rejection,
+                None => {
+                    let mut request = request.map(Body::new);
+                    request.extensions_mut().insert(ConnectInfo(Peer(peer)));
+                    app.oneshot(request)
+                        .await
+                        .unwrap_or_else(|never| match never {})
+                }
+            };
+            // Responses in M1 are buffered, not streaming. The idle policy
+            // is based on completed application handling; graceful shutdown
+            // still lets the connection finish sending its response.
+            activity.send_replace(Activity::Idle(Instant::now()));
+            Ok::<_, std::convert::Infallible>(response)
+        }
+    });
+    let mut builder = http1::Builder::new();
+    builder
+        .keep_alive(true)
+        .max_headers(PARSER_HEADER_SLOTS)
+        .max_header_size(PARSER_BYTES)
+        .max_buf_size(PARSER_BYTES)
+        .header_read_timeout(Duration::from_secs(120))
+        .timer(TokioTimer::new());
+    let connection = builder.serve_connection(TokioIo::new(stream), service);
+    tokio::pin!(connection);
+    loop {
+        if *stop.borrow() {
+            connection.as_mut().graceful_shutdown();
+            break;
+        }
+        let deadline = match *state.borrow_and_update() {
+            Activity::Idle(since) => Some(since + KEEPALIVE),
+            _ => None,
+        };
+        let idle = async {
+            if let Some(deadline) = deadline {
+                tokio::time::sleep_until(deadline).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            _ = &mut connection => return,
+            _ = stop.changed() => {
+                connection.as_mut().graceful_shutdown();
+                break;
+            }
+            _ = idle => {
+                connection.as_mut().graceful_shutdown();
+                break;
+            }
+            _ = state.changed() => {}
+        }
+    }
+    let _ = connection.await;
+}
+
+async fn serve_http(
+    mut listener: BoundedListener,
+    app: Router,
+    mut stop: oneshot::Receiver<()>,
+) -> io::Result<()> {
+    let (close_all, _) = watch::channel(false);
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            _ = &mut stop => break,
+            outcome = connections.join_next(), if !connections.is_empty() => {
+                if outcome.is_some_and(|result| result.is_err()) {
+                    return Err(io::Error::other("candidate connection task failed"));
+                }
+            }
+            (stream, peer) = listener.accept(), if connections.len() < CONNECTIONS => {
+                connections.spawn(serve_connection(stream, peer, app.clone(), close_all.subscribe()));
+            }
+        }
+    }
+    drop(listener);
+    close_all.send_replace(true);
+    while let Some(result) = connections.join_next().await {
+        if result.is_err() {
+            return Err(io::Error::other("candidate connection drain failed"));
+        }
+    }
+    Ok(())
 }

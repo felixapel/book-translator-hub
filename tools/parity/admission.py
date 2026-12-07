@@ -66,6 +66,12 @@ def observe():
                         'method': 'POST', 'path': '/session', 'no_proof': True,
                         'bad_origin': bad_origin, 'allowed_origin_without_proof': no_proof,
                         'disallowed_preflight': preflight, 'provider_calls': 0})
+    with launch() as (port, _token, calls, _data, _pid):
+        preflight = exchange(port, None, 'OPTIONS', '/translate', origin='https://other.example.test')
+        if preflight['status'] != 200 or 'Access-Control-Allow-Origin' in preflight['headers'] or calls:
+            raise AssertionError('token-mode nonmatching preflight differs')
+        results.append({'id': 'm1-token-disallowed-preflight', 'method': 'OPTIONS', 'path': '/translate',
+                        'origin': 'https://other.example.test', 'response': preflight, 'provider_calls': 0})
     return {'cases': results}
 
 

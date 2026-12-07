@@ -88,6 +88,27 @@ fn frozen_m1_configuration_vectors() {
             expected["accepted"].as_bool().unwrap(),
             "{id}: {got:?}"
         );
+        if let Err(error) = &got {
+            let diagnostic = expected["diagnostic"].as_str().unwrap();
+            let overrides = case["environment_overrides"].as_object().unwrap();
+            let named: Vec<_> = overrides
+                .keys()
+                .filter(|name| diagnostic.contains(name.as_str()))
+                .collect();
+            if !named.is_empty() {
+                assert!(
+                    named
+                        .iter()
+                        .any(|name| error.to_string().contains(name.as_str())),
+                    "{id}: wrong setting in candidate diagnostic"
+                );
+            } else if overrides.len() == 1 {
+                assert!(
+                    error.to_string().contains(overrides.keys().next().unwrap()),
+                    "{id}: missing setting in candidate diagnostic"
+                );
+            }
+        }
         if let Ok(config) = got {
             let projection = config.reference_projection();
             for (key, found) in projection.as_object().unwrap() {

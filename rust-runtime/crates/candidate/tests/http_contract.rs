@@ -147,6 +147,26 @@ fn compare_reference(
     if exact_body {
         assert_eq!(body, reference["body"], "{case_id}");
     }
+    for name in [
+        "Content-Type",
+        "Content-Disposition",
+        "Cache-Control",
+        "X-Accel-Buffering",
+        "Retry-After",
+        "Allow",
+        "Access-Control-Allow-Origin",
+        "Access-Control-Allow-Headers",
+        "Access-Control-Allow-Methods",
+        "Access-Control-Expose-Headers",
+        "Access-Control-Allow-Credentials",
+        "Vary",
+    ] {
+        assert_eq!(
+            headers.contains_key(name),
+            reference["headers"].get(name).is_some(),
+            "{case_id}: stable header presence {name}"
+        );
+    }
     for (name, expected) in reference["headers"].as_object().unwrap() {
         let actual = headers
             .get(name)
@@ -218,7 +238,6 @@ async fn frozen_shared_rejections_on_candidate_router() {
     ))
     .unwrap();
     let mut exact = 0;
-    let mut status_only = 0;
     for case in fixture["cases"].as_array().unwrap() {
         let path = case["path"].as_str().unwrap();
         let id = case["id"].as_str().unwrap();
@@ -246,18 +265,10 @@ async fn frozen_shared_rejections_on_candidate_router() {
             body,
         )
         .await;
-        // Serde rejects unpaired surrogates during JSON parsing; Python's
-        // decoder leaves them for field-level validation. The exact
-        // diagnostic remains an explicit residual, not a passing parity claim.
-        let supported = !id.contains("unpaired-surrogate");
-        compare_reference(actual, &case["response"], id, supported);
-        if supported {
-            exact += 1;
-        } else {
-            status_only += 1;
-        }
+        compare_reference(actual, &case["response"], id, true);
+        exact += 1;
     }
-    assert_eq!((exact, status_only), (62, 2));
+    assert_eq!(exact, 66);
 }
 
 #[tokio::test]
@@ -281,21 +292,31 @@ async fn frozen_cors_and_rate_admission() {
         "preflight",
         true,
     );
-    let (_, headers, _) = raw_request(
-        router(config()),
-        "OPTIONS",
-        "/translate",
-        None,
-        Some("https://other.example.test"),
-        None,
-        vec![],
-    )
-    .await;
-    assert!(!headers.contains_key("access-control-allow-origin"));
     let x: Value = serde_json::from_str(include_str!(
         "../../../../tests/parity/fixtures/reference-admission.json"
     ))
     .unwrap();
+    let nonmatching = x["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["id"] == "m1-token-disallowed-preflight")
+        .unwrap();
+    compare_reference(
+        raw_request(
+            router(config()),
+            "OPTIONS",
+            "/translate",
+            None,
+            Some(nonmatching["origin"].as_str().unwrap()),
+            None,
+            vec![],
+        )
+        .await,
+        &nonmatching["response"],
+        "m1-token-disallowed-preflight",
+        true,
+    );
     for case in x["cases"].as_array().unwrap().iter().take(2) {
         let mut parsed = config();
         if case["id"] == "api_admission" {

@@ -407,11 +407,17 @@ paths. From the checkout root:
 (cd rust-runtime && cargo test --locked --workspace)
 (cd rust-runtime && cargo build --release --locked --workspace)
 python3 -m tools.parity.candidate_smoke --binary rust-runtime/target/release/bth-candidate
+sh scripts/ci-rust-candidate-smoke.sh
 ```
 
-The smoke runs only as a non-root user, with two disposable scratch roots,
+The smoke runs only as a non-root user, with disposable scratch roots,
 synthetic credentials and separate loopback sockets. It verifies public
 health, token-mode denial, per-reader worker restart and orderly shutdown.
+The optional lifecycle checks exercise owned worker abnormal exit, bind
+failure, rapid restart exhaustion, parent loss and the actual minimum
+120-second heartbeat watchdog (no shortened candidate runtime override).
+The CI wrapper executes the complete lifecycle lane, dropping root to
+UID/GID 101:102 when necessary, and fails if the required tools are absent.
 For manual local experimentation, use the candidate binary with an explicit
 `serve` command, `BT_RUNTIME_ENGINE=rust-candidate`, `BT_CANDIDATE_PORT`
 (an unused non-production unprivileged port), `BT_CANDIDATE_DATA_ROOT`
@@ -426,12 +432,15 @@ identifier. A healthy/ready candidate means only that its local shell is
 serving; valid translation/provider/storage requests remain explicit 501
 responses. The M1 parser covers shared token-mode settings, not the whole
 v2 provider/authority environment. Candidate-only safety bounds and body
-read timeout are not accepted v2 policy changes. Exact surrogate diagnostics,
-remaining transport/header parsing and precedence cases, proxy/authority
-parity, metrics/translation/storage behavior, and actual watchdog timing
+read timeout are not accepted v2 policy changes. The frozen ordinary
+transport line/header bounds and sequential keepalive observation are checked
+on the real listener; the two frozen invalid-text Unicode diagnostics are
+matched without accepting invalid strings. Raw HTTP framing/parser differences,
+remaining precedence cases, proxy/authority
+parity, metrics/translation/storage behavior, and physical watchdog timing
 qualification remain gated. The local supervisor owns a single worker,
-reader-local restart, heartbeat and bounded drain; container role behavior
-has not been qualified by the local smoke.
+reader-local restart, heartbeat and bounded drain; actual code panic/cache
+flush and container role behavior are separate qualification gates.
 
 The separate [candidate Dockerfile](../../Dockerfile.candidate) pins builder
 and runtime images and requires an immutable source revision build argument.
@@ -440,6 +449,12 @@ candidate CI lane pins the Rust builder and checks the source workspace;
 local execution does not prove the remote runner works. Test-only archive
 builds, crate/OS input retention, aggregate resource-capped cold builds and
 stock-host measurements require separate qualification and authorization.
+Use an exact-SHA source archive with the explicit candidate Dockerfile and
+an isolated BuildKit cache; export an OCI artifact rather than loading or
+publishing an application image. Measure the archive and build time, actual
+cgroup CPU/RAM limits and peak use, Docker storage (including Unraid's
+vDisk), and artifact identity. Never use the shared production builder
+cache as proof of a cold source build or remove unrelated resources.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the

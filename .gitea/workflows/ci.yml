@@ -99,6 +99,8 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
           cargo build --release --locked --workspace
+      - name: Check disposable non-root candidate process lifecycle
+        run: sh scripts/ci-rust-candidate-smoke.sh
 
   frontend:
     runs-on: ubuntu-latest

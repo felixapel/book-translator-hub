@@ -1666,6 +1666,44 @@
       }
     },
     {
+      "credential": "missing",
+      "id": "m1-auth-before-invalid-translate",
+      "json": {
+        "text": 17
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "missing",
+      "id": "m1-auth-before-invalid-batch",
+      "json": {
+        "paragraphs": 17
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
       "id": "non-bmp-exact-limit",
       "json_recipe": {
         "base": {

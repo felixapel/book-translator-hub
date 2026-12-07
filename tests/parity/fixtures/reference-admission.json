@@ -231,6 +231,24 @@
       "no_proof": true,
       "path": "/session",
       "provider_calls": 0
+    },
+    {
+      "id": "m1-token-disallowed-preflight",
+      "method": "OPTIONS",
+      "origin": "https://other.example.test",
+      "path": "/translate",
+      "provider_calls": 0,
+      "response": {
+        "body": "",
+        "headers": {
+          "Allow": [
+            "OPTIONS",
+            "POST"
+          ],
+          "Content-Type": "text/html; charset=utf-8"
+        },
+        "status": 200
+      }
     }
   ]
 }

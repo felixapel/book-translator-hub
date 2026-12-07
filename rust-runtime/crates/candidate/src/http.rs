@@ -13,8 +13,9 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, value::RawValue};
 use std::{
+    collections::BTreeMap,
     error::Error,
     sync::{Arc, OnceLock},
     time::Duration,
@@ -333,6 +334,55 @@ fn body_limit(config: &Config, id: Uuid) -> Response {
     )
 }
 
+// serde_json's strict string decoder rejects lone UTF-16 surrogates before
+// field validation. RawValue can retain a syntactically valid JSON value
+// without decoding its strings. Use it only for diagnostics after strict
+// parsing fails; never pass invalid text to application work.
+fn invalid_unicode_diagnostic(
+    bytes: &[u8],
+    batch: bool,
+    config: &Config,
+) -> Option<(StatusCode, String)> {
+    let object: BTreeMap<String, Box<RawValue>> = serde_json::from_slice(bytes).ok()?;
+    if batch {
+        let paragraphs: Vec<Box<RawValue>> =
+            serde_json::from_str(object.get("paragraphs")?.get()).ok()?;
+        if paragraphs.len() > config.max_batch_paragraphs {
+            return Some((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!(
+                    "Too many paragraphs ({}); max {} per request",
+                    paragraphs.len(),
+                    config.max_batch_paragraphs
+                ),
+            ));
+        }
+        if paragraphs.iter().any(|p| !p.get().starts_with('"')) {
+            return Some((
+                StatusCode::BAD_REQUEST,
+                "All 'paragraphs' entries must be strings".to_owned(),
+            ));
+        }
+        paragraphs
+            .iter()
+            .position(|p| serde_json::from_str::<String>(p.get()).is_err())
+            .map(|index| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("Paragraph {index} contains invalid Unicode"),
+                )
+            })
+    } else {
+        let text = object.get("text")?.get();
+        (text.starts_with('"') && serde_json::from_str::<String>(text).is_err()).then(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                "'text' contains invalid Unicode".to_owned(),
+            )
+        })
+    }
+}
+
 async fn validate_translation(
     request: Request,
     config: &Config,
@@ -393,8 +443,15 @@ async fn validate_translation(
             return bad("Request body must be a JSON object");
         }
     };
-    let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(&bytes) else {
-        return bad("Request body must be a JSON object");
+    let data = match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(data)) => data,
+        Err(_) => {
+            if let Some((status, diagnostic)) = invalid_unicode_diagnostic(&bytes, batch, config) {
+                return json_error(status, diagnostic, None);
+            }
+            return bad("Request body must be a JSON object");
+        }
+        _ => return bad("Request body must be a JSON object"),
     };
     if batch {
         let Some(paragraphs) = data.get("paragraphs").and_then(Value::as_array) else {

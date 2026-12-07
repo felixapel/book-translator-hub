@@ -22,6 +22,57 @@ def fixture_port():
         return listener.getsockname()[1]
 
 
+def transport_bounds(port):
+    """Compare the frozen ordinary HTTP/1 input bounds (not raw framing)."""
+    cases = []
+    def sample(case, path='/ping', headers=None):
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        try:
+            connection.request('GET', path, headers=headers or {})
+            response = connection.getresponse()
+            response.read(16_384)
+            cases.append({'id': case, 'status': response.status,
+                          'content_type': response.getheader('Content-Type'),
+                          'request_id_present': response.getheader('X-Request-ID') is not None})
+        finally:
+            connection.close()
+    line_overhead = len('GET /ping?note= HTTP/1.1')
+    for size in (4094, 4095):
+        sample(f'line-{size}', '/ping?note=' + 'a' * (size - line_overhead))
+    for count in (98, 99):
+        sample(f'fixture-headers-{count}', headers={f'X-Fixture-{i}': 'sample' for i in range(count)})
+    for size in (32, 8190 - len("X-Fixture-Note") - 4, 8191 - len("X-Fixture-Note") - 4, 8191):
+        sample(f'header-value-{size}', headers={'X-Fixture-Note': 'a' * size})
+    return cases
+
+
+def keepalive_observation(port):
+    """Ordinary sequential HTTP/1 reuse and a bounded idle close."""
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+    try:
+        connection.request('GET', '/ping')
+        first = connection.getresponse()
+        first.read()
+        initial = connection.sock
+        if first.status != 200 or initial is None:
+            raise AssertionError('fixture did not keep its first HTTP connection')
+        connection.request('GET', '/ping')
+        second = connection.getresponse()
+        second.read()
+        if second.status != 200 or connection.sock is not initial:
+            raise AssertionError('fixture did not reuse its active connection')
+        started = time.monotonic()
+        initial.settimeout(5)
+        if initial.recv(1) != b'':
+            raise AssertionError('idle fixture connection did not close')
+        elapsed = time.monotonic() - started
+        if not 1.5 <= elapsed <= 5:
+            raise AssertionError('idle connection close is outside the bounded reference interval')
+        return {'sequential_reuse': True, 'idle_close_within_1_5_to_5_seconds': True}
+    finally:
+        connection.close()
+
+
 def exchange(port, method, path, token=None, payload=None, origin=None):
     headers = {}
     if token:
@@ -53,8 +104,8 @@ class Instance:
         self.process, self.port, self.root = process, port, root
         self.pending = b''
 
-    def wait_ready(self):
-        deadline = time.monotonic() + 15
+    def wait_ready(self, timeout=15):
+        deadline = time.monotonic() + timeout
         expected = f'candidate-ready {self.port} rust-candidate-0.1.0'.encode()
         while time.monotonic() < deadline:
             if b'\n' in self.pending:
@@ -82,11 +133,27 @@ class Instance:
         return worker
 
 
+def live_fixture_member(pid, master):
+    """Check the exact owned session/group, excluding reaped/zombie members."""
+    try:
+        # /proc stat after the closing comm delimiter begins with state,
+        # ppid, pgrp, session. Never inspect another process's environment.
+        fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        return fields[0] not in ('Z', 'X') and int(fields[2]) == master and int(fields[3]) == master
+    except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError, IndexError):
+        return False
+
+
+def live_fixture_group(master):
+    return any(live_fixture_member(int(path.name), master)
+               for path in Path('/proc').iterdir() if path.name.isdecimal())
+
+
 @contextmanager
-def launch(binary, token):
+def launch(binary, token, *, expected_exit=0, ready=True, port=None):
     with tempfile.TemporaryDirectory(prefix='bth-rust-candidate-') as directory, tempfile.TemporaryFile() as stderr:
         root = Path(directory).resolve()
-        port = fixture_port()
+        port = fixture_port() if port is None else port
         env = {
             'PATH': os.defpath, 'LANG': 'C.UTF-8', 'HOME': directory,
             'BT_RUNTIME_ENGINE': 'rust-candidate', 'BT_API_TOKEN': token,
@@ -100,7 +167,8 @@ def launch(binary, token):
         instance = Instance(process, port, root)
         completed = False
         try:
-            instance.wait_ready()
+            if ready:
+                instance.wait_ready()
             yield instance
             completed = True
         finally:
@@ -116,14 +184,10 @@ def launch(binary, token):
             process.stdout.close()
             # The group was created solely by this fixture. A remaining
             # member after master exit is a failed lifecycle contract.
-            try:
-                os.killpg(process.pid, 0)
-            except ProcessLookupError:
-                pass
-            else:
+            if live_fixture_group(process.pid):
                 os.killpg(process.pid, signal.SIGKILL)
                 raise AssertionError('candidate left an owned process group behind')
-            if completed and process.returncode != 0:
+            if completed and process.returncode != expected_exit:
                 raise AssertionError(f'candidate shutdown exited {process.returncode}')
             if list(root.iterdir()):
                 raise AssertionError('M1 candidate wrote unexpected persistent data')
@@ -158,6 +222,11 @@ def observe(binary):
                 raise AssertionError(f'candidate wire header differs: {name}')
     # No real account credentials, provider, or production storage.
     with launch(binary, 'synthetic-reader-one') as first, launch(binary, 'synthetic-reader-two') as second:
+        shell = json.loads((Path(__file__).resolve().parents[2] / 'tests/parity/fixtures/reference-m1-shell.json').read_text())
+        if transport_bounds(first.port) != shell['transport_bounds']:
+            raise AssertionError('ordinary candidate HTTP input bounds differ from frozen reference')
+        if keepalive_observation(first.port) != shell['normal_keepalive']:
+            raise AssertionError('ordinary candidate keepalive differs from frozen reference')
         for instance in (first, second):
             for path in ('/ping', '/health', '/ready'):
                 compare_wire(exchange(instance.port, 'GET', path), reference[path[1:]], path != '/ping')
@@ -191,8 +260,93 @@ def observe(binary):
             'scope': 'local candidate only; no physical/remote CI qualification'}
 
 
+def observe_lifecycle(binary, watchdog=False):
+    if os.geteuid() == 0:
+        raise RuntimeError('candidate lifecycle smoke must run as a non-root user')
+    binary = Path(binary).resolve(strict=True)
+    result = {}
+    # A normal bind conflict on an already-owned fixture socket. The
+    # candidate must fail boot without ever contacting another service.
+    with socket.socket() as reserved:
+        reserved.bind(('127.0.0.1', 0))
+        reserved.listen()
+        with launch(binary, 'synthetic-boot-token', expected_exit=78, ready=False,
+                    port=reserved.getsockname()[1]) as candidate:
+            if candidate.process.wait(timeout=15) != 78 or candidate.process.stdout.read(4097):
+                raise AssertionError('candidate boot failure did not fail closed')
+    result['boot_bind_failure'] = True
+
+    with launch(binary, 'synthetic-isolation-neighbor') as neighbor:
+        neighbor_worker = neighbor.worker()
+        with launch(binary, 'synthetic-crash-token') as candidate:
+            first = candidate.worker()
+            if not live_fixture_member(first, candidate.process.pid):
+                raise AssertionError('candidate fixture worker disappeared')
+            os.kill(first, signal.SIGKILL)
+            candidate.wait_ready()
+            if candidate.worker() == first or exchange(candidate.port, 'GET', '/ping')[0] != 200:
+                raise AssertionError('candidate abnormal worker exit did not restart')
+        result['abnormal_worker_restart'] = True
+        with launch(binary, 'synthetic-exhaustion-token', expected_exit=78) as candidate:
+            for attempt in range(3):
+                worker = candidate.worker()
+                if not live_fixture_member(worker, candidate.process.pid):
+                    raise AssertionError('owned worker disappeared before test stop')
+                os.kill(worker, signal.SIGTERM)
+                if attempt < 2:
+                    candidate.wait_ready()
+                    if candidate.worker() == worker:
+                        raise AssertionError('candidate failed to replace owned worker')
+            if candidate.process.wait(timeout=15) != 78:
+                raise AssertionError('candidate rapid restart exhaustion did not stop supervisor')
+        result['rapid_restart_exhaustion'] = True
+        with launch(binary, 'synthetic-parent-loss-token', expected_exit=-signal.SIGKILL) as candidate:
+            worker = candidate.worker()
+            os.kill(candidate.process.pid, signal.SIGKILL)
+            candidate.process.wait(timeout=5)
+            deadline = time.monotonic() + 5
+            while live_fixture_member(worker, candidate.process.pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if live_fixture_member(worker, candidate.process.pid):
+                raise AssertionError('candidate worker survived its supervisor')
+        result['parent_loss_no_live_worker'] = True
+        if watchdog:
+            with launch(binary, 'synthetic-watchdog-token') as candidate:
+                worker = candidate.worker()
+                if not live_fixture_member(worker, candidate.process.pid):
+                    raise AssertionError('owned watchdog worker disappeared')
+                start = time.monotonic()
+                os.kill(worker, signal.SIGSTOP)
+                try:
+                    if exchange(neighbor.port, 'GET', '/ping')[0] != 200:
+                        raise AssertionError('neighbor failed during owned worker stall')
+                    # The actual candidate uses the 120s minimum. No test
+                    # override of the runtime watchdog is permitted.
+                    candidate.wait_ready(timeout=140)
+                    elapsed = time.monotonic() - start
+                    if not 118 <= elapsed <= 140 or candidate.worker() == worker:
+                        raise AssertionError('candidate real watchdog timing differs')
+                    if exchange(candidate.port, 'GET', '/ping')[0] != 200:
+                        raise AssertionError('candidate watchdog replacement not ready')
+                    result['actual_watchdog_replacement'] = True
+                    result['watchdog_elapsed_seconds'] = round(elapsed, 3)
+                finally:
+                    if live_fixture_member(worker, candidate.process.pid):
+                        os.kill(worker, signal.SIGCONT)
+        if neighbor.worker() != neighbor_worker or exchange(neighbor.port, 'GET', '/health')[0] != 200:
+            raise AssertionError('candidate lifecycle tests disturbed the other reader')
+    result['independent_reader_survived'] = True
+    result['scope'] = 'owned local non-root processes; abnormal termination is not an injected runtime panic or cache-flush test'
+    return result
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', required=True)
+    parser.add_argument('--lifecycle', action='store_true')
+    parser.add_argument('--watchdog', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(observe(args.binary), indent=2, sort_keys=True))
+    result = observe(args.binary)
+    if args.lifecycle or args.watchdog:
+        result['lifecycle'] = observe_lifecycle(args.binary, watchdog=args.watchdog)
+    print(json.dumps(result, indent=2, sort_keys=True))

@@ -158,6 +158,15 @@ def observe():
                     raise AssertionError('ordinary credential rejection differs')
                 observations.append({'id': f'm1-{route[1:]}-token-{label}', 'method': method,
                                      'path': route, 'json': payload, 'credential': label, 'response': rejection})
+        # Ordinary missing-credential requests are rejected before the
+        # shared handler parses their content. No authority or real token.
+        for route, payload in (('/translate', {'text': 17}), ('/translate/batch', {'paragraphs': 17})):
+            rejection = exchange(port, None, 'POST', route, payload)
+            if rejection['status'] != 401:
+                raise AssertionError('reference auth/validation order differs')
+            observations.append({'id': 'm1-auth-before-invalid-' + route.rsplit('/', 1)[-1],
+                                 'method': 'POST', 'path': route, 'json': payload,
+                                 'credential': 'missing', 'response': rejection})
         # Verify exact acceptance at the code-point cap, including non-BMP.
         text = '🌱' * 8000
         response = exchange(port, token, 'POST', '/translate', {

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run from the repository checkout. Only synthetic reference fixtures and
+# the built candidate are copied to an isolated, readable test directory.
+set -eu
+cd "$(dirname "$0")/.."
+command -v python3 >/dev/null
+binary="${1:-rust-runtime/target/release/bth-candidate}"
+test -x "$binary"
+work="$(mktemp -d "${TMPDIR:-/tmp}/bth-candidate-ci.XXXXXX")"
+trap 'rm -rf -- "$work"' EXIT HUP INT TERM
+chmod 0755 "$work"
+mkdir -p "$work/tools/parity" "$work/tests/parity/fixtures" "$work/bin"
+chmod 0755 "$work/tools" "$work/tools/parity" "$work/tests" "$work/tests/parity" "$work/tests/parity/fixtures" "$work/bin"
+install -m 0755 "$binary" "$work/bin/bth-candidate"
+install -m 0644 tools/parity/candidate_smoke.py "$work/tools/parity/candidate_smoke.py"
+install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/reference-m1-shell.json "$work/tests/parity/fixtures/"
+if [ "$(id -u)" -eq 0 ]; then
+    command -v setpriv >/dev/null
+    setpriv --reuid=101 --regid=102 --clear-groups --no-new-privs \
+        python3 -B "$work/tools/parity/candidate_smoke.py" --binary "$work/bin/bth-candidate" --lifecycle --watchdog
+else
+    python3 -B "$work/tools/parity/candidate_smoke.py" --binary "$work/bin/bth-candidate" --lifecycle --watchdog
+fi

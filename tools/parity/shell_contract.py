@@ -90,7 +90,7 @@ def transport_observations():
             sample(f'line-{size}', '/ping?note=' + 'a' * (size - line_overhead))
         for count in (98, 99):
             sample(f'fixture-headers-{count}', headers={f'X-Fixture-{i}': 'sample' for i in range(count)})
-        for size in (32, 8191):
+        for size in (32, 8190 - len("X-Fixture-Note") - 4, 8191 - len("X-Fixture-Note") - 4, 8191):
             sample(f'header-value-{size}', headers={'X-Fixture-Note': 'a' * size})
         if calls:
             raise AssertionError('ordinary transport boundary probes used provider')
@@ -192,11 +192,17 @@ def watchdog_observation():
 
 def observe():
     from tools.parity.cohorts import handler_occupancy_once
+    from tools.parity.candidate_smoke import keepalive_observation
     with reference_source() as root:
         ports = port_cases(root)
+    with launch() as (port, _token, calls, _data, _master):
+        keepalive = keepalive_observation(port)
+        if calls:
+            raise AssertionError('ordinary keepalive probe used provider')
     return {'scope': 'Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart and shortened watchdog; not container/host qualification.',
             'ports': ports, 'gunicorn_defaults': gunicorn_defaults(),
             'transport_bounds': transport_observations(),
+            'normal_keepalive': keepalive,
             'controlled_handler_occupancy': handler_occupancy_once(),
             'graceful_worker_restart': restart_observation(), 'shortened_watchdog': watchdog_observation()}
 

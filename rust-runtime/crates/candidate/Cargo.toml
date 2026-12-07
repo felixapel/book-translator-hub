@@ -18,7 +18,9 @@ url.workspace = true
 socket2.workspace = true
 rustix.workspace = true
 http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
 
 [dev-dependencies]
-tower.workspace = true
 futures-util.workspace = true
