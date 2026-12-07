@@ -20,8 +20,16 @@ def observe():
                 raise AssertionError(f'{kind}: unexpected admission responses')
             if calls:
                 raise AssertionError('self-pair admission used provider')
-            results.append({'id': kind, 'settings': settings, 'json': echo_payload,
-                            'first': first, 'second': second, 'provider_calls': 0})
+            result = {'id': kind, 'settings': settings, 'json': echo_payload,
+                      'first': first, 'second': second, 'provider_calls': 0}
+            if kind == 'auth_admission':
+                # Metadata is exempt from API-rate admission, but is still
+                # protected by ordinary credential admission.
+                metadata = exchange(port, token, 'GET', '/stats')
+                if metadata['status'] != 429 or metadata['body']['scope'] != kind:
+                    raise AssertionError('metadata did not retain auth admission')
+                result['metadata_after_auth_limit'] = metadata
+            results.append(result)
 
     # Health remains callable under ordinary API admission pressure. The
     # reference admits specific health/metadata requests independently of

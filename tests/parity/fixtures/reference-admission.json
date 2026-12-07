@@ -74,6 +74,20 @@
         "target_lang": "English",
         "text": "Synthetic input."
       },
+      "metadata_after_auth_limit": {
+        "body": {
+          "error": "rate_limited",
+          "request_id": "<request-id>",
+          "retry_after": 10,
+          "retry_safe": true,
+          "scope": "auth_admission"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Retry-After": "10"
+        },
+        "status": 429
+      },
       "provider_calls": 0,
       "second": {
         "body": {

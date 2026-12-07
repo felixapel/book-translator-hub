@@ -381,6 +381,12 @@ test-client fault. These are offline observations, not live authority or
 wire fault-injection qualification. The expanded configuration and wire
 validation corpora exercise ordinary startup bounds, exact character and
 byte limits, token-mode credential rejection, and health/admission behavior.
+The candidate compares metadata/OPTIONS admission after the API budget is
+used, and `/stats` auth admission after the auth budget is used. Metadata
+handlers themselves remain unimplemented, so their permitted candidate
+response is explicit 501, not reference metadata parity. The token-mode
+reservation contract is exercised offline; a delayed live authority and
+its in-flight rejection require the M4 authority qualification.
 The parity suite also runs the original M1 unit assertions from the frozen
 archive; this preserves their evidence but does not make them portable.
 Keep scope distinctions: reader authority, physical root permissions and
@@ -449,6 +455,14 @@ candidate CI lane pins the Rust builder and checks the source workspace;
 local execution does not prove the remote runner works. Test-only archive
 builds, crate/OS input retention, aggregate resource-capped cold builds and
 stock-host measurements require separate qualification and authorization.
+Retain the digest-pinned linux/amd64 builder and runtime OCI inputs and the
+versioned, checksummed Cargo vendor bundle outside the v2 build archive.
+For an offline compiler reconstruction, verify the OCI index, selected
+manifest and all layer/config digests; use an isolated, network-disabled
+environment with the compiler and Cargo binaries from that retained builder
+and an empty Cargo home plus the vendor source configuration. The Rustup
+lint-component bootstrap and complete installer/image rebuild remain separate
+from that compiler reconstruction.
 Use an exact-SHA source archive with the explicit candidate Dockerfile and
 an isolated BuildKit cache; export an OCI artifact rather than loading or
 publishing an application image. Measure the archive and build time, actual

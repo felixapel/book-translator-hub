@@ -357,7 +357,90 @@ async fn frozen_cors_and_rate_admission() {
                 StatusCode::OK
             );
         }
+        if case["id"] == "auth_admission" {
+            compare_reference(
+                request(app.clone(), "GET", "/stats", true, false, None).await,
+                &case["metadata_after_auth_limit"],
+                "metadata still requires auth admission",
+                true,
+            );
+        }
     }
+}
+
+#[tokio::test]
+async fn frozen_api_admission_exemptions_include_metadata_and_options() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-admission.json"
+    ))
+    .unwrap();
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["id"] == "m1-health-and-metadata-admission")
+        .unwrap();
+    let mut parsed = config();
+    parsed.api_rate = case["settings"]["BT_RATE_LIMIT_PER_MINUTE"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let app = router(parsed);
+    let payload =
+        json!({"text":"Synthetic input.","source_lang":"English","target_lang":"English"});
+    assert_eq!(
+        request(
+            app.clone(),
+            "POST",
+            "/translate",
+            true,
+            false,
+            Some(payload.clone())
+        )
+        .await
+        .0,
+        StatusCode::NOT_IMPLEMENTED
+    );
+    assert_eq!(
+        request(
+            app.clone(),
+            "POST",
+            "/translate",
+            true,
+            false,
+            Some(payload)
+        )
+        .await
+        .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    for (path, expected) in case["status_by_route"].as_object().unwrap() {
+        let (status, _, body) = request(app.clone(), "GET", path, true, false, None).await;
+        if matches!(path.as_str(), "/stats" | "/metrics") {
+            // Only the admission decision is in M1; metadata handlers are not.
+            assert_eq!(expected, 200, "{path}: reference permits metadata");
+            assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{path}");
+            assert_eq!(body["error"], "candidate_not_implemented", "{path}");
+        } else {
+            assert_eq!(status.as_u16() as u64, expected.as_u64().unwrap(), "{path}");
+        }
+    }
+    compare_reference(
+        raw_request(
+            app,
+            "OPTIONS",
+            "/translate",
+            None,
+            Some("https://reader.example.test"),
+            None,
+            vec![],
+        )
+        .await,
+        &case["preflight"],
+        "preflight after API limit",
+        true,
+    );
 }
 
 #[tokio::test]

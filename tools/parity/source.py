@@ -7,8 +7,9 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -43,6 +44,30 @@ def verify_runtime(root):
         raise RuntimeError('reference dependency versions differ: ' + ', '.join(mismatched))
 
 
+def extract_reference_archive(archive, root):
+    """Extract only ordinary Git tree entries into the private empty root.
+
+    Debian's earlier Python 3.11 patches lack tarfile's data filter. Do
+    not fall back to unfiltered extractall; this pinned tree needs neither
+    links nor special files, and ownership/privileged bits are not inputs.
+    """
+    for member in archive:
+        relative = PurePosixPath(member.name)
+        if (relative.is_absolute() or not relative.parts or '..' in relative.parts
+                or relative.as_posix() != member.name.rstrip('/')):
+            raise RuntimeError('unexpected path in frozen reference archive')
+        destination = root / relative
+        if member.isdir():
+            destination.mkdir(parents=True, exist_ok=True)
+        elif member.type in (tarfile.REGTYPE, tarfile.AREGTYPE):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as contents, destination.open('xb') as output:
+                shutil.copyfileobj(contents, output)
+            destination.chmod(0o755 if member.mode & 0o111 else 0o644)
+        else:
+            raise RuntimeError('unsupported entry in frozen reference archive')
+
+
 @contextmanager
 def reference_source():
     """Use an exact archived revision, independently of future v2 patches."""
@@ -62,7 +87,7 @@ def reference_source():
     with tempfile.TemporaryDirectory(prefix='bth-frozen-reference-') as directory:
         root = Path(directory)
         with tarfile.open(fileobj=io.BytesIO(payload), mode='r:') as archive:
-            archive.extractall(root, filter='data')
+            extract_reference_archive(archive, root)
         verify_reference(root)
         verify_runtime(root)
         yield root

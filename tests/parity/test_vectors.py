@@ -2,15 +2,36 @@
 import json
 from pathlib import Path
 import shutil
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from tools.parity import inventory, source, vectors
 
 
 class GoldenVectors(unittest.TestCase):
+    def test_candidate_job_prepares_runner_tools_before_checkout(self):
+        for forge in ('.gitea', '.github'):
+            workflow = (source.ROOT / forge / 'workflows/ci.yml').read_text()
+            job = workflow.split('\n  rust-candidate:\n', 1)[1].split('\n  frontend:', 1)[0]
+            preparation = job.split('uses: actions/checkout@', 1)[0]
+            for tool in ('node', 'python3', 'setpriv'):
+                self.assertIn(f'command -v {tool}', preparation, forge)
+
     def test_reference_source_identity(self):
         with source.reference_source() as root:
             source.verify_reference(root)
+
+    def test_reference_archive_on_python_without_tar_filter(self):
+        def legacy_extractall(_archive, *args, **kwargs):
+            if 'filter' in kwargs:
+                raise TypeError("TarFile.extractall() got an unexpected keyword argument 'filter'")
+            raise AssertionError('unfiltered bulk extraction is not allowed')
+
+        with patch.object(tarfile.TarFile, 'extractall', legacy_extractall):
+            with source.reference_source() as root:
+                source.verify_reference(root)
+                self.assertTrue((root / 'btctl').stat().st_mode & 0o100)
 
     def test_modified_reference_source_is_rejected(self):
         with source.reference_source() as original, tempfile.TemporaryDirectory(prefix='reference-source-test-') as directory:
