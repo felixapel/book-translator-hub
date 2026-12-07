@@ -10,13 +10,33 @@ FIXTURES = Path(__file__).with_name('fixtures')
 
 class ExpandedReferenceCorpus(unittest.TestCase):
     def test_wire_validation_corpus(self):
-        self.assertEqual(validation.observe(),
+        actual = validation.observe()
+        self.assertEqual(actual,
                          json.loads((FIXTURES / 'reference-validation.json').read_text()))
+        statuses = {case['id']: case['response']['status'] for case in actual['cases']}
+        for prefix, expected in [('m1-scope', (200, 400)), ('m1-batch-paragraph', (200, 413)),
+                                 ('m1-body', (200, 413))]:
+            self.assertEqual((statuses[prefix + '-at-limit'], statuses[prefix + '-over-limit']), expected)
 
     def test_runtime_configuration_corpus(self):
         from tools.parity import configuration
-        self.assertEqual(configuration.observe(),
+        actual = configuration.observe()
+        self.assertEqual(actual,
                          json.loads((FIXTURES / 'reference-configuration.json').read_text()))
+        indexed = {case['id']: case['result'] for case in actual['cases']}
+        for name in ('BT_MAX_PARAGRAPH_CHARS', 'BT_CACHE_SCOPE_MAX_CHARS',
+                     'BT_MAX_CONTENT_LENGTH', 'BT_RATE_LIMIT_PER_MINUTE',
+                     'BT_AUTH_RATE_LIMIT_PER_MINUTE', 'BT_AUTH_MAX_INFLIGHT_PER_CLIENT',
+                     'BT_RATE_LIMIT_MAX_CLIENTS', 'BT_RATE_LIMIT_RETRY_AFTER',
+                     'BT_MAX_UPSTREAM_INFLIGHT', 'BT_UPSTREAM_QUEUE_TIMEOUT',
+                     'BT_REQUEST_DEADLINE_SECONDS'):
+            self.assertTrue(indexed[f'm1-{name}-minimum']['accepted'], name)
+            self.assertFalse(indexed[f'm1-{name}-zero']['accepted'], name)
+
+    def test_m1_port_and_server_contract(self):
+        from tools.parity import shell_contract
+        self.assertEqual(shell_contract.observe(),
+                         json.loads((FIXTURES / 'reference-m1-shell.json').read_text()))
 
     def test_configuration_extractor_refuses_ambient_environment(self):
         from tools.parity import configuration
@@ -36,6 +56,14 @@ class ExpandedReferenceCorpus(unittest.TestCase):
         self.assertLessEqual(result['provider_peak_inflight'], 2)
         self.assertEqual(result['cold']['successful'], 8)
         self.assertEqual(result['warm']['successful'], 8)
+
+    def test_reference_stream_cohort_completes(self):
+        from tools.parity import cohorts
+        result = cohorts.saturation_once()
+        self.assertEqual(result['provider_calls'], 10)
+        self.assertEqual(len(result['stream_observations']), 10)
+        self.assertTrue(all(item['terminal'] == 'done' for item in result['stream_observations']))
+        self.assertTrue(all(item['status'] == 200 for item in result['health'].values()))
 
     def test_managed_profile_configuration_corpus(self):
         from tools.parity import profiles
@@ -79,6 +107,8 @@ class ExpandedReferenceCorpus(unittest.TestCase):
         variables = {item['name']: item for item in actual['variables']}
         for name in ('BT_API_TOKEN', 'BT_AUTH_MODE', 'BT_MAX_BATCH_PARAGRAPHS', 'BT_TRUSTED_PROXIES'):
             self.assertEqual(variables[name]['first_required'], 'M1')
+        for name in ('PORT', 'API_PORT', 'BT_API_PORT'):
+            self.assertTrue(any(ref.startswith('reference-m1-shell.json#ports/') for ref in variables[name]['explicit_case_references']))
         for name in ('DB_PATH', 'BT_SESSION_KEY_PATH', 'BT_CACHE_OPERATOR_GROUP_ACCESS'):
             self.assertEqual(variables[name]['first_required'], 'M2')
             self.assertIn('reference-data-modes.json#cases', variables[name]['explicit_case_references'])

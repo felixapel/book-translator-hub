@@ -5,12 +5,19 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/api-port",
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "constraint": {
           "case_references": [],
@@ -22,15 +29,26 @@
           "status": "unresolved or not applicable; review before first use"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/api-port",
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/api-port-invalid"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
-      "explicit_case_references": [],
+      "explicit_case_references": [
+        "reference-m1-shell.json#ports/api-port",
+        "reference-m1-shell.json#ports/api-port-invalid",
+        "reference-m1-shell.json#ports/empty-port-fallback",
+        "reference-m1-shell.json#ports/port-precedence"
+      ],
       "first_required": "M1",
       "name": "API_PORT",
       "remaining_qualification": "M1",
@@ -56,6 +74,8 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-allowed-origins-duplicate",
+            "reference-configuration.json#m1-allowed-origins-empty",
             "reference-configuration.json#origin-list"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -77,18 +97,28 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-allowed-origins-duplicate",
+            "reference-configuration.json#m1-allowed-origins-empty",
             "reference-configuration.json#origin-list"
           ],
           "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
+            "reference-configuration.json#m1-allowed-origins-path",
+            "reference-configuration.json#m1-allowed-origins-whitespace",
+            "reference-configuration.json#m1-allowed-origins-wildcard",
             "reference-configuration.json#origin-list-malformed"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-allowed-origins-duplicate",
+        "reference-configuration.json#m1-allowed-origins-empty",
+        "reference-configuration.json#m1-allowed-origins-path",
+        "reference-configuration.json#m1-allowed-origins-whitespace",
+        "reference-configuration.json#m1-allowed-origins-wildcard",
         "reference-configuration.json#origin-list",
         "reference-configuration.json#origin-list-malformed",
         "reference-http.json (launch fixture environment)"
@@ -109,6 +139,7 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
             "reference-identities.json#development-anonymous"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -119,6 +150,8 @@
         },
         "constraint": {
           "case_references": [
+            "reference-configuration.json#m1-disabled-with-explicit-denial",
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
             "reference-identities.json#development-anonymous"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -132,16 +165,21 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
             "reference-identities.json#development-anonymous"
           ],
           "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-disabled-with-explicit-denial"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-disabled-with-explicit-denial",
+        "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
         "reference-identities.json#development-anonymous"
       ],
       "first_required": "M1",
@@ -164,12 +202,18 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/api-port",
+            "reference-m1-shell.json#ports/legacy-bt-port",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "constraint": {
           "case_references": [],
@@ -181,15 +225,26 @@
           "status": "unresolved or not applicable; review before first use"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/api-port",
+            "reference-m1-shell.json#ports/legacy-bt-port",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/legacy-bt-port-invalid"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
-      "explicit_case_references": [],
+      "explicit_case_references": [
+        "reference-m1-shell.json#ports/api-port",
+        "reference-m1-shell.json#ports/legacy-bt-port",
+        "reference-m1-shell.json#ports/legacy-bt-port-invalid",
+        "reference-m1-shell.json#ports/port-precedence"
+      ],
       "first_required": "M1",
       "name": "BT_API_PORT",
       "remaining_qualification": "M1",
@@ -234,6 +289,9 @@
         },
         "rejected": {
           "case_references": [
+            "reference-configuration.json#m1-token-empty",
+            "reference-configuration.json#m1-token-nonascii",
+            "reference-configuration.json#m1-token-whitespace",
             "reference-configuration.json#missing-operator-token",
             "reference-identities.json#missing-token"
           ],
@@ -241,6 +299,9 @@
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-token-empty",
+        "reference-configuration.json#m1-token-nonascii",
+        "reference-configuration.json#m1-token-whitespace",
         "reference-configuration.json#missing-operator-token",
         "reference-http.json (launch fixture environment)",
         "reference-identities.json#missing-token"
@@ -438,8 +499,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-minimum",
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -459,19 +523,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-minimum",
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_AUTH_MAX_INFLIGHT_PER_CLIENT-invalid-number"
+            "reference-configuration.json#BT_AUTH_MAX_INFLIGHT_PER_CLIENT-invalid-number",
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-negative",
+            "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_AUTH_MAX_INFLIGHT_PER_CLIENT-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-minimum",
+        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-negative",
+        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-normalized",
+        "reference-configuration.json#m1-BT_AUTH_MAX_INFLIGHT_PER_CLIENT-zero"
       ],
       "first_required": "M1",
       "name": "BT_AUTH_MAX_INFLIGHT_PER_CLIENT",
@@ -489,6 +562,9 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-explicit",
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#development-anonymous",
             "reference-identities.json#legacy-cwa",
             "reference-identities.json#reader-defaults",
@@ -503,6 +579,9 @@
         },
         "constraint": {
           "case_references": [
+            "reference-configuration.json#m1-disabled-with-explicit-denial",
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#development-anonymous",
             "reference-identities.json#legacy-cwa",
             "reference-identities.json#reader-defaults",
@@ -523,6 +602,9 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-explicit",
+            "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#development-anonymous",
             "reference-identities.json#legacy-cwa",
             "reference-identities.json#reader-defaults",
@@ -533,6 +615,9 @@
         },
         "rejected": {
           "case_references": [
+            "reference-configuration.json#m1-disabled-with-explicit-denial",
+            "reference-configuration.json#m1-disabled-without-opt-in",
+            "reference-configuration.json#m1-token-mode-unknown",
             "reference-identities.json#development-without-ack",
             "reference-identities.json#reader-invalid-timeout",
             "reference-identities.json#reader-ttl-cap",
@@ -542,6 +627,12 @@
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-disabled-with-explicit-denial",
+        "reference-configuration.json#m1-disabled-without-opt-in",
+        "reference-configuration.json#m1-token-mode-explicit",
+        "reference-configuration.json#m1-token-mode-insecure-opt-in-false",
+        "reference-configuration.json#m1-token-mode-public-origin",
+        "reference-configuration.json#m1-token-mode-unknown",
         "reference-http.json (launch fixture environment)",
         "reference-identities.json#development-anonymous",
         "reference-identities.json#development-without-ack",
@@ -690,8 +781,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-minimum",
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -711,12 +805,17 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-minimum",
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_AUTH_RATE_LIMIT_PER_MINUTE-invalid-number"
+            "reference-configuration.json#BT_AUTH_RATE_LIMIT_PER_MINUTE-invalid-number",
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-negative",
+            "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
@@ -724,7 +823,11 @@
       "explicit_case_references": [
         "reference-admission.json#auth_admission",
         "reference-configuration.json#BT_AUTH_RATE_LIMIT_PER_MINUTE-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-minimum",
+        "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-negative",
+        "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-normalized",
+        "reference-configuration.json#m1-BT_AUTH_RATE_LIMIT_PER_MINUTE-zero"
       ],
       "first_required": "M1",
       "name": "BT_AUTH_RATE_LIMIT_PER_MINUTE",
@@ -1029,6 +1132,8 @@
         "accepted": {
           "case_references": [
             "reference-configuration.json#adaptive-batching",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum",
             "reference-profiles.json#split/managed-number-unicode"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -1041,6 +1146,9 @@
           "case_references": [
             "reference-configuration.json#adaptive-batching",
             "reference-configuration.json#batch-size-over-api-limit",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum",
+            "reference-configuration.json#m1-batch-over-maximum",
             "reference-profiles.json#hub/batch-over-limit",
             "reference-profiles.json#split/batch-over-limit",
             "reference-profiles.json#split/managed-number-unicode",
@@ -1060,6 +1168,8 @@
         "normalization": {
           "case_references": [
             "reference-configuration.json#adaptive-batching",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum",
             "reference-profiles.json#split/managed-number-unicode"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -1069,6 +1179,7 @@
             "reference-configuration.json#BT_BATCH_SIZE-invalid-number",
             "reference-configuration.json#batch-size-over-api-limit",
             "reference-configuration.json#batch-size-over-limit",
+            "reference-configuration.json#m1-batch-over-maximum",
             "reference-profiles.json#hub/batch-over-limit",
             "reference-profiles.json#split/batch-over-limit",
             "reference-profiles.json#split/managed-number-whitespace"
@@ -1082,6 +1193,9 @@
         "reference-configuration.json#batch-size-over-api-limit",
         "reference-configuration.json#batch-size-over-limit",
         "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-batch-maximum",
+        "reference-configuration.json#m1-batch-minimum",
+        "reference-configuration.json#m1-batch-over-maximum",
         "reference-profiles.json#hub/batch-over-limit",
         "reference-profiles.json#split/batch-over-limit",
         "reference-profiles.json#split/managed-number-unicode",
@@ -1337,8 +1451,10 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-cache-root-explicit"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -1356,8 +1472,10 @@
           "status": "source-inventoried; fixture pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-cache-root-explicit"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [],
@@ -1365,6 +1483,7 @@
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-cache-root-explicit",
         "reference-data-modes.json#cases",
         "reference-http.json (launch fixture environment)"
       ],
@@ -1596,8 +1715,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-minimum",
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -1617,19 +1739,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-minimum",
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_CACHE_SCOPE_MAX_CHARS-invalid-number"
+            "reference-configuration.json#BT_CACHE_SCOPE_MAX_CHARS-invalid-number",
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-negative",
+            "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_CACHE_SCOPE_MAX_CHARS-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-minimum",
+        "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-negative",
+        "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-normalized",
+        "reference-configuration.json#m1-BT_CACHE_SCOPE_MAX_CHARS-zero"
       ],
       "first_required": "M1",
       "name": "BT_CACHE_SCOPE_MAX_CHARS",
@@ -6569,7 +6700,9 @@
       "coverage": {
         "accepted": {
           "case_references": [
-            "reference-configuration.json#adaptive-batching"
+            "reference-configuration.json#adaptive-batching",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum"
           ],
           "status": "case-linked; per-setting equivalence pending"
         },
@@ -6581,6 +6714,9 @@
           "case_references": [
             "reference-configuration.json#adaptive-batching",
             "reference-configuration.json#batch-size-over-api-limit",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum",
+            "reference-configuration.json#m1-batch-over-maximum",
             "reference-profiles.json#hub/batch-over-limit",
             "reference-profiles.json#split/batch-over-limit"
           ],
@@ -6597,7 +6733,9 @@
         },
         "normalization": {
           "case_references": [
-            "reference-configuration.json#adaptive-batching"
+            "reference-configuration.json#adaptive-batching",
+            "reference-configuration.json#m1-batch-maximum",
+            "reference-configuration.json#m1-batch-minimum"
           ],
           "status": "case-linked; per-setting equivalence pending"
         },
@@ -6605,6 +6743,8 @@
           "case_references": [
             "reference-configuration.json#BT_MAX_BATCH_PARAGRAPHS-invalid-number",
             "reference-configuration.json#batch-size-over-api-limit",
+            "reference-configuration.json#m1-batch-over-maximum",
+            "reference-configuration.json#m1-batch-zero",
             "reference-profiles.json#hub/batch-over-limit",
             "reference-profiles.json#split/batch-over-limit"
           ],
@@ -6616,6 +6756,10 @@
         "reference-configuration.json#adaptive-batching",
         "reference-configuration.json#batch-size-over-api-limit",
         "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-batch-maximum",
+        "reference-configuration.json#m1-batch-minimum",
+        "reference-configuration.json#m1-batch-over-maximum",
+        "reference-configuration.json#m1-batch-zero",
         "reference-profiles.json#hub/batch-over-limit",
         "reference-profiles.json#split/batch-over-limit"
       ],
@@ -6740,8 +6884,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-minimum",
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -6761,19 +6908,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-minimum",
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_MAX_CONTENT_LENGTH-invalid-number"
+            "reference-configuration.json#BT_MAX_CONTENT_LENGTH-invalid-number",
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-negative",
+            "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_MAX_CONTENT_LENGTH-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-minimum",
+        "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-negative",
+        "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-normalized",
+        "reference-configuration.json#m1-BT_MAX_CONTENT_LENGTH-zero"
       ],
       "first_required": "M1",
       "name": "BT_MAX_CONTENT_LENGTH",
@@ -6946,8 +7102,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-minimum",
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -6967,19 +7126,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-minimum",
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_MAX_PARAGRAPH_CHARS-invalid-number"
+            "reference-configuration.json#BT_MAX_PARAGRAPH_CHARS-invalid-number",
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-negative",
+            "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_MAX_PARAGRAPH_CHARS-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-minimum",
+        "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-negative",
+        "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-normalized",
+        "reference-configuration.json#m1-BT_MAX_PARAGRAPH_CHARS-zero"
       ],
       "first_required": "M1",
       "name": "BT_MAX_PARAGRAPH_CHARS",
@@ -7047,6 +7215,8 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-minimum",
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-normalized",
             "reference-profiles.json#hub/MAX_UPSTREAM_INFLIGHT-explicit",
             "reference-profiles.json#hub/dual-odd-total"
           ],
@@ -7076,6 +7246,8 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-minimum",
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-normalized",
             "reference-profiles.json#hub/MAX_UPSTREAM_INFLIGHT-explicit",
             "reference-profiles.json#hub/dual-odd-total"
           ],
@@ -7084,6 +7256,8 @@
         "rejected": {
           "case_references": [
             "reference-configuration.json#BT_MAX_UPSTREAM_INFLIGHT-invalid-number",
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-negative",
+            "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-zero",
             "reference-profiles.json#hub/MAX_UPSTREAM_INFLIGHT-under-total"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -7093,6 +7267,10 @@
         "reference-admission.json#provider_queue",
         "reference-configuration.json#BT_MAX_UPSTREAM_INFLIGHT-invalid-number",
         "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-minimum",
+        "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-negative",
+        "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-normalized",
+        "reference-configuration.json#m1-BT_MAX_UPSTREAM_INFLIGHT-zero",
         "reference-profiles.json#hub/MAX_UPSTREAM_INFLIGHT-explicit",
         "reference-profiles.json#hub/MAX_UPSTREAM_INFLIGHT-under-total",
         "reference-profiles.json#hub/dual-odd-total"
@@ -7462,6 +7640,7 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#reader-defaults",
             "reference-identities.json#reader-response-cap",
             "reference-identities.json#reader-ttl-short",
@@ -7487,6 +7666,7 @@
         },
         "constraint": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#reader-defaults",
             "reference-identities.json#reader-invalid-timeout",
             "reference-identities.json#reader-response-cap",
@@ -7520,6 +7700,7 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-token-mode-public-origin",
             "reference-identities.json#reader-defaults",
             "reference-identities.json#reader-response-cap",
             "reference-identities.json#reader-ttl-short",
@@ -7549,6 +7730,7 @@
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-token-mode-public-origin",
         "reference-identities.json#reader-defaults",
         "reference-identities.json#reader-invalid-timeout",
         "reference-identities.json#reader-response-cap",
@@ -7616,8 +7798,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -7637,19 +7822,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_RATE_LIMIT_MAX_CLIENTS-invalid-number"
+            "reference-configuration.json#BT_RATE_LIMIT_MAX_CLIENTS-invalid-number",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-negative",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_RATE_LIMIT_MAX_CLIENTS-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-minimum",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-negative",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-normalized",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_MAX_CLIENTS-zero"
       ],
       "first_required": "M1",
       "name": "BT_RATE_LIMIT_MAX_CLIENTS",
@@ -7666,8 +7860,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -7687,20 +7884,30 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_RATE_LIMIT_PER_MINUTE-invalid-number"
+            "reference-configuration.json#BT_RATE_LIMIT_PER_MINUTE-invalid-number",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-negative",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-admission.json#api_admission",
+        "reference-admission.json#m1-health-and-metadata-admission",
         "reference-configuration.json#BT_RATE_LIMIT_PER_MINUTE-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-minimum",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-negative",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-normalized",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_PER_MINUTE-zero"
       ],
       "first_required": "M1",
       "name": "BT_RATE_LIMIT_PER_MINUTE",
@@ -7717,8 +7924,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -7738,19 +7948,28 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-minimum",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_RATE_LIMIT_RETRY_AFTER-invalid-number"
+            "reference-configuration.json#BT_RATE_LIMIT_RETRY_AFTER-invalid-number",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-negative",
+            "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
         "reference-configuration.json#BT_RATE_LIMIT_RETRY_AFTER-invalid-number",
-        "reference-configuration.json#defaults"
+        "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-minimum",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-negative",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-normalized",
+        "reference-configuration.json#m1-BT_RATE_LIMIT_RETRY_AFTER-zero"
       ],
       "first_required": "M1",
       "name": "BT_RATE_LIMIT_RETRY_AFTER",
@@ -8681,6 +8900,8 @@
         "accepted": {
           "case_references": [
             "reference-configuration.json#deadline-derived",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-minimum",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-normalized",
             "reference-profiles.json#hub/long-deadline"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -8708,13 +8929,18 @@
         "normalization": {
           "case_references": [
             "reference-configuration.json#deadline-derived",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-minimum",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-normalized",
             "reference-profiles.json#hub/long-deadline"
           ],
           "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
-            "reference-configuration.json#BT_REQUEST_DEADLINE_SECONDS-invalid-number"
+            "reference-configuration.json#BT_REQUEST_DEADLINE_SECONDS-invalid-number",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-negative",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-nonfinite",
+            "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-zero"
           ],
           "status": "case-linked; per-setting equivalence pending"
         }
@@ -8723,6 +8949,11 @@
         "reference-configuration.json#BT_REQUEST_DEADLINE_SECONDS-invalid-number",
         "reference-configuration.json#deadline-derived",
         "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-minimum",
+        "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-negative",
+        "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-nonfinite",
+        "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-normalized",
+        "reference-configuration.json#m1-BT_REQUEST_DEADLINE_SECONDS-zero",
         "reference-profiles.json#hub/long-deadline"
       ],
       "first_required": "M1",
@@ -9710,11 +9941,14 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-trusted-proxy-invalid-network"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-trusted-proxy-invalid-network",
         "reference-configuration.json#trusted-proxy-list"
       ],
       "first_required": "M1",
@@ -9769,11 +10003,14 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-trusted-proxy-invalid-host"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-trusted-proxy-invalid-host",
         "reference-configuration.json#trusted-proxy-host"
       ],
       "first_required": "M1",
@@ -9792,6 +10029,7 @@
       "coverage": {
         "accepted": {
           "case_references": [
+            "reference-configuration.json#m1-trust-proxy-explicit-disabled",
             "reference-configuration.json#trust-proxy-default-explicit"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -9813,6 +10051,7 @@
         },
         "normalization": {
           "case_references": [
+            "reference-configuration.json#m1-trust-proxy-explicit-disabled",
             "reference-configuration.json#trust-proxy-default-explicit"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -9823,6 +10062,7 @@
         }
       },
       "explicit_case_references": [
+        "reference-configuration.json#m1-trust-proxy-explicit-disabled",
         "reference-configuration.json#trust-proxy-default-explicit"
       ],
       "first_required": "M1",
@@ -10036,8 +10276,11 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-minimum",
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
           "case_references": [],
@@ -10057,12 +10300,18 @@
           "status": "case-linked; per-setting equivalence pending"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-minimum",
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-normalized"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
           "case_references": [
             "reference-configuration.json#BT_UPSTREAM_QUEUE_TIMEOUT-invalid-number",
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-negative",
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-nonfinite",
+            "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-zero",
             "reference-configuration.json#zero-queue-timeout"
           ],
           "status": "case-linked; per-setting equivalence pending"
@@ -10072,6 +10321,11 @@
         "reference-admission.json#provider_queue",
         "reference-configuration.json#BT_UPSTREAM_QUEUE_TIMEOUT-invalid-number",
         "reference-configuration.json#defaults",
+        "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-minimum",
+        "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-negative",
+        "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-nonfinite",
+        "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-normalized",
+        "reference-configuration.json#m1-BT_UPSTREAM_QUEUE_TIMEOUT-zero",
         "reference-configuration.json#zero-queue-timeout"
       ],
       "first_required": "M1",
@@ -11718,12 +11972,20 @@
     {
       "coverage": {
         "accepted": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/maximum",
+            "reference-m1-shell.json#ports/minimum",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "alias": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "constraint": {
           "case_references": [],
@@ -11735,15 +11997,34 @@
           "status": "unresolved or not applicable; review before first use"
         },
         "normalization": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/empty-port-fallback",
+            "reference-m1-shell.json#ports/maximum",
+            "reference-m1-shell.json#ports/minimum",
+            "reference-m1-shell.json#ports/port-precedence"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         },
         "rejected": {
-          "case_references": [],
-          "status": "unresolved or not applicable; review before first use"
+          "case_references": [
+            "reference-m1-shell.json#ports/not-decimal",
+            "reference-m1-shell.json#ports/over-maximum",
+            "reference-m1-shell.json#ports/whitespace",
+            "reference-m1-shell.json#ports/zero"
+          ],
+          "status": "case-linked; per-setting equivalence pending"
         }
       },
-      "explicit_case_references": [],
+      "explicit_case_references": [
+        "reference-m1-shell.json#ports/empty-port-fallback",
+        "reference-m1-shell.json#ports/maximum",
+        "reference-m1-shell.json#ports/minimum",
+        "reference-m1-shell.json#ports/not-decimal",
+        "reference-m1-shell.json#ports/over-maximum",
+        "reference-m1-shell.json#ports/port-precedence",
+        "reference-m1-shell.json#ports/whitespace",
+        "reference-m1-shell.json#ports/zero"
+      ],
       "first_required": "M1",
       "name": "PORT",
       "remaining_qualification": "M1",

@@ -42,6 +42,30 @@ def script_cases(path, module):
             yield f'{module}::{line.split(" - ", 1)[1]}'
 
 
+def verify_m1_reference_units():
+    """Run the original first-use assertions from the frozen tree.
+
+    This is retained Python reference evidence, not a portable extraction.
+    Script-style cases are covered by validate(run_scripts=True).
+    """
+    grouped = {}
+    for case in M1_CASES:
+        module, identity = case.split('::', 1)
+        if module in ('tests/python/test_translation.py', 'tests/python/test_hardening.py'):
+            continue
+        qualified = module.removesuffix('.py').replace('/', '.')
+        grouped.setdefault(qualified, []).append(f'{qualified}.{identity}')
+    count = 0
+    with reference_source() as root, tempfile.TemporaryDirectory(prefix='bth-m1-first-use-') as directory:
+        env = {'PATH': os.defpath, 'HOME': directory, 'LANG': 'C.UTF-8',
+               'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPATH': str(root)}
+        for names in grouped.values():
+            subprocess.run([sys.executable, '-B', '-m', 'unittest', *names],
+                           cwd=root, env=env, check=True, timeout=90)
+            count += len(names)
+    return count
+
+
 def validate(translation_log=None, hardening_log=None, *, run_scripts=False):
     with LEDGER.open(newline='') as file:
         rows = list(csv.DictReader(file))

@@ -1,0 +1,135 @@
+{
+  "graceful_worker_restart": {
+    "cache_reused": true,
+    "hit_count_after": 1,
+    "hit_count_before": 0,
+    "master_survived": true,
+    "provider_calls": 1,
+    "worker_replaced": true
+  },
+  "gunicorn_defaults": {
+    "backlog": 2048,
+    "graceful_timeout": 30,
+    "keepalive": 2,
+    "limit_request_field_size": 8190,
+    "limit_request_fields": 100,
+    "limit_request_line": 4094,
+    "worker_connections": 1000
+  },
+  "ports": [
+    {
+      "api_port": "8390",
+      "environment": {},
+      "exit_code": 0,
+      "id": "defaults",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "9000",
+      "environment": {
+        "BT_API_PORT": "9000"
+      },
+      "exit_code": 0,
+      "id": "legacy-bt-port",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "9001",
+      "environment": {
+        "API_PORT": "9001",
+        "BT_API_PORT": "9000"
+      },
+      "exit_code": 0,
+      "id": "api-port",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "9002",
+      "environment": {
+        "API_PORT": "9001",
+        "BT_API_PORT": "9000",
+        "PORT": "9002"
+      },
+      "exit_code": 0,
+      "id": "port-precedence",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "9001",
+      "environment": {
+        "API_PORT": "9001",
+        "PORT": ""
+      },
+      "exit_code": 0,
+      "id": "empty-port-fallback",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "1",
+      "environment": {
+        "PORT": "1"
+      },
+      "exit_code": 0,
+      "id": "minimum",
+      "proxy_port": "8080"
+    },
+    {
+      "api_port": "65535",
+      "environment": {
+        "PORT": "65535"
+      },
+      "exit_code": 0,
+      "id": "maximum",
+      "proxy_port": "8080"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "PORT": "0"
+      },
+      "exit_code": 78,
+      "id": "zero"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "PORT": "65536"
+      },
+      "exit_code": 78,
+      "id": "over-maximum"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "PORT": "not-a-port"
+      },
+      "exit_code": 78,
+      "id": "not-decimal"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "PORT": " 9000 "
+      },
+      "exit_code": 78,
+      "id": "whitespace"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "API_PORT": "not-a-port"
+      },
+      "exit_code": 78,
+      "id": "api-port-invalid"
+    },
+    {
+      "diagnostic": "[entrypoint] ERROR: PORT must be a decimal port from 1 to 65535",
+      "environment": {
+        "BT_API_PORT": "not-a-port"
+      },
+      "exit_code": 78,
+      "id": "legacy-bt-port-invalid"
+    }
+  ],
+  "scope": "Pure entrypoint port parser, pinned Gunicorn defaults, disposable worker graceful restart; not container/host/watchdog qualification."
+}

@@ -23,6 +23,21 @@ def observe():
             results.append({'id': kind, 'settings': settings, 'json': echo_payload,
                             'first': first, 'second': second, 'provider_calls': 0})
 
+    # Health remains callable under ordinary API admission pressure. The
+    # reference admits specific health/metadata requests independently of
+    # the translation rate limit; other authority modes remain separate.
+    settings = {'BT_RATE_LIMIT_PER_MINUTE': '1'}
+    with launch(settings=settings) as (port, token, calls, _data, _pid):
+        completed = exchange(port, token, 'POST', '/translate', echo_payload)
+        status = {path: exchange(port, token, 'GET', path)['status']
+                  for path in ('/ping', '/health', '/ready', '/stats', '/metrics')}
+        preflight = exchange(port, token, 'OPTIONS', '/translate', origin=True)
+        if completed['status'] != 200 or any(value != 200 for value in status.values()) or preflight['status'] != 200 or calls:
+            raise AssertionError('normal reference health/metadata admission differs')
+        results.append({'id': 'm1-health-and-metadata-admission', 'settings': settings,
+                        'accepted_translation': completed, 'status_by_route': status,
+                        'preflight': preflight, 'provider_calls': 0})
+
     settings = {'BT_MAX_UPSTREAM_INFLIGHT': '1', 'BT_UPSTREAM_QUEUE_TIMEOUT': '0.05'}
     with launch(settings=settings, provider_delay=0.5) as (port, token, calls, _data, _pid):
         with ThreadPoolExecutor(max_workers=1) as pool:

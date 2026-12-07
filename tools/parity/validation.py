@@ -16,6 +16,8 @@ def cases():
         yield f'{prefix}-non-object', 'POST', path, [], 400
         yield f'{prefix}-missing-field', 'POST', path, {}, 400
         yield f'{prefix}-invalid-field-type', 'POST', path, {field: 17}, 400
+        yield f'{prefix}-source-language-type', 'POST', path, {**valid, 'source_lang': 17}, 400
+        yield f'{prefix}-target-language-type', 'POST', path, {**valid, 'target_lang': 17}, 400
         yield f'{prefix}-unsupported-language', 'POST', path, {**valid, 'target_lang': 'Not a language'}, 400
         yield f'{prefix}-invalid-book', 'POST', path, {**valid, 'book_id': ''}, 400
         yield f'{prefix}-invalid-chapter', 'POST', path, {**valid, 'chapter_id': 17}, 400
@@ -96,6 +98,66 @@ def observe():
                 'id': case_id, 'method': 'POST', 'path': '/translate/stream',
                 'raw_body_hex': raw.hex(), 'content_type': content_type, 'response': response,
             })
+        # M1 common JSON contract: ordinary malformed bodies and exact
+        # character/byte boundaries, against the disposable reference.
+        for route, prefix, field in (('/translate', 'single', 'text'),
+                                     ('/translate/batch', 'batch', 'paragraphs')):
+            for label, raw in (('malformed-json', b'{'), ('invalid-utf8', (b'{"text":"\xff"}' if field == 'text'
+                                                                         else b'{"paragraphs":["\xff"]}')),
+                               ('unpaired-surrogate', (b'{"text":"\\ud800"}' if field == 'text'
+                                                        else b'{"paragraphs":["\\ud800"]}'))):
+                response = exchange(port, token, 'POST', route, raw_body=raw, content_type='application/json')
+                if response['status'] != 400:
+                    raise AssertionError(f'{prefix}-{label}: expected 400')
+                observations.append({'id': f'm1-{prefix}-{label}', 'method': 'POST', 'path': route,
+                                     'raw_body_hex': raw.hex(), 'content_type': 'application/json',
+                                     'response': response})
+        same = {'source_lang': 'English', 'target_lang': 'English'}
+        for count, suffix, status in ((512, 'at-limit', 200), (513, 'over-limit', 400)):
+            response = exchange(port, token, 'POST', '/translate', {**same, 'text': 'Synthetic input.', 'book_id': '🌱' * count})
+            if response['status'] != status:
+                raise AssertionError('scope boundary differs')
+            observations.append({'id': 'm1-scope-' + suffix, 'method': 'POST', 'path': '/translate',
+                                 'json_recipe': {'base': {**same, 'text': 'Synthetic input.'}, 'repeat_field': 'book_id', 'char': '🌱', 'count': count},
+                                 'response': response})
+        for count, suffix, status in ((8000, 'at-limit', 200), (8001, 'over-limit', 413)):
+            paragraph = '🌱' * count
+            response = exchange(port, token, 'POST', '/translate/batch', {**same, 'paragraphs': [paragraph]}, timing=True)
+            if response['status'] != status:
+                raise AssertionError('batch paragraph boundary differs')
+            if status == 200:
+                if response['body']['translations'] != [paragraph]:
+                    raise AssertionError('batch boundary did not preserve input')
+                response['body']['translations'] = [{'code_points': count, 'sha256_utf8': hashlib.sha256(paragraph.encode()).hexdigest()}]
+            observations.append({'id': 'm1-batch-paragraph-' + suffix, 'method': 'POST', 'path': '/translate/batch',
+                                 'json_recipe': {'base': same, 'repeat_paragraph': {'char': '🌱', 'count': count}}, 'response': response})
+        base = {**same, 'text': 'Synthetic input.'}
+        serialized = json.dumps(base, separators=(',', ':')).encode('ascii')
+        for length, suffix, status in ((2097152, 'at-limit', 200), (2097153, 'over-limit', 413)):
+            response = exchange(port, token, 'POST', '/translate', raw_body=serialized + b' ' * (length - len(serialized)), content_type='application/json')
+            if response['status'] != status:
+                raise AssertionError('JSON byte limit differs')
+            observations.append({'id': 'm1-body-' + suffix, 'method': 'POST', 'path': '/translate',
+                                 'raw_body_recipe': {'compact_ascii_json': base, 'trailing_spaces_to_bytes': length},
+                                 'content_type': 'application/json', 'response': response})
+        batch = {**same, 'paragraphs': ['Synthetic input.']}
+        serialized = json.dumps(batch, separators=(',', ':')).encode('ascii')
+        response = exchange(port, token, 'POST', '/translate/batch', raw_body=serialized + b' ' * (2097153 - len(serialized)), content_type='application/json')
+        if response['status'] != 413:
+            raise AssertionError('batch JSON byte limit differs')
+        observations.append({'id': 'm1-batch-body-over-limit', 'method': 'POST', 'path': '/translate/batch',
+                             'raw_body_recipe': {'compact_ascii_json': batch, 'trailing_spaces_to_bytes': 2097153},
+                             'content_type': 'application/json', 'response': response})
+        # The synthetic token is generated by launch(); record only the
+        # credential classification, never the credential itself.
+        for method, route, payload in (('GET', '/stats', None), ('GET', '/metrics', None),
+                                       ('GET', '/provider-policy', None), ('POST', '/translate', base)):
+            for label, credential in (('missing', None), ('nonmatching', 'not-the-fixture-token')):
+                rejection = exchange(port, credential, method, route, payload)
+                if rejection['status'] != 401:
+                    raise AssertionError('ordinary credential rejection differs')
+                observations.append({'id': f'm1-{route[1:]}-token-{label}', 'method': method,
+                                     'path': route, 'json': payload, 'credential': label, 'response': rejection})
         # Verify exact acceptance at the code-point cap, including non-BMP.
         text = '🌱' * 8000
         response = exchange(port, token, 'POST', '/translate', {

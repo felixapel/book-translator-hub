@@ -78,6 +78,10 @@ def saturation_once():
             streams = [future.result(timeout=10) for future in pending]
         if calls.peak_inflight > 2:
             raise AssertionError('fixture work exceeded provider cap')
+        if len(calls) != 10 or any(item['status'] != 200 or item['terminal'] != 'done' for item in streams):
+            raise AssertionError('ordinary saturation cohort did not complete')
+        if any(item['status'] != 200 for item in health.values()):
+            raise AssertionError('health probe failed during the reference cohort')
         return {'client_count': 10, 'provider_delay_seconds': 0.25,
                 'fixture_peak_active': calls.peak_inflight, 'provider_calls': len(calls),
                 'health': health, 'stream_observations': streams}

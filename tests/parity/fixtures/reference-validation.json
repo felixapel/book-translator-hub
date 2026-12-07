@@ -48,6 +48,42 @@
       }
     },
     {
+      "id": "translate-source-language-type",
+      "json": {
+        "source_lang": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "translate-target-language-type",
+      "json": {
+        "target_lang": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
       "id": "translate-unsupported-language",
       "json": {
         "target_lang": "Not a language",
@@ -208,6 +244,42 @@
       }
     },
     {
+      "id": "stream-source-language-type",
+      "json": {
+        "source_lang": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "stream-target-language-type",
+      "json": {
+        "target_lang": 17,
+        "text": "Synthetic paragraph."
+      },
+      "method": "POST",
+      "path": "/translate/stream",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
       "id": "stream-unsupported-language",
       "json": {
         "target_lang": "Not a language",
@@ -360,6 +432,46 @@
       "response": {
         "body": {
           "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-source-language-type",
+      "json": {
+        "paragraphs": [
+          "Synthetic paragraph."
+        ],
+        "source_lang": 17
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "batch-target-language-type",
+      "json": {
+        "paragraphs": [
+          "Synthetic paragraph."
+        ],
+        "target_lang": 17
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "'source_lang' and 'target_lang' must be strings"
         },
         "headers": {
           "Content-Type": "application/json"
@@ -1112,6 +1224,445 @@
           "Content-Type": "application/json"
         },
         "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-single-malformed-json",
+      "method": "POST",
+      "path": "/translate",
+      "raw_body_hex": "7b",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-single-invalid-utf8",
+      "method": "POST",
+      "path": "/translate",
+      "raw_body_hex": "7b2274657874223a22ff227d",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-single-unpaired-surrogate",
+      "method": "POST",
+      "path": "/translate",
+      "raw_body_hex": "7b2274657874223a225c7564383030227d",
+      "response": {
+        "body": {
+          "error": "'text' contains invalid Unicode"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-batch-malformed-json",
+      "method": "POST",
+      "path": "/translate/batch",
+      "raw_body_hex": "7b",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-batch-invalid-utf8",
+      "method": "POST",
+      "path": "/translate/batch",
+      "raw_body_hex": "7b2270617261677261706873223a5b22ff225d7d",
+      "response": {
+        "body": {
+          "error": "Request body must be a JSON object"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-batch-unpaired-surrogate",
+      "method": "POST",
+      "path": "/translate/batch",
+      "raw_body_hex": "7b2270617261677261706873223a5b225c7564383030225d7d",
+      "response": {
+        "body": {
+          "error": "Paragraph 0 contains invalid Unicode"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "m1-scope-at-limit",
+      "json_recipe": {
+        "base": {
+          "source_lang": "English",
+          "target_lang": "English",
+          "text": "Synthetic input."
+        },
+        "char": "🌱",
+        "count": 512,
+        "repeat_field": "book_id"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Synthetic input."
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "m1-scope-over-limit",
+      "json_recipe": {
+        "base": {
+          "source_lang": "English",
+          "target_lang": "English",
+          "text": "Synthetic input."
+        },
+        "char": "🌱",
+        "count": 513,
+        "repeat_field": "book_id"
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "'book_id' exceeds the 512-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "m1-batch-paragraph-at-limit",
+      "json_recipe": {
+        "base": {
+          "source_lang": "English",
+          "target_lang": "English"
+        },
+        "repeat_paragraph": {
+          "char": "🌱",
+          "count": 8000
+        }
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "backends": [
+            "skipped"
+          ],
+          "cached": [
+            false
+          ],
+          "cached_count": 0,
+          "error_codes": [
+            null
+          ],
+          "fresh_count": 0,
+          "request_id": "<request-id>",
+          "retry_after_seconds": [
+            null
+          ],
+          "skipped": "source==target",
+          "total_elapsed_ms": "<nonnegative elapsed_ms>",
+          "translations": [
+            {
+              "code_points": 8000,
+              "sha256_utf8": "09c772331073f850d473387eb1db5efa023e7bdc936615547564c80113328ade"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "m1-batch-paragraph-over-limit",
+      "json_recipe": {
+        "base": {
+          "source_lang": "English",
+          "target_lang": "English"
+        },
+        "repeat_paragraph": {
+          "char": "🌱",
+          "count": 8001
+        }
+      },
+      "method": "POST",
+      "path": "/translate/batch",
+      "response": {
+        "body": {
+          "error": "Paragraph 0 exceeds the 8000-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-body-at-limit",
+      "method": "POST",
+      "path": "/translate",
+      "raw_body_recipe": {
+        "compact_ascii_json": {
+          "source_lang": "English",
+          "target_lang": "English",
+          "text": "Synthetic input."
+        },
+        "trailing_spaces_to_bytes": 2097152
+      },
+      "response": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Synthetic input."
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-body-over-limit",
+      "method": "POST",
+      "path": "/translate",
+      "raw_body_recipe": {
+        "compact_ascii_json": {
+          "source_lang": "English",
+          "target_lang": "English",
+          "text": "Synthetic input."
+        },
+        "trailing_spaces_to_bytes": 2097153
+      },
+      "response": {
+        "body": {
+          "error": "Request body exceeds the 2097152-byte limit",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "content_type": "application/json",
+      "id": "m1-batch-body-over-limit",
+      "method": "POST",
+      "path": "/translate/batch",
+      "raw_body_recipe": {
+        "compact_ascii_json": {
+          "paragraphs": [
+            "Synthetic input."
+          ],
+          "source_lang": "English",
+          "target_lang": "English"
+        },
+        "trailing_spaces_to_bytes": 2097153
+      },
+      "response": {
+        "body": {
+          "error": "Request body exceeds the 2097152-byte limit",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 413
+      }
+    },
+    {
+      "credential": "missing",
+      "id": "m1-stats-token-missing",
+      "json": null,
+      "method": "GET",
+      "path": "/stats",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "nonmatching",
+      "id": "m1-stats-token-nonmatching",
+      "json": null,
+      "method": "GET",
+      "path": "/stats",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "missing",
+      "id": "m1-metrics-token-missing",
+      "json": null,
+      "method": "GET",
+      "path": "/metrics",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "nonmatching",
+      "id": "m1-metrics-token-nonmatching",
+      "json": null,
+      "method": "GET",
+      "path": "/metrics",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "missing",
+      "id": "m1-provider-policy-token-missing",
+      "json": null,
+      "method": "GET",
+      "path": "/provider-policy",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "nonmatching",
+      "id": "m1-provider-policy-token-nonmatching",
+      "json": null,
+      "method": "GET",
+      "path": "/provider-policy",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "missing",
+      "id": "m1-translate-token-missing",
+      "json": {
+        "source_lang": "English",
+        "target_lang": "English",
+        "text": "Synthetic input."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
+      }
+    },
+    {
+      "credential": "nonmatching",
+      "id": "m1-translate-token-nonmatching",
+      "json": {
+        "source_lang": "English",
+        "target_lang": "English",
+        "text": "Synthetic input."
+      },
+      "method": "POST",
+      "path": "/translate",
+      "response": {
+        "body": {
+          "error": "unauthorized",
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 401
       }
     },
     {

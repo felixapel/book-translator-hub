@@ -87,6 +87,15 @@ def observe():
             evidence[name].add(f'reference-admission.json#{case["id"]}')
     for name in ARTIFACT_CONFIG:
         evidence[name].add('reference-data-modes.json#cases')
+    for case in json.loads((FIXTURES / 'reference-m1-shell.json').read_text())['ports']:
+        for name in case['environment']:
+            reference = f'reference-m1-shell.json#ports/{case["id"]}'
+            evidence[name].add(reference)
+            coverage[name]['accepted' if case['exit_code'] == 0 else 'rejected'].add(reference)
+            if case['exit_code'] == 0:
+                coverage[name]['normalization'].add(reference)
+            if 'precedence' in case['id'] or 'fallback' in case['id']:
+                coverage[name]['alias'].add(reference)
     for name in ('BT_API_TOKEN', 'BT_AUTH_MODE', 'BT_ALLOWED_ORIGINS', 'BT_CACHE_DIR', 'DB_PATH'):
         evidence[name].add('reference-http.json (launch fixture environment)')
     def gate(name, entries):

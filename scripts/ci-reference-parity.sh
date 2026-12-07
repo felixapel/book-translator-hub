@@ -1,0 +1,43 @@
+#!/bin/sh
+# Isolated, source-only qualification of the immutable v2 reference.
+set -eu
+cd "$(dirname "$0")/.."
+python_bin="${PYTHON:-}"
+if [ -z "$python_bin" ]; then
+    # Reuse the runner's installed toolchain without introducing a new
+    # external action or downloading an unreviewed interpreter bootstrap.
+    if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
+        for candidate in "$RUNNER_TOOL_CACHE"/Python/3.11.*/x64/bin/python3.11; do
+            if [ -x "$candidate" ]; then
+                python_bin="$candidate"
+                break
+            fi
+        done
+    fi
+    if [ -z "$python_bin" ]; then
+        python_bin="$(command -v python3.11 || command -v python3)"
+    fi
+fi
+reference=ddcaa33fe59b3e2785658202a48a308776c4b0d0
+git cat-file -e "$reference^{commit}"
+"$python_bin" -c 'import sys, unicodedata; assert sys.version_info[:2] == (3, 11) and unicodedata.unidata_version == "14.0.0", "reference requires Python 3.11 / Unicode 14"'
+"$python_bin" --version
+
+if [ "${1:-}" = --installed ]; then
+    # Local developers may use an already installed exact lock; the source
+    # runner still verifies every distribution version and source hash.
+    shift
+else
+    work="$(mktemp -d "${TMPDIR:-/tmp}/bth-reference-ci.XXXXXX")"
+    trap 'rm -rf -- "$work"' EXIT HUP INT TERM
+    git show "$reference:requirements/requirements.txt" > "$work/requirements.txt"
+    "$python_bin" -m venv "$work/venv"
+    python_bin="$work/venv/bin/python"
+    "$python_bin" -m pip install --require-hashes --only-binary=:all: -r "$work/requirements.txt"
+fi
+if [ "$#" -ne 0 ]; then
+    echo 'unexpected parity gate arguments' >&2
+    exit 2
+fi
+"$python_bin" -m unittest discover -v -s tests/parity -t .
+"$python_bin" -m tools.parity.reference --check tests/parity/fixtures/reference-http.json

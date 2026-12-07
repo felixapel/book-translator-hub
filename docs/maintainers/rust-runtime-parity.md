@@ -58,6 +58,13 @@ npx playwright test --list --reporter=json > /tmp/bth-browser-list.json
 python3.11 -m tools.parity.gates /tmp/bth-browser-list.json
 ```
 
+The Gitea and GitHub `reference-parity` CI jobs fetch full Git history and
+run `scripts/ci-reference-parity.sh`, installing the frozen revision's
+hashed runtime lock into a disposable environment. The interpreter must be
+Python 3.11 with Unicode 14.0.0; an incompatible runner fails rather than
+skipping the suite. For a local environment with the exact lock already
+installed, use `PYTHON=/path/to/python3.11 sh scripts/ci-reference-parity.sh --installed`.
+
 The [source manifest](../../tests/parity/fixtures/reference-source.json) pins the
 reference source artifacts by SHA-256 to the stated immutable revision. The harness extracts the exact commit with git archive into a temporary root, verifies all pinned source artifacts, and imports the reference from that root. A source-only checkout without Git must match the manifest. Future v2 patches do not silently change the frozen reference. A reviewed re-baseline requires a new pinned revision/manifest and explicit fixture diffs.
 
@@ -356,6 +363,20 @@ Add an exact-reference CI parity lane by M1 entry (fetch the pinned revision
 for `git archive`); existing local evidence is not a CI result. The measured
 cold-build qualification and locked candidate dependency set are M1 exit
 criteria, not source-only evidence that the spike has already succeeded.
+
+The [M1 shell corpus](../../tests/parity/fixtures/reference-m1-shell.json)
+pins the entrypoint's isolated pure port parser and Gunicorn defaults, plus
+an ordinary graceful restart of a disposable reference worker with cache
+hit flush and reuse. It does not execute the full image entrypoint or test
+physical host boot/watchdog behavior. The expanded configuration and wire
+validation corpora exercise ordinary startup bounds, exact character and
+byte limits, token-mode credential rejection, and health/admission behavior.
+The parity suite also runs the original M1 unit assertions from the frozen
+archive; this preserves their evidence but does not make them portable.
+Keep scope distinctions: reader authority, physical root permissions and
+actual container roles require their own approved qualification. No claim
+of equivalent Rust assertions, full watchdog qualification or remote CI
+success follows from local fixture execution.
 
 No physical runtime/image or Rust-engine verification is implied by the
 source corpora. The owner accepted the M0 source-only baseline and policy

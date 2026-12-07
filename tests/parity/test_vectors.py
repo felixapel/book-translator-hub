@@ -43,6 +43,12 @@ class GoldenVectors(unittest.TestCase):
         for case in inventory.M1_CASES:
             self.assertEqual(cases[case]['first_required'], 'M1', case)
 
+    def test_frozen_m1_first_use_original_unit_assertions(self):
+        expected = sum(not case.startswith(('tests/python/test_translation.py::', 'tests/python/test_hardening.py::'))
+                       for case in inventory.M1_CASES)
+        self.assertGreater(expected, 0)
+        self.assertEqual(inventory.verify_m1_reference_units(), expected)
+
     def test_frozen_vectors(self):
         path = Path(__file__).with_name('fixtures') / 'reference-vectors.json'
         self.assertEqual(vectors.observe(), json.loads(path.read_text()))

@@ -99,6 +99,49 @@
       }
     },
     {
+      "accepted_translation": {
+        "body": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Synthetic input."
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      },
+      "id": "m1-health-and-metadata-admission",
+      "preflight": {
+        "body": "",
+        "headers": {
+          "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Origin": "https://reader.example.test",
+          "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+          "Allow": [
+            "OPTIONS",
+            "POST"
+          ],
+          "Content-Type": "text/html; charset=utf-8",
+          "Vary": "Origin"
+        },
+        "status": 200
+      },
+      "provider_calls": 0,
+      "settings": {
+        "BT_RATE_LIMIT_PER_MINUTE": "1"
+      },
+      "status_by_route": {
+        "/health": 200,
+        "/metrics": 200,
+        "/ping": 200,
+        "/ready": 200,
+        "/stats": 200
+      }
+    },
+    {
       "active": {
         "body": {
           "backend": "local",

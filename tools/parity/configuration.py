@@ -39,6 +39,8 @@ def fixture_environment(directory, overrides, reference):
         if value is None:
             env.pop(name, None)
         else:
+            if name == 'BT_CACHE_DIR' and value == '<fixture-root>/private':
+                value = str(Path(directory) / 'private')
             env[name] = value
     return env
 
@@ -68,6 +70,7 @@ def extract():
         'accepted': True, 'numeric': values,
         'stream_total_deadline_seconds': server.BT_STREAM_TOTAL_DEADLINE_SECONDS,
         'auth_mode': server.AUTHENTICATOR.mode,
+        'public_origin': server.BT_PUBLIC_ORIGIN,
         'allowed_origins': sorted(server.ALLOWED_ORIGINS),
         'local_url': translator.LOCAL_BACKEND_URL,
         'primary': {'provider': primary.name, 'model': primary.model, 'protocol': primary.api_type},
@@ -122,6 +125,48 @@ def cases(reference=ROOT):
         alias: f'http://127.0.0.1:{10000 + index}/v1/chat/completions'
         for index, alias in enumerate(aliases)
     }, True
+
+    # M1 shell parsing boundaries. These are ordinary startup inputs; the
+    # child imports but never binds an API listener or uses a real provider.
+    for name in (
+        'BT_MAX_PARAGRAPH_CHARS', 'BT_CACHE_SCOPE_MAX_CHARS',
+        'BT_MAX_CONTENT_LENGTH', 'BT_RATE_LIMIT_PER_MINUTE',
+        'BT_AUTH_RATE_LIMIT_PER_MINUTE', 'BT_AUTH_MAX_INFLIGHT_PER_CLIENT',
+        'BT_RATE_LIMIT_MAX_CLIENTS', 'BT_RATE_LIMIT_RETRY_AFTER',
+        'BT_MAX_UPSTREAM_INFLIGHT',
+    ):
+        yield f'm1-{name}-minimum', {name: '1'}, True
+        yield f'm1-{name}-zero', {name: '0'}, False
+        yield f'm1-{name}-negative', {name: '-1'}, False
+        yield f'm1-{name}-normalized', {name: '  +١٢  '}, True
+    for name in ('BT_UPSTREAM_QUEUE_TIMEOUT', 'BT_REQUEST_DEADLINE_SECONDS'):
+        yield f'm1-{name}-minimum', {name: '0.5'}, True
+        yield f'm1-{name}-zero', {name: '0'}, False
+        yield f'm1-{name}-negative', {name: '-1'}, False
+        yield f'm1-{name}-nonfinite', {name: 'NaN'}, False
+        yield f'm1-{name}-normalized', {name: '  1.25e1  '}, True
+    yield 'm1-batch-minimum', {'BT_MAX_BATCH_PARAGRAPHS': '1', 'BT_BATCH_SIZE': '1'}, True
+    yield 'm1-batch-maximum', {'BT_MAX_BATCH_PARAGRAPHS': '1000', 'BT_BATCH_SIZE': '50'}, True
+    yield 'm1-batch-over-maximum', {'BT_MAX_BATCH_PARAGRAPHS': '1001', 'BT_BATCH_SIZE': '50'}, False
+    yield 'm1-batch-zero', {'BT_MAX_BATCH_PARAGRAPHS': '0'}, False
+    yield 'm1-token-mode-explicit', {'BT_AUTH_MODE': ' token '}, True
+    yield 'm1-token-mode-unknown', {'BT_AUTH_MODE': 'unsupported'}, False
+    yield 'm1-token-empty', {'BT_API_TOKEN': ''}, False
+    yield 'm1-token-whitespace', {'BT_API_TOKEN': 'fixture token'}, False
+    yield 'm1-token-nonascii', {'BT_API_TOKEN': 'synthetic-🌱'}, False
+    yield 'm1-disabled-without-opt-in', {'BT_AUTH_MODE': 'disabled'}, False
+    yield 'm1-token-mode-insecure-opt-in-false', {'BT_AUTH_MODE': 'token', 'BT_ALLOW_INSECURE_AUTH': 'false'}, True
+    yield 'm1-disabled-with-explicit-denial', {'BT_AUTH_MODE': 'disabled', 'BT_ALLOW_INSECURE_AUTH': 'false'}, False
+    yield 'm1-token-mode-public-origin', {'BT_AUTH_MODE': 'token', 'BT_PUBLIC_ORIGIN': 'https://reader.example.test'}, True
+    yield 'm1-cache-root-explicit', {'BT_CACHE_DIR': '<fixture-root>/private'}, True
+    yield 'm1-allowed-origins-empty', {'BT_ALLOWED_ORIGINS': ''}, True
+    yield 'm1-allowed-origins-whitespace', {'BT_ALLOWED_ORIGINS': ' https://reader.example.test , https://reader.example.test '}, False
+    yield 'm1-allowed-origins-duplicate', {'BT_ALLOWED_ORIGINS': 'https://reader.example.test,https://reader.example.test'}, True
+    yield 'm1-allowed-origins-wildcard', {'BT_ALLOWED_ORIGINS': '*'}, False
+    yield 'm1-allowed-origins-path', {'BT_ALLOWED_ORIGINS': 'https://reader.example.test/path'}, False
+    yield 'm1-trusted-proxy-invalid-network', {'BT_TRUSTED_PROXIES': 'invalid-network'}, False
+    yield 'm1-trusted-proxy-invalid-host', {'BT_TRUSTED_PROXY_HOST': 'not a hostname'}, False
+    yield 'm1-trust-proxy-explicit-disabled', {'BT_TRUST_PROXY': '0'}, True
 
 
 def observe():
