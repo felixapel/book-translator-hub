@@ -239,8 +239,50 @@ and gate both implementations.
   durable subjects. The [identity configuration and key corpus](../../tests/parity/fixtures/reference-identities.json)
   covers offline reader/legacy defaults, validation and temporary session-key
   renewal while retaining tenant identity, key length and private modes. The [data artifact corpus](../../tests/parity/fixtures/reference-data-modes.json) records disposable private root and generated cache/key/cleanup artifact names, modes and link counts; no key/DB bytes are recorded.
-  Add session-fallback identity cases and full cross-engine data round-trip,
-  re-login and file-hardening evidence before M2. Never use raw real proof in a fixture.
+  The [M2 foundation corpus](../../tests/parity/fixtures/reference-m2-foundation.json)
+  extends pure subject compatibility with an already-validated synthetic
+  opaque CWA fallback and development anonymous namespace, exhaustive Unicode
+  14 scalar case-fold and whitespace mappings, each cache-key dimension,
+  timestamp offsets, metadata text boundaries, retained CWA key and existing
+  directory/key-mode observations. It is not a live authentication result.
+  Actual re-login and authority probe ordering remain M4; cross-engine data
+  round-trip, backup and restore are M2 acceptance requirements, not implied
+  by the reference-only entry corpus. Never use raw real proof in a fixture.
+- The [M2 storage corpus](../../tests/parity/fixtures/reference-m2-storage.json)
+  captures exact column/primary-key/index signatures and deterministic rows
+  for ordinary cache hits, metadata upserts, retained legacy/draft layouts,
+  rejected incompatible layouts and an SQLite-supported backup. Compare
+  schema signatures and row content rather than incidental SQL formatting or
+  raw SQLite page bytes. Reference-only backup success is not Rust restore parity.
+- The [M2 export corpus](../../tests/parity/fixtures/reference-m2-export.json)
+  fixes parsed EPUB member order, compression, exact member content with a
+  controlled identifier, language mapping and count/character boundaries.
+  Compare the random wire identifier consistently across package and navigation.
+- The local candidate requires both `BT_RUNTIME_ENGINE=rust-candidate` and
+  `BT_CANDIDATE_STORAGE=isolated-m2`, with an explicitly selected, owned
+  canonical 0700 scratch root. Only an empty root or one bearing its private
+  candidate marker and recognized SQLite artifacts is accepted; one
+  supervisor holds an exclusive root lock. Never point it at a v2 data
+  directory. The default M1 candidate remains storage-free. The M2
+  repository uses one dedicated SQLite worker per reader with eight total
+  active/queued jobs, WAL, a five-second busy timeout and bounded drain,
+  flush and checkpoint on orderly shutdown. New numeric safety caps are
+  candidate-only and require qualification before production profile support.
+  Only token-mode metadata, cleanup and EPUB routes are enabled; actual
+  translation and provider integration remain M3 and external authority,
+  separate cleanup credentials and actual re-login remain M4.
+- Local synthetic cross-engine verification (from the repository root):
+  build `cargo build --locked --manifest-path rust-runtime/Cargo.toml --example m2_roundtrip`
+  and run `sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip`.
+  With an already installed exact reference lock, add `--installed` before
+  `--m2-roundtrip`. The example only opens a fresh marked fixture, retaining
+  durable tenant keys, renewing session material after restore, and comparing
+  logical database content and integrity when Python reopens both copies.
+  For an independent EPUB library read, optionally run
+  `python -m tools.parity.m2_roundtrip --binary rust-runtime/target/debug/examples/m2_roundtrip --reader-python /path/to/reader-venv/bin/python`
+  using the pinned reference interpreter and a separate test-only EbookLib
+  environment. This checks spine, language, title and paragraph order;
+  it does not constitute stock-reader UI or container qualification.
 - Store fixtures in isolated directories; use SQLite-supported backup or
   quiesced snapshot with WAL correctness. No raw copy of a live database;
   no concurrent writers. Test glossary/feedback ownership and visibility

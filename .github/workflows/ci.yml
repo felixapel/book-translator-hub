@@ -91,14 +91,15 @@ jobs:
         # container. These are ephemeral CI tools, not runtime image inputs.
         run: |
           set -e
-          if ! command -v node >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
-            apt-get update && apt-get install -y --no-install-recommends nodejs python3 util-linux
+          if ! command -v node >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! python3 -c "import ensurepip" 2>/dev/null; then
+            apt-get update && apt-get install -y --no-install-recommends nodejs python3 python3-venv util-linux
           fi
           node --version
           python3 --version
           command -v setpriv
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check frozen Rust candidate toolchain and tests
         working-directory: rust-runtime
@@ -110,8 +111,11 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
           cargo build --release --locked --workspace
+          cargo build --locked --example m2_roundtrip
       - name: Check disposable non-root candidate process lifecycle
         run: sh scripts/ci-rust-candidate-smoke.sh
+      - name: Cross-engine synthetic storage and EPUB round-trip
+        run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip
 
   frontend:
     runs-on: ubuntu-latest

@@ -80,6 +80,27 @@ class ExpandedReferenceCorpus(unittest.TestCase):
         self.assertEqual(identities.observe(),
                          json.loads((FIXTURES / 'reference-identities.json').read_text()))
 
+    def test_m2_frozen_persistence_foundation(self):
+        from tools.parity import m2_foundation
+        actual = m2_foundation.observe()
+        self.assertEqual(actual, json.loads((FIXTURES / 'reference-m2-foundation.json').read_text()))
+        self.assertEqual(actual['unicode']['version'], '14.0.0')
+        self.assertTrue(actual['unicode']['casefold'])
+        self.assertEqual(actual['anonymous_subject'], 'legacy-anonymous')
+        self.assertTrue(all(case['subject'].startswith('cwa-session:') for case in actual['opaque_cwa_subjects']))
+
+    def test_m2_frozen_storage_schemas_and_operations(self):
+        from tools.parity import m2_storage
+        actual = m2_storage.observe()
+        self.assertEqual(actual, json.loads((FIXTURES / 'reference-m2-storage.json').read_text()))
+        self.assertEqual(actual['snapshot']['integrity'], 'ok')
+        self.assertEqual(actual['snapshot']['user_version'], 2)
+        self.assertTrue(actual['backup_matches'])
+
+    def test_m2_frozen_epub_and_export_limits(self):
+        from tools.parity import m2_export
+        self.assertEqual(m2_export.observe(), json.loads((FIXTURES / 'reference-m2-export.json').read_text()))
+
     def test_admission_wire_corpus(self):
         from tools.parity import admission
         self.assertEqual(admission.observe(),

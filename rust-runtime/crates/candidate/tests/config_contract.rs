@@ -182,3 +182,60 @@ fn local_launch_gate_requires_opt_in_and_private_empty_data_root() {
     fs::remove_file(marker).unwrap();
     assert!(!format!("{candidate:?}").contains("synthetic-test-token"));
 }
+
+#[test]
+fn m2_storage_is_explicit_and_reopens_only_its_private_marked_root() {
+    let root = Scratch::new();
+    let mut env = Environment::from([
+        ("BT_RUNTIME_ENGINE".into(), "rust-candidate".into()),
+        ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+        ("BT_CANDIDATE_PORT".into(), "19091".into()),
+        (
+            "BT_CANDIDATE_DATA_ROOT".into(),
+            root.0.to_str().unwrap().into(),
+        ),
+        ("BT_CANDIDATE_STORAGE".into(), "isolated-m2".into()),
+    ]);
+    let policy = CandidateConfig::parse(&env).unwrap().m2.unwrap();
+    assert_eq!(policy.store.ttl_days, 90);
+    assert_eq!(policy.store.max_entries, 100000);
+    assert_eq!(policy.store.hit_flush_threshold, 100);
+    assert_eq!(policy.export.total_chars, 1048576);
+    assert_eq!(policy.metadata.glossary_term, 200);
+    for name in [
+        "BT_CACHE_TTL_DAYS",
+        "BT_CACHE_MAX_ENTRIES",
+        "BT_CACHE_HIT_FLUSH_THRESHOLD",
+        "BT_GLOSSARY_MAX_ENTRIES",
+        "BT_GLOSSARY_MAX_TENANT_ENTRIES",
+        "BT_GLOSSARY_MAX_TERM_CHARS",
+        "BT_FEEDBACK_MAX_ENTRIES",
+        "BT_FEEDBACK_MAX_TENANT_ENTRIES",
+        "BT_FEEDBACK_MAX_KEY_CHARS",
+        "BT_MAX_EXPORT_PARAGRAPHS",
+        "BT_MAX_EXPORT_TOTAL_CHARS",
+        "BT_MAX_EXPORT_TITLE_CHARS",
+    ] {
+        for invalid in ["invalid", "0", "-1"] {
+            env.insert(name.into(), invalid.into());
+            assert!(CandidateConfig::parse(&env).is_err(), "{name}: {invalid}");
+        }
+        env.insert(name.into(), "1024".into());
+        // Title's isolated candidate cap is 500.
+        assert_eq!(
+            CandidateConfig::parse(&env).is_ok(),
+            name != "BT_MAX_EXPORT_TITLE_CHARS"
+        );
+        env.remove(name);
+    }
+    let unknown = root.0.join("synthetic-unrelated");
+    fs::write(&unknown, "fixture").unwrap();
+    assert!(CandidateConfig::parse(&env).is_err());
+    assert_eq!(fs::read_to_string(&unknown).unwrap(), "fixture");
+    fs::remove_file(unknown).unwrap();
+    bth_candidate::private_artifacts::initialize_m2_root(&root.0).unwrap();
+    assert!(CandidateConfig::parse(&env).is_ok());
+    env.remove("BT_CANDIDATE_STORAGE");
+    assert!(CandidateConfig::parse(&env).is_err());
+    fs::remove_file(root.0.join("candidate-m2.marker")).unwrap();
+}

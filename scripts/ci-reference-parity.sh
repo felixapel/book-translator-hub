@@ -35,6 +35,12 @@ else
     python_bin="$work/venv/bin/python"
     "$python_bin" -m pip install --require-hashes --only-binary=:all: -r "$work/requirements.txt"
 fi
+if [ "${1:-}" = --m2-roundtrip ]; then
+    shift
+    test "$#" -eq 1
+    "$python_bin" -B -m tools.parity.m2_roundtrip --binary "$1"
+    exit
+fi
 if [ "$#" -ne 0 ]; then
     echo 'unexpected parity gate arguments' >&2
     exit 2

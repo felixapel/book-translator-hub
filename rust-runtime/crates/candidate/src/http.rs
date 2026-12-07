@@ -1,9 +1,10 @@
-//! Candidate-only HTTP shell. Translation, provider, storage and reader authority
-//! remain unavailable; common validation and middleware are independent of them.
+//! Candidate-only HTTP shell. M2 storage is explicit synthetic opt-in;
+//! translation/provider and live reader authorities remain unavailable.
 use crate::{
     admission::{Admission, LocalPrincipal},
-    config::{Config, py_trim},
+    config::{Config, M2Policy, py_trim},
     runtime::Peer,
+    storage_worker::StorageHandle,
 };
 use axum::{
     Json, Router,
@@ -29,6 +30,7 @@ struct AppState {
     config: Config,
     admission: Admission,
     handlers: Arc<Semaphore>,
+    m2: Option<(M2Policy, StorageHandle)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -37,7 +39,11 @@ struct RequestContext {
     principal: Option<LocalPrincipal>,
 }
 
-fn json_error(status: StatusCode, error: impl Into<String>, id: Option<Uuid>) -> Response {
+pub(crate) fn json_error(
+    status: StatusCode,
+    error: impl Into<String>,
+    id: Option<Uuid>,
+) -> Response {
     let mut body = json!({"error": error.into()});
     if let Some(id) = id {
         body["request_id"] = json!(id.to_string());
@@ -264,6 +270,15 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
         let batch = path == "/translate/batch";
         return validate_translation(request, &state.config, context.id, batch).await;
     }
+    if let Some((policy, storage)) = &state.m2
+        && matches!(
+            path,
+            "/export/epub" | "/glossary" | "/feedback" | "/feedback/summary" | "/cache/cleanup"
+        )
+    {
+        return crate::m2_http::dispatch(request, &state.config, *policy, storage, context.id)
+            .await;
+    }
     unavailable(context.id)
 }
 
@@ -274,7 +289,7 @@ fn language_list() -> &'static Vec<String> {
     })
 }
 
-fn validate_languages(data: &Map<String, Value>) -> Result<(), String> {
+pub(crate) fn validate_languages(data: &Map<String, Value>) -> Result<(), String> {
     let source = data
         .get("source_lang")
         .map_or(Some("English"), Value::as_str);
@@ -307,7 +322,7 @@ fn validate_languages(data: &Map<String, Value>) -> Result<(), String> {
     ))
 }
 
-fn validate_scope(data: &Map<String, Value>, max_chars: usize) -> Result<(), String> {
+pub(crate) fn validate_scope(data: &Map<String, Value>, max_chars: usize) -> Result<(), String> {
     for field in ["book_id", "chapter_id"] {
         let raw = data.get(field).map_or(Some("unscoped"), Value::as_str);
         let Some(value) = raw.map(py_trim).filter(|s| !s.is_empty()) else {
@@ -323,7 +338,7 @@ fn validate_scope(data: &Map<String, Value>, max_chars: usize) -> Result<(), Str
     Ok(())
 }
 
-fn body_limit(config: &Config, id: Uuid) -> Response {
+pub(crate) fn body_limit(config: &Config, id: Uuid) -> Response {
     json_error(
         StatusCode::PAYLOAD_TOO_LARGE,
         format!(
@@ -543,8 +558,18 @@ pub fn router(config: Config) -> Router {
         admission: Admission::new(&config),
         config,
         handlers: Arc::new(Semaphore::new(8)),
+        m2: None,
     });
     router_with_state(state)
+}
+
+pub fn router_with_m2(config: Config, policy: M2Policy, storage: StorageHandle) -> Router {
+    router_with_state(Arc::new(AppState {
+        admission: Admission::new(&config),
+        config,
+        handlers: Arc::new(Semaphore::new(8)),
+        m2: Some((policy, storage)),
+    }))
 }
 
 fn router_with_state(state: Arc<AppState>) -> Router {
@@ -575,6 +600,7 @@ mod tests {
             admission: Admission::new(&config),
             config,
             handlers: Arc::new(Semaphore::new(8)),
+            m2: None,
         });
         let occupied = state.handlers.clone().acquire_many_owned(8).await.unwrap();
         let app = router_with_state(state);

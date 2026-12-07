@@ -1,4 +1,9 @@
 //! Reference-compatible token-mode parser and a separate fail-closed local launch gate.
+use crate::{
+    epub::ExportLimits,
+    persistence::Subject,
+    storage::{MetadataLimits, StoreOptions},
+};
 use ipnet::IpNet;
 use serde_json::{Value, json};
 use std::{
@@ -261,6 +266,9 @@ impl Config {
     pub(crate) fn authenticate(&self, presented: &[u8]) -> bool {
         self.token.0.as_bytes().ct_eq(presented).into()
     }
+    pub(crate) fn persisted_subject(&self) -> Subject {
+        Subject::token(&self.token.0)
+    }
 
     /// Stable projection of the implemented reference settings; never serialize the token.
     pub fn reference_projection(&self) -> Value {
@@ -295,6 +303,55 @@ pub struct CandidateConfig {
     pub policy: Config,
     pub listen: SocketAddr,
     pub data_root: PathBuf,
+    pub m2: Option<M2Policy>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct M2Policy {
+    pub store: StoreOptions,
+    pub metadata: MetadataLimits,
+    pub export: ExportLimits,
+}
+impl M2Policy {
+    fn parse(env: &Environment, paragraph_chars: usize) -> Result<Self, ConfigError> {
+        let bounded = |name, default, maximum| {
+            integer(env, name, default).and_then(|value| {
+                if value <= maximum {
+                    Ok(value)
+                } else {
+                    Err(ConfigError(name))
+                }
+            })
+        };
+        Ok(Self {
+            store: StoreOptions {
+                ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
+                max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
+                hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
+                ..StoreOptions::default()
+            },
+            metadata: MetadataLimits {
+                glossary_book: bounded("BT_GLOSSARY_MAX_ENTRIES", 200, 50000)? as i64,
+                glossary_tenant: bounded("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000, 500000)? as i64,
+                glossary_term: bounded("BT_GLOSSARY_MAX_TERM_CHARS", 200, 4096)?,
+                feedback_book: bounded("BT_FEEDBACK_MAX_ENTRIES", 5000, 50000)? as i64,
+                feedback_tenant: bounded("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000, 500000)? as i64,
+                feedback_key: bounded("BT_FEEDBACK_MAX_KEY_CHARS", 128, 4096)?,
+            },
+            export: ExportLimits {
+                paragraphs: bounded("BT_MAX_EXPORT_PARAGRAPHS", 500, 5000)?,
+                paragraph_chars,
+                total_chars: {
+                    let n = bounded("BT_MAX_EXPORT_TOTAL_CHARS", 1048576, 10 * 1048576)?;
+                    if n < 1024 {
+                        return Err(ConfigError("BT_MAX_EXPORT_TOTAL_CHARS"));
+                    }
+                    n
+                },
+                title_chars: bounded("BT_MAX_EXPORT_TITLE_CHARS", 200, 500)?,
+            },
+        })
+    }
 }
 
 impl CandidateConfig {
@@ -349,7 +406,19 @@ impl CandidateConfig {
             ));
         }
         let data_root = PathBuf::from(value(env, "BT_CANDIDATE_DATA_ROOT", ""));
-        validate_root(&data_root)?;
+        let m2 = match value(env, "BT_CANDIDATE_STORAGE", "") {
+            "" => {
+                validate_root(&data_root)?;
+                None
+            }
+            "isolated-m2" => {
+                crate::private_artifacts::validate_m2_root(&data_root).map_err(|_| {
+                    ConfigError("BT_CANDIDATE_DATA_ROOT: marked private synthetic M2 root required")
+                })?;
+                Some(M2Policy::parse(env, policy.max_paragraph_chars)?)
+            }
+            _ => return Err(ConfigError("BT_CANDIDATE_STORAGE: expected isolated-m2")),
+        };
         // Safety envelope for this experimental shell only. The reference
         // parser above still records the wider accepted numeric grammar.
         if policy.max_content_length > 64 * 1024 * 1024
@@ -371,6 +440,7 @@ impl CandidateConfig {
             policy,
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             data_root,
+            m2,
         })
     }
 }
@@ -406,6 +476,19 @@ pub(crate) fn worker_environment(env: &Environment) -> Environment {
         "BT_RUNTIME_ENGINE",
         "BT_CANDIDATE_PORT",
         "BT_CANDIDATE_DATA_ROOT",
+        "BT_CANDIDATE_STORAGE",
+        "BT_CACHE_TTL_DAYS",
+        "BT_CACHE_MAX_ENTRIES",
+        "BT_CACHE_HIT_FLUSH_THRESHOLD",
+        "BT_GLOSSARY_MAX_ENTRIES",
+        "BT_GLOSSARY_MAX_TENANT_ENTRIES",
+        "BT_GLOSSARY_MAX_TERM_CHARS",
+        "BT_FEEDBACK_MAX_ENTRIES",
+        "BT_FEEDBACK_MAX_TENANT_ENTRIES",
+        "BT_FEEDBACK_MAX_KEY_CHARS",
+        "BT_MAX_EXPORT_PARAGRAPHS",
+        "BT_MAX_EXPORT_TOTAL_CHARS",
+        "BT_MAX_EXPORT_TITLE_CHARS",
         "BT_API_TOKEN",
         "BT_AUTH_MODE",
         "BT_ALLOWED_ORIGINS",

@@ -2,7 +2,8 @@
 //! candidate process is started; no operator or production integration.
 use crate::{
     config::{CandidateConfig, Environment, worker_environment},
-    http::{CANDIDATE_VERSION, router},
+    http::{CANDIDATE_VERSION, router, router_with_m2},
+    storage_worker::StorageWorker,
 };
 use axum::{
     Router,
@@ -157,24 +158,42 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
         return Err(io::Error::other("candidate supervisor unavailable"));
     }
     let listener = BoundedListener::bind(config.listen)?;
-    let app = router(config.policy);
+    let mut storage = None;
+    let app = if let Some(policy) = config.m2 {
+        let worker = StorageWorker::start(config.data_root.clone(), policy.store)
+            .await
+            .map_err(|_| io::Error::other("candidate storage initialization failed"))?;
+        let app = router_with_m2(config.policy, policy, worker.handle());
+        storage = Some(worker);
+        app
+    } else {
+        router(config.policy)
+    };
+
     let (tx, rx) = oneshot::channel();
     let server = serve_http(listener, app, rx);
     tokio::pin!(server);
     println!("READY {}", config.listen.port());
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
+    let result = loop {
         tokio::select! {
-            result = &mut server => return result,
+            result = &mut server => break result,
             _ = stop.recv() => {
                 let _ = tx.send(());
-                return timeout(DRAIN, &mut server).await
+                break timeout(DRAIN, &mut server).await
                     .map_err(|_|io::Error::other("candidate graceful drain expired"))?;
             },
             _ = heartbeat.tick() => println!("HEARTBEAT"),
         }
+    };
+    if let Some(worker) = storage {
+        worker
+            .shutdown()
+            .await
+            .map_err(|_| io::Error::other("candidate storage shutdown failed"))?;
     }
+    result
 }
 
 async fn stop_child(child: &mut Child) -> io::Result<()> {
@@ -209,6 +228,19 @@ enum WorkerExit {
 
 pub async fn supervise(config: CandidateConfig, env: Environment) -> io::Result<()> {
     ensure_nonroot()?;
+    let _root_lock = if config.m2.is_some() {
+        crate::private_artifacts::initialize_m2_root(&config.data_root)?;
+        let marker = crate::private_artifacts::owned_file(
+            &config.data_root.join("candidate-m2.marker"),
+            true,
+        )?;
+        marker
+            .try_lock()
+            .map_err(|_| io::Error::other("candidate M2 root already owned"))?;
+        Some(marker)
+    } else {
+        None
+    };
     let mut stop = StopSignals::new()?;
     let watchdog =
         Duration::from_secs_f64((config.policy.request_deadline + 30.0).ceil().max(120.0));
