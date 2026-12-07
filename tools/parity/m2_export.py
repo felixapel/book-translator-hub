@@ -35,9 +35,38 @@ def observe():
         ):
             result = exchange(port, token, 'POST', '/export/epub', payload)
             precedence.append({'id': name, 'json_text': json.dumps(payload), 'status': result['status'], 'error': result['body']['error']})
+        supplemental = []
+        for label, method, path, payload in (
+            ('export-missing-paragraphs', 'POST', '/export/epub', {'title':'T'}),
+            ('export-non-array', 'POST', '/export/epub', {'paragraphs':'nope','title':'T'}),
+            ('export-blank-title', 'POST', '/export/epub', {'paragraphs':['ok'],'title':'  '}),
+            ('export-book-type', 'POST', '/export/epub', {'paragraphs':['ok'],'title':'T','book_id':7}),
+            ('feedback-key-type', 'POST', '/feedback', {'book_id':'acceptance-book','para_key':7,'rating':1}),
+            ('feedback-key-length', 'POST', '/feedback', {'book_id':'acceptance-book','para_key':'a'*129,'rating':1}),
+            ('feedback-key-control', 'POST', '/feedback', {'book_id':'acceptance-book','para_key':'first\nsecond','rating':1}),
+            ('feedback-up', 'POST', '/feedback', {'book_id':'acceptance-book','para_key':'first','rating':'up'}),
+            ('feedback-revote-down', 'POST', '/feedback', {'book_id':'acceptance-book','para_key':'first','rating':'down'}),
+            ('feedback-summary', 'GET', '/feedback/summary?book_id=acceptance-book', None),
+            ('feedback-other-book', 'GET', '/feedback/summary?book_id=other-book', None),
+            ('glossary-put', 'POST', '/glossary', {'book_id':'acceptance-book','source':'Text','target':'Texto'}),
+            ('glossary-other-book', 'GET', '/glossary?book_id=other-book', None),
+        ):
+            supplemental.append({'id':label,'method':method,'path':path,'json':payload,
+                                 'response':exchange(port,token,method,path,payload)})
+        non_json = exchange(port,token,'POST','/export/epub',raw_body='not json',content_type='text/plain')
+        unauthenticated = exchange(port,None,'POST','/export/epub',{'paragraphs':['ok'],'title':'T'})
         if calls:
             raise AssertionError('export used provider')
-    return {**pure, 'wire_limits': cases, 'unicode_validation': precedence}
+    with launch(settings={'BT_RATE_LIMIT_PER_MINUTE':'1'}) as (port, token, calls, _root, _pid):
+        payload = {'paragraphs':['ok'],'title':'T'}
+        if exchange(port, token, 'POST', '/export/epub', payload)['status'] != 200:
+            raise AssertionError('ordinary accepted export failed')
+        rate_limited = exchange(port, token, 'POST', '/export/epub', payload)
+        if calls:
+            raise AssertionError('export used provider')
+    return {**pure, 'wire_limits': cases, 'unicode_validation': precedence,
+            'supplemental_json': supplemental, 'non_json': non_json,
+            'unauthenticated': unauthenticated, 'rate_limited': rate_limited}
 
 
 def extract():

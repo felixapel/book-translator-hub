@@ -22,12 +22,14 @@ FIXTURES = Path(__file__).resolve().parents[2] / 'tests/parity/fixtures'
 
 
 @contextmanager
-def launch(binary, root, token):
+def launch(binary, root, token, *, api_rate=None):
     port = fixture_port()
     env = {'PATH': os.defpath, 'HOME': str(root), 'LANG': 'C.UTF-8',
            'BT_RUNTIME_ENGINE': 'rust-candidate', 'BT_CANDIDATE_STORAGE': 'isolated-m2',
            'BT_CANDIDATE_PORT': str(port), 'BT_CANDIDATE_DATA_ROOT': str(root),
            'BT_API_TOKEN': token}
+    if api_rate is not None:
+        env['BT_RATE_LIMIT_PER_MINUTE'] = str(api_rate)
     with tempfile.TemporaryFile() as stderr:
         process = subprocess.Popen([str(binary), 'serve'], cwd=root, env=env,
                                    stdout=subprocess.PIPE, stderr=stderr, start_new_session=True)
@@ -54,8 +56,8 @@ def launch(binary, root, token):
                 raise AssertionError(f'M2 shutdown exited {process.returncode}')
 
 
-def compare(port, token, method, path, payload, expected):
-    status, body, headers = exchange(port, method, path, token, payload)
+def compare(port, token, method, path, payload, expected, **kwargs):
+    status, body, headers = exchange(port, method, path, token, payload, **kwargs)
     if isinstance(body, dict) and 'request_id' in body:
         body['request_id'] = '<request-id>'
     actual = {'status': status, 'body': body,
@@ -150,6 +152,11 @@ def observe(binary):
             for case in exports['unicode_validation']:
                 actual = epub(first.port, token, json.loads(case['json_text']))
                 assert actual[:2] == (case['status'], case['error']), case['id']
+            for case in exports['supplemental_json']:
+                compare(first.port, token, case['method'],case['path'],case['json'],case['response'])
+            compare(first.port, token, 'POST','/export/epub',None,exports['non_json'],
+                    raw_body='not json', content_type='text/plain')
+            compare(first.port, None, 'POST','/export/epub',{'paragraphs':['ok'],'title':'T'},exports['unauthenticated'])
             call('cleanup', 'POST', '/cache/cleanup', {'days': 3650})
         # A full orderly stop/reopen uses exactly the same owned private root.
         with launch(binary, roots[0], token) as first:
@@ -157,6 +164,12 @@ def observe(binary):
             call('feedback_summary', 'GET', summary)
             call('glossary_delete', 'DELETE', '/glossary', {'book_id': book, 'source': 'STRASSE'})
             call('glossary_after_delete', 'GET', glossary)
+        rate_root = Path(directory) / 'rate'
+        rate_root.mkdir(mode=0o700)
+        with launch(binary, rate_root, token, api_rate=1) as limited:
+            payload = {'paragraphs':['ok'],'title':'T'}
+            assert epub(limited.port, token, payload)[0] == 200
+            compare(limited.port, token,'POST','/export/epub',payload,exports['rate_limited'])
         for root in roots:
             assert (root / 'candidate-m2.marker').is_file()
             with sqlite3.connect(f'file:{root}/translations.db?mode=ro', uri=True) as db:

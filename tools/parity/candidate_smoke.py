@@ -73,17 +73,21 @@ def keepalive_observation(port):
         connection.close()
 
 
-def exchange(port, method, path, token=None, payload=None, origin=None):
+def exchange(port, method, path, token=None, payload=None, origin=None, *, raw_body=None, content_type=None):
     headers = {}
     if token:
         headers['X-BT-Token'] = token
     if origin:
         headers['Origin'] = origin
+    if payload is not None and raw_body is not None:
+        raise ValueError('choose JSON or raw fixture body')
     if payload is not None:
-        headers['Content-Type'] = 'application/json'
+        headers['Content-Type'] = content_type or 'application/json'
+    elif content_type is not None:
+        headers['Content-Type'] = content_type
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
     try:
-        connection.request(method, path, body=None if payload is None else json.dumps(payload), headers=headers)
+        connection.request(method, path, body=raw_body if raw_body is not None else None if payload is None else json.dumps(payload), headers=headers)
         response = connection.getresponse()
         raw = response.read(1_048_577)
         if len(raw) > 1_048_576:

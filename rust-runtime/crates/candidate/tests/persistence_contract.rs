@@ -271,3 +271,48 @@ fn frozen_metadata_text_and_filename_validation() {
         }
     }
 }
+
+#[test]
+fn durable_subject_namespace_changes_with_reader_and_retained_key() {
+    let material = sha256_bytes("synthetic-retained-key");
+    let changed_key = sha256_bytes("synthetic-independent-key");
+    let authority = "http://reader.example.test/api/Account";
+    let equivalent = "HTTP://READER.EXAMPLE.TEST:80/api/Account";
+    let other = "http://other-reader.example.test/api/Account";
+    fn reader(authority: &str, key: &[u8; 32]) -> Subject {
+        Subject::reader_verified("kavita", authority, "fixture-user", key).unwrap()
+    }
+    fn cwa(authority: &str, key: &[u8; 32]) -> Subject {
+        Subject::cwa_user_verified(authority, "fixture-user", key).unwrap()
+    }
+    for family in [reader as fn(&str, &[u8; 32]) -> Subject, cwa] {
+        let base = family(authority, &material);
+        assert_eq!(base.as_str(), family(equivalent, &material).as_str());
+        assert_ne!(base.as_str(), family(other, &material).as_str());
+        assert_ne!(base.as_str(), family(authority, &changed_key).as_str());
+        assert_eq!(
+            family("http://[2001:db8::1]/api/Account", &material).as_str(),
+            family("HTTP://[2001:DB8::1]:80/api/Account", &material).as_str()
+        );
+    }
+}
+
+#[test]
+fn glossary_empty_and_matched_term_contracts() {
+    use bth_candidate::persistence::{glossary_prompt_block, normalized_glossary};
+    let terms = vec![
+        ("Aardvark".into(), "unrelated".into()),
+        ("warp".into(), "curvatura".into()),
+    ];
+    assert_eq!(
+        normalized_glossary(&terms, Some("Warp now"), 1).unwrap(),
+        vec![("warp".into(), "curvatura".into())]
+    );
+    assert_eq!(glossary_prompt_block(&[], 50).unwrap(), "");
+    assert!(
+        glossary_prompt_block(&[("Starship".into(), "Nave estelar".into())], 50)
+            .unwrap()
+            .contains("- {\"source\": \"Starship\", \"target\": \"Nave estelar\"}")
+    );
+    assert!(normalized_glossary(&[(" ".into(), "term".into())], None, 50).is_err());
+}

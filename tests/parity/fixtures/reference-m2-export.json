@@ -256,6 +256,301 @@
     "Yoruba": "yo",
     "Zulu": "zu"
   },
+  "non_json": {
+    "body": {
+      "error": "Request body must be a JSON object"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 400
+  },
+  "rate_limited": {
+    "body": {
+      "error": "rate_limited",
+      "request_id": "<request-id>",
+      "retry_after": 10,
+      "retry_safe": true,
+      "scope": "api_admission"
+    },
+    "headers": {
+      "Content-Type": "application/json",
+      "Retry-After": "10"
+    },
+    "status": 429
+  },
+  "supplemental_json": [
+    {
+      "id": "export-missing-paragraphs",
+      "json": {
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-non-array",
+      "json": {
+        "paragraphs": "nope",
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-blank-title",
+      "json": {
+        "paragraphs": [
+          "ok"
+        ],
+        "title": "  "
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'title' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-book-type",
+      "json": {
+        "book_id": 7,
+        "paragraphs": [
+          "ok"
+        ],
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-type",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": 7,
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key must be a string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-length",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key exceeds the 128-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-control",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first\nsecond",
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key contains control characters"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-up",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first",
+        "rating": "up"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "feedback": {
+            "para_key": "first",
+            "rating": 1
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-revote-down",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first",
+        "rating": "down"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "feedback": {
+            "para_key": "first",
+            "rating": -1
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-summary",
+      "json": null,
+      "method": "GET",
+      "path": "/feedback/summary?book_id=acceptance-book",
+      "response": {
+        "body": {
+          "request_id": "<request-id>",
+          "summary": {
+            "down": 1,
+            "score": -1,
+            "total": 1,
+            "up": 0
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-other-book",
+      "json": null,
+      "method": "GET",
+      "path": "/feedback/summary?book_id=other-book",
+      "response": {
+        "body": {
+          "request_id": "<request-id>",
+          "summary": {
+            "down": 0,
+            "score": 0,
+            "total": 0,
+            "up": 0
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "glossary-put",
+      "json": {
+        "book_id": "acceptance-book",
+        "source": "Text",
+        "target": "Texto"
+      },
+      "method": "POST",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "entry": {
+            "source": "Text",
+            "target": "Texto"
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "glossary-other-book",
+      "json": null,
+      "method": "GET",
+      "path": "/glossary?book_id=other-book",
+      "response": {
+        "body": {
+          "entries": [],
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "unauthenticated": {
+    "body": {
+      "error": "unauthorized",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 401
+  },
   "unicode_validation": [
     {
       "error": "Paragraph 0 contains invalid Unicode",

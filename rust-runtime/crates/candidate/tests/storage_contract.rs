@@ -368,7 +368,26 @@ fn frozen_legacy_layouts_are_preserved_or_rejected_without_schema_change() {
             case["id"]
         );
         match result {
-            Ok(store) => store.close(stamp()).unwrap(),
+            Ok(mut store) => {
+                let scope = CacheScope::try_from(
+                    serde_json::from_value::<ScopeInput>(f["scope"].clone()).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    store
+                        .get(
+                            "Synthetic old source",
+                            "English",
+                            "Spanish",
+                            &scope,
+                            false,
+                            stamp()
+                        )
+                        .unwrap(),
+                    None
+                );
+                store.close(stamp()).unwrap()
+            }
             Err(e) => assert_eq!(e.to_string(), case["diagnostic"]),
         }
         assert_eq!(schema_snapshot(&path), case["after"], "{}", case["id"]);
@@ -566,6 +585,10 @@ fn private_key_modes_and_restore() {
             assert_eq!(m.len(), 32);
             assert_eq!(m.nlink(), 1);
         }
+        assert_eq!(
+            load_or_create_key(&root.0, KeyKind::ReaderSession, group).unwrap(),
+            session
+        );
         fs::remove_file(root.0.join("reader_session_key")).unwrap();
         assert_ne!(
             load_or_create_key(&root.0, KeyKind::ReaderSession, group).unwrap(),
@@ -816,4 +839,291 @@ fn logical_stats_excludes_expired_rows_without_pruning() {
         .unwrap();
     assert_eq!(count, 2);
     store.close(later).unwrap();
+}
+
+#[test]
+fn retained_group_readable_durable_keys_remain_stable_in_private_root() {
+    use bth_candidate::private_artifacts::{KeyKind, load_or_create_key};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root = Scratch::new();
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o2750)).unwrap();
+    let tenant = load_or_create_key(&root.0, KeyKind::ReaderTenant, true).unwrap();
+    let cwa = load_or_create_key(&root.0, KeyKind::CwaTenant, true).unwrap();
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        tenant,
+        load_or_create_key(&root.0, KeyKind::ReaderTenant, false).unwrap()
+    );
+    assert_eq!(
+        cwa,
+        load_or_create_key(&root.0, KeyKind::CwaTenant, false).unwrap()
+    );
+    for name in ["tenant_key", "cwa_tenant_key"] {
+        assert_eq!(
+            fs::metadata(root.0.join(name)).unwrap().mode() & 0o7777,
+            0o640
+        );
+    }
+}
+
+#[test]
+fn independent_reader_roots_have_distinct_durable_subjects_and_validate_key_length() {
+    use bth_candidate::persistence::Subject;
+    use bth_candidate::private_artifacts::{KeyKind, load_or_create_key, load_reader_keys};
+    use std::os::unix::fs::PermissionsExt;
+    let one = Scratch::new();
+    let two = Scratch::new();
+    let (_, first) = load_reader_keys(&one.0, false).unwrap();
+    let (_, second) = load_reader_keys(&two.0, false).unwrap();
+    let subject = |key: &[u8; 32]| {
+        Subject::reader_verified(
+            "kavita",
+            "http://reader.example.test/api/Account",
+            "fixture-user",
+            key,
+        )
+        .unwrap()
+    };
+    assert_ne!(subject(&first).as_str(), subject(&second).as_str());
+    let path = two.0.join("tenant_key");
+    fs::write(&path, b"incomplete synthetic data").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(load_or_create_key(&two.0, KeyKind::ReaderTenant, false).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"incomplete synthetic data");
+    assert_eq!(load_reader_keys(&one.0, false).unwrap().1, first);
+}
+
+#[test]
+fn cache_batch_expiration_reasoning_and_buffered_hit_semantics() {
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope = CacheScope::try_from(
+        serde_json::from_value::<ScopeInput>(fixture["scope"].clone()).unwrap(),
+    )
+    .unwrap();
+    let root = Scratch::new();
+    let mut store = Store::open(
+        &root.0,
+        StoreOptions {
+            ttl_days: 1,
+            ..StoreOptions::default()
+        },
+        stamp(),
+    )
+    .unwrap();
+    let entry = |text, translation| CacheEntry {
+        text,
+        source: "English",
+        target: "Spanish",
+        translation,
+        scope: &scope,
+    };
+    store
+        .put_many(
+            &[
+                entry("hello", "<think>synthetic explanation</think>\nHola"),
+                entry(
+                    "<think>literal source</think> Bye",
+                    "<think>literal translation</think> Adiós",
+                ),
+                entry("normal", "normal translation"),
+            ],
+            stamp(),
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .get("hello", "English", "Spanish", &scope, true, stamp())
+            .unwrap(),
+        None
+    );
+    let literal = "<think>literal source</think> Bye";
+    assert_eq!(
+        store
+            .get_many(
+                &[
+                    ("hello", "English", "Spanish", &scope),
+                    (literal, "English", "Spanish", &scope),
+                    ("normal", "English", "Spanish", &scope)
+                ],
+                true,
+                stamp()
+            )
+            .unwrap(),
+        vec![
+            None,
+            Some("<think>literal translation</think> Adiós".into()),
+            Some("normal translation".into())
+        ]
+    );
+    let db = rusqlite::Connection::open(root.0.join("translations.db")).unwrap();
+    let hits = || {
+        db.query_row("SELECT SUM(hit_count) FROM translations_v2", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(hits(), 0, "reads must not write counters before flush");
+    assert_eq!(store.flush_hits(stamp()).unwrap(), 2);
+    assert_eq!(hits(), 2);
+    let later = stamp() + TimeDelta::days(2);
+    assert_eq!(
+        store
+            .get_many(
+                &[
+                    ("hello", "English", "Spanish", &scope),
+                    (literal, "English", "Spanish", &scope),
+                    ("normal", "English", "Spanish", &scope)
+                ],
+                false,
+                later
+            )
+            .unwrap(),
+        vec![None, None, None]
+    );
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM translations_v2", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    store.close(later).unwrap();
+}
+
+#[test]
+fn persisted_cache_bytes_and_owned_database_modes() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut raw: ScopeInput = serde_json::from_value(fixture["scope"].clone()).unwrap();
+    raw.tenant = "synthetic-private-tenant-203".into();
+    raw.book_id = "synthetic-private-book-309".into();
+    raw.chapter_id = "synthetic-private-chapter-421".into();
+    let scope = CacheScope::try_from(raw.clone()).unwrap();
+    let source = "synthetic source not persisted 999";
+    for (group, root_mode, db_mode) in [(false, 0o700, 0o600), (true, 0o2750, 0o640)] {
+        let root = Scratch::new();
+        fs::set_permissions(&root.0, fs::Permissions::from_mode(root_mode)).unwrap();
+        let mut store = Store::open(
+            &root.0,
+            StoreOptions {
+                operator_group: group,
+                ..StoreOptions::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+        store
+            .put_many(
+                &[CacheEntry {
+                    text: source,
+                    source: "English",
+                    target: "Spanish",
+                    translation: "Texto",
+                    scope: &scope,
+                }],
+                stamp(),
+            )
+            .unwrap();
+        store
+            .put_glossary(
+                &raw.tenant,
+                &raw.book_id,
+                "fixture term",
+                "fixture translation",
+                &MetadataLimits::default(),
+                stamp(),
+            )
+            .unwrap();
+        store
+            .put_feedback(
+                &raw.tenant,
+                &raw.book_id,
+                "fixture paragraph",
+                1,
+                &MetadataLimits::default(),
+                stamp(),
+            )
+            .unwrap();
+        assert_eq!(fs::metadata(&root.0).unwrap().mode() & 0o7777, root_mode);
+        for name in [
+            "translations.db",
+            "translations.db-wal",
+            "translations.db-shm",
+        ] {
+            assert_eq!(
+                fs::metadata(root.0.join(name)).unwrap().mode() & 0o777,
+                db_mode,
+                "{name}"
+            );
+        }
+        store.close(stamp()).unwrap();
+        let bytes = fs::read(root.0.join("translations.db")).unwrap();
+        for value in [
+            source,
+            raw.tenant.as_str(),
+            raw.book_id.as_str(),
+            raw.chapter_id.as_str(),
+        ] {
+            assert!(
+                !bytes.windows(value.len()).any(|w| w == value.as_bytes()),
+                "raw identifier or source persisted"
+            );
+        }
+    }
+}
+
+#[test]
+fn alternate_unsupported_schema_shapes_preserve_original_layout() {
+    let v1 = "CREATE TABLE translations (cache_key TEXT PRIMARY KEY,source_text TEXT NOT NULL,source_lang TEXT NOT NULL,target_lang TEXT NOT NULL,translated_text TEXT NOT NULL,model TEXT NOT NULL,created_at TEXT NOT NULL,hit_count INTEGER NOT NULL DEFAULT 0);";
+    let v2 = "CREATE TABLE translations_v2 (cache_key TEXT PRIMARY KEY,tenant_hash TEXT NOT NULL,book_hash TEXT NOT NULL,chapter_hash TEXT NOT NULL,context_hash TEXT NOT NULL,source_lang TEXT NOT NULL,target_lang TEXT NOT NULL,translated_text TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,prompt_hash TEXT NOT NULL,protocol_version TEXT NOT NULL,created_at TEXT NOT NULL,last_accessed_at TEXT NOT NULL,hit_count INTEGER NOT NULL DEFAULT 0);";
+    for sql in [
+        v1.replace(" PRIMARY KEY", ""),
+        v2.replace(" PRIMARY KEY", ""),
+        v2.replace(
+            "tenant_hash TEXT NOT NULL",
+            "source_text TEXT NOT NULL,tenant_hash TEXT NOT NULL",
+        ),
+        v2.replace(" PRIMARY KEY", "").replace(
+            "DEFAULT 0);",
+            "DEFAULT 0, PRIMARY KEY(cache_key,tenant_hash));",
+        ),
+        // Accepted draft renames are transactional even if a later schema validation fails.
+        format!(
+            "{}{}CREATE TABLE glossary_v1 (source_text TEXT);",
+            v1.replace("translations (", "translations_v1 ("),
+            v2.replace("translations_v2 (", "translations (")
+        ),
+    ] {
+        let root = Scratch::new();
+        let path = root.0.join("translations.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&sql).unwrap();
+        drop(conn);
+        let before = schema_snapshot(&path);
+        assert!(Store::open(&root.0, options(), stamp()).is_err());
+        assert_eq!(schema_snapshot(&path), before);
+    }
+    let root = Scratch::new();
+    let path = root.0.join("translations.db");
+    fs::write(&path, b"synthetic non-SQLite content").unwrap();
+    for _ in 0..2 {
+        assert!(Store::open(&root.0, options(), stamp()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"synthetic non-SQLite content");
+    }
+}
+
+#[test]
+fn invalid_private_root_leaves_key_files_uncreated() {
+    use bth_candidate::private_artifacts::{KeyKind, load_or_create_key};
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch::new();
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o500)).unwrap();
+    for kind in [
+        KeyKind::ReaderSession,
+        KeyKind::ReaderTenant,
+        KeyKind::CwaTenant,
+    ] {
+        assert!(load_or_create_key(&root.0, kind, false).is_err());
+        assert!(!root.0.join(kind.filename()).exists());
+    }
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o700)).unwrap();
 }
