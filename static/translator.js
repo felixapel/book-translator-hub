@@ -3491,6 +3491,17 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         return start.cfi || start.href || start.index || null;
     }
 
+    function currentEpubLocationIdentity(rendition) {
+        // Stock epub.js exposes the rendition before its manager/view is
+        // ready. Location reads can throw during startup and layout changes;
+        // a missing identity is already handled by the event reconciliation.
+        try {
+            return epubLocationIdentity(rendition.currentLocation?.());
+        } catch (e) {
+            return null;
+        }
+    }
+
     function attachEpubHooks() {
         if (READER_TYPE !== 'cwa') return;
         const rendition = window.reader && window.reader.rendition;
@@ -3498,14 +3509,12 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             if (hookedEpubRendition === rendition) return;
             hookedEpubRendition = rendition;
             epubRenditionHooksActive = typeof rendition.on === 'function';
-            lastEpubLocationIdentity = epubLocationIdentity(
-                rendition.currentLocation && rendition.currentLocation()
-            );
+            lastEpubLocationIdentity = currentEpubLocationIdentity(rendition);
             if (!epubRenditionHooksActive) return;
             rendition.on('relocated', (location) => {
                 if (hookedEpubRendition !== rendition) return;
                 const identity = epubLocationIdentity(location)
-                    || epubLocationIdentity(rendition.currentLocation && rendition.currentLocation());
+                    || currentEpubLocationIdentity(rendition);
                 const token = pendingAnchorRelocation;
                 pendingAnchorRelocation = null;
                 const tokenIframe = token && getReaderIframe();
@@ -3532,9 +3541,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             });
             rendition.on('rendered', () => {
                 if (hookedEpubRendition !== rendition) return;
-                const identity = epubLocationIdentity(
-                    rendition.currentLocation && rendition.currentLocation()
-                );
+                const identity = currentEpubLocationIdentity(rendition);
                 if (!readerRouteActive || translationMode === 'off') {
                     if (identity !== null) lastEpubLocationIdentity = identity;
                     return;

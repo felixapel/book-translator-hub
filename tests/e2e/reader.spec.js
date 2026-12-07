@@ -25,6 +25,49 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
+test('CWA hooks and lifecycle initialize before epub.js can report a location', async ({ page }) => {
+    const failures = observeBrowserFailures(page);
+    await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+        translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+    } }));
+    await page.addInitScript(() => {
+        if (window !== window.top) return;
+        window.fixtureLocationReady = false;
+        window.fixtureEpubHooks = {};
+        window.fixtureEpubSubscriptions = [];
+        window.reader = { rendition: {
+            currentLocation() {
+                if (!window.fixtureLocationReady) throw new TypeError('epub.js manager is not ready');
+                return { start: { href: 'chapter.xhtml', cfi: 'epubcfi(/6/2!/4/2)' } };
+            },
+            on(name, callback) {
+                window.fixtureEpubSubscriptions.push(name);
+                window.fixtureEpubHooks[name] = callback;
+            },
+        } };
+    });
+    await page.goto('/read/42');
+    await expect(page.locator('#bt-bar')).toBeVisible();
+    expect(failures).toEqual([]);
+    expect(await page.evaluate(() => window.fixtureEpubSubscriptions)).toEqual(['relocated', 'rendered']);
+    // The stock reader can emit either callback before its manager is ready.
+    await page.evaluate(() => {
+        window.fixtureEpubHooks.rendered();
+        window.fixtureEpubHooks.relocated({});
+        window.fixtureLocationReady = true;
+        window.fixtureEpubHooks.relocated({ start: { href: 'chapter.xhtml', cfi: 'epubcfi(/6/2!/4/2)' } });
+    });
+    await page.locator('#bt-toggle').click();
+    await expect(page.frameLocator('#viewer iframe').locator('#paragraph-one .bt-translation')).toBeVisible();
+    // A thrown location lookup must not prevent init() registering pageshow.
+    await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', 'off');
+    expect(await page.evaluate(() => window.fixtureEpubSubscriptions)).toEqual(['relocated', 'rendered']);
+    expect(failures).toEqual([]);
+});
+
 test('reader startup and controls work when browser storage is denied', async ({ page }) => {
     await page.addInitScript(() => {
         Object.defineProperty(window, 'localStorage', {
