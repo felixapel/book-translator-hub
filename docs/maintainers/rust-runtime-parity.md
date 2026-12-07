@@ -1,6 +1,6 @@
 # Rust runtime parity contract
 
-This guide defines the evidence model for the proposed incremental migration,
+This guide defines the evidence model for the approved incremental migration,
 not a change to supported deployment behavior. See
 [ADR-022](../decisions/ADR-022-incremental-rust-runtime.md). The Python v2.5.3
 reference is commit `ddcaa33fe59b3e2785658202a48a308776c4b0d0`; candidate
@@ -295,7 +295,7 @@ unless a prerequisite upgrade/deprecation policy is explicitly approved.
 
 | Gate | Required before proceeding |
 |---|---|
-| M0 | Reference harness and core positive/negative, state/journal/config/identity corpora; complete surface/case inventory with fixture sources, verification methods and milestone ownership; baseline cohorts and reference reachability; independent review and approval of proposed ADR and decisions |
+| M0 | Reference harness and core positive/negative, state/journal/config/identity corpora; complete surface/case inventory with fixture sources, verification methods and milestone ownership; baseline cohorts and reference reachability; independent review and approval of ADR and decisions |
 | M1 | Locked candidate shell, validation parity, admission/supervision decision, cold build feasibility and distribution fallback |
 | M2 | Durable identity, byte encoding and storage/export round-trip including backup/restore |
 | M3 | All current provider/translation/stream behaviors and bounded failure; distinguish external vs offline evidence |
@@ -306,9 +306,9 @@ unless a prerequisite upgrade/deprecation policy is explicitly approved.
 | M7 | All candidate gates, independent reviews and release/maintenance policy before immutable stable promotion |
 | M6b | Separately qualified compiled operator |
 
-The [proposed M0 decision matrix](../decisions/ADR-022-incremental-rust-runtime.md#proposed-m0-decision-matrix)
-states recommended supervision/admission, legacy scope, cold-build cohort
-and fallback, v2 maintenance and untagged candidate policy for owner approval.
+The [accepted M0 decision matrix](../decisions/ADR-022-incremental-rust-runtime.md#m0-decision-matrix)
+states the approved supervision/admission, legacy scope, cold-build cohort
+and fallback, v2 maintenance and untagged candidate policy.
 The candidate toolchain and dependency policy must still be measured in M1.
 Do not equate source-only fixture or calibration evidence with container,
 physical-host, or actual image parity.
@@ -358,10 +358,9 @@ cold-build qualification and locked candidate dependency set are M1 exit
 criteria, not source-only evidence that the spike has already succeeded.
 
 No physical runtime/image or Rust-engine verification is implied by the
-source corpora. The remaining M0 gates still include independent review of
-the exact revision, baseline/reference reachability acceptance and approval
-of ADR-022's policy matrix. Passing a local script does not satisfy these
-gates or authorize M1.
+source corpora. The owner accepted the M0 source-only baseline and policy
+matrix after independent review and reconciliation. This acceptance does
+not satisfy M1 entry gates or qualify the candidate.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
