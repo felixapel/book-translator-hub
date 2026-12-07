@@ -99,6 +99,16 @@ versions and actual distribution choice remain conditional on the M1
 measured build spike. No owner approval of production changes is inferred
 from adding this proposal.
 
+The owner approved staged reference-fixture extraction as described in the
+[parity guide](../maintainers/rust-runtime-parity.md#staged-extraction-and-residual-acceptance-gates).
+M0 must inventory the remaining assertions, assign fixture sources and
+verification methods, and review the core corpus and its explicit gaps.
+Extract the remaining equivalent assertions before the affected candidate
+behavior is implemented; shared contracts are due at their first use.
+The M2 identity registry entry gate and all subsequent parity/acceptance
+gates remain unchanged. This sequencing decision does not accept the
+policy matrix or change the status of this ADR.
+
 ## Alternatives considered
 
 - Full Rust rewrite for v3.0: higher coupling between runtime and installer,
@@ -116,7 +126,7 @@ existing supported deployment and legacy schema readers until an explicit,
 reviewed policy changes them.
 
 This record does not supersede any accepted ADR while Proposed. Before M1,
-resolve the full contract ledger, fixture and baseline acceptance, legacy
+resolve the full contract ledger, staged fixture and baseline acceptance, legacy
 support scope, release maintenance window and policy, distribution fallback
 and minimum host envelope, and admission/supervision decision. Obtain fresh
 independent runtime/storage, provider/API and operator/release reviews.

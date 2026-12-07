@@ -109,7 +109,10 @@ authentication, 403 origin rejection, 404/405 framework errors, 409 stale
 policy, 413 limits, 429 admission and retry hints, 503 bounded/unavailable
 work, plus provider-specific and stream-terminal cases from existing tests.
 Do not infer a generic error mapping when the reference distinguishes them.
-The remaining per-route exact negative schemas and precedence fixtures must still be reviewed before M1; partial fixtures are not authority to tighten behavior.
+Review the negative schemas and precedence inventory before M1. Extract
+remaining assertions before implementing the affected candidate surface,
+under the milestone assignments below; partial fixtures are not authority
+to tighten behavior.
 
 The [validation corpus](../../tests/parity/fixtures/reference-validation.json)
 pins ordinary invalid input/size/stale-policy responses from the actual
@@ -137,8 +140,10 @@ errors for the existing wire shape.
 Reference parsers: `envconfig.py`, `translator.py`, `server.py`,
 `auth.py`, `reader_session.py`, `cache.py`, `glossary.py`, `feedback.py`,
 `proxy/render_config.py`, `hub_runtime.py`, `btctl_core.py`, and managed
-example environments. M0 must freeze all defaults, aliases, accepted and
-rejected values, normalized config, and inter-setting constraints. The
+example environments. Inventory all defaults, aliases, accepted and rejected
+values, normalized config, and inter-setting constraints in M0. Freeze
+remaining parser cases before implementing the affected candidate settings.
+The
 [fresh-process configuration corpus](../../tests/parity/fixtures/reference-configuration.json)
 captures defaults and startup errors for literal numeric readers, local
 endpoint aliases/precedence, exact CORS parsing, limits and inter-setting
@@ -251,7 +256,7 @@ unless a prerequisite upgrade/deprecation policy is explicitly approved.
 
 | Gate | Required before proceeding |
 |---|---|
-| M0 | Complete per-surface negative/positive contract and exact state/journal/config/identity corpus; baseline cohorts and reference reachability; approve proposed ADR and decisions |
+| M0 | Reference harness and core positive/negative, state/journal/config/identity corpora; complete surface/case inventory with fixture sources, verification methods and milestone ownership; baseline cohorts and reference reachability; independent review and approval of proposed ADR and decisions |
 | M1 | Locked candidate shell, validation parity, admission/supervision decision, cold build feasibility and distribution fallback |
 | M2 | Durable identity, byte encoding and storage/export round-trip including backup/restore |
 | M3 | All current provider/translation/stream behaviors and bounded failure; distinguish external vs offline evidence |
@@ -269,22 +274,38 @@ The candidate toolchain and dependency policy must still be measured in M1.
 Do not equate source-only fixture or calibration evidence with container,
 physical-host, or actual image parity.
 
-### Residual acceptance decisions
+### Staged extraction and residual acceptance gates
 
-The source-only reference corpora and test inventory are reproducible, but
-full M0 acceptance is not automatic. Ask the owner to explicitly accept or
-reject milestone-owned extraction of the remaining cases named in the
-ledger; do not reclassify them as portable evidence without equivalent
-assertions. In particular, the literal configuration registry identifies
-unexercised/partially exercised settings, including dynamic environment
-families and shell startup, while the native authority, exact multi-fault
-precedence, provider timeout, client disconnect, recovery and cross-engine
-data cases retain their existing reference fixture sources and later
-qualification lanes. An owner who requires each replacement extracted
-before M1 must keep M0 open until the corresponding fixtures exist. There
-is no physical runtime/image or Rust-engine verification from the source
-corpora. Review the exact final revision independently before accepting
-ADR-022; do not infer approval from a local commit or a passing script.
+The owner approved milestone-owned extraction of the remaining reference
+cases rather than requiring every portable fixture in M0. This is a change
+in sequencing, not a waiver of behavioral assertions or a declaration of
+M0 acceptance. The case ledger, external gate ledger and configuration
+registry remain the assignment sources. Existing Python fixture references
+are not portable candidate evidence. Do not mark a replacement as covered
+until an equivalent observable assertion exists.
+
+- Extract positive/negative input, configuration, error precedence and
+  admission cases before implementing the corresponding candidate behavior,
+  with the M1 shell cases required at M1 entry. Review shared contracts at
+  the first milestone using them, even when a ledger entry names multiple
+  milestones or a later qualification lane.
+- Complete the persisted subject/authority/key and text/encoding vector
+  registry before M2; qualify actual cross-engine round-trip, re-login,
+  file hardening, backup and restore in M2 and the associated auth gates.
+- Extract the remaining provider/consent and translation cases (including
+  grouped recovery, timeouts and disconnects) before their M3 slices;
+  complete the defensive auth/session/origin/proxy cases before their M4
+  slices. Keep all original assertions and the existing evidence lanes.
+- Qualify the exact local image ABI and operator/state/recovery contracts
+  at M4.5/M6a; finish shell startup, role and stock-reader/container gates
+  at M5. Later qualification never permits an earlier shared interface to
+  change without its reference contract.
+
+No physical runtime/image or Rust-engine verification is implied by the
+source corpora. The remaining M0 gates still include independent review of
+the exact revision, baseline/reference reachability acceptance and approval
+of ADR-022's policy matrix. Passing a local script does not satisfy these
+gates or authorize M1.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
