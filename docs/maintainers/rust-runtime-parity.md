@@ -32,6 +32,13 @@ operator and release script gate with its candidate milestone. Rerun with
 the actual candidate and stock readers in addition to existing mocked API
 browser tests.
 
+The `first_required` column is checked against the explicit
+[shared-contract entry list](../../tests/parity/fixtures/reference-first-use.json)
+and each case's qualification milestone. The reference inventory runs static
+discovery and both synthetic script checks from the pinned archive, rejects
+failed script checks, and checks the complete case identities. This is not
+an assertion that the listed replacements are already extracted.
+
 ### Reproduce the reference corpus
 
 Use a Linux development host, Python 3.11 and the project's hashed dependency lock. The source runner checks the pinned installed dependency versions and Unicode database; calibration output records actual Python patch, SQLite and host provenance. The launcher uses POSIX descriptor passing; the benchmark reads Linux
@@ -44,9 +51,7 @@ calibration under the default limits, not a capacity test.
 ```bash
 python3.11 -m unittest discover -s tests/parity -t .
 python3.11 -m tools.parity.reference --check tests/parity/fixtures/reference-http.json
-python3.11 -m tests.python.test_translation > /tmp/bth-translation.log 2>&1
-python3.11 -m tests.python.test_hardening > /tmp/bth-hardening.log 2>&1
-python3.11 -m tools.parity.inventory --translation-log /tmp/bth-translation.log --hardening-log /tmp/bth-hardening.log
+python3.11 -m tools.parity.inventory --run-scripts
 python3.11 -m tools.parity.benchmark --repeats 3 --requests 40
 python3.11 -m tools.parity.cohorts --repeats 3 --requests 16 --delay 0.05
 npx playwright test --list --reporter=json > /tmp/bth-browser-list.json
@@ -114,6 +119,31 @@ remaining assertions before implementing the affected candidate surface,
 under the milestone assignments below; partial fixtures are not authority
 to tighten behavior.
 
+### Request validation and admission precedence inventory
+
+The frozen `server.py` request hooks and route handlers determine the
+public response contract. Preserve the distinction between origin policy,
+authentication/admission, request admission, and handler validation; the
+reference fixtures are not exhaustive. Qualify these shared boundaries at
+M1 entry for the token-mode shell and at first use for subsequent modes.
+The source order is origin validation, authentication admission,
+authentication outcome, API admission, then handler parsing and validation.
+The auth rate and in-flight checks remain distinct; public health and other
+documented route exemptions retain their exact reference semantics.
+
+| Boundary | Reference evidence and remaining assertion |
+|---|---|
+| Origin policy and authentication | `reference-admission.json` and auth/CORS ledger cases; preserve rejected origin and missing-proof response contracts and their ordering |
+| Authentication admission and authentication result | `reference-admission.json`; distinguish auth rate/in-flight admission responses from authentication failures and unavailable authority |
+| Authentication and API admission | Auth rate and authenticated subject-budget ledger cases; preserve the separate scopes and route-specific exemptions |
+| Admission and request validation | `reference-validation.json` and hardening ledger; preserve body-limit, malformed input, and field error ordering, including the terminal response when more than one condition applies |
+| Validation and policy/translation work | `reference-validation.json`, provider-policy vectors and API schema ledger; preserve schema validation, stale-policy and work-budget distinctions at first use |
+| Framework and handler errors | HTTP/validation corpora and error-privacy ledger; preserve the JSON status, request-ID and header contract without leaking diagnostic details |
+
+The M1 shell owns shared parsing and middleware behavior even for routes
+whose actual translation, storage or reader-authority implementations occur
+later. M1 must not claim complete route-specific or M4 authority parity.
+
 The [validation corpus](../../tests/parity/fixtures/reference-validation.json)
 pins ordinary invalid input/size/stale-policy responses from the actual
 reference with zero provider calls. The [incomplete stream corpus](../../tests/parity/fixtures/reference-stream-failure.json)
@@ -152,7 +182,11 @@ captures split CWA aliases, both exact Kavita versions, managed host types,
 forwarded profile planning, hub single/dual cases, allocation rules, per-reader
 provider/local URL overrides, and browser/process descriptions. The [literal configuration registry](../../tests/parity/fixtures/reference-config-registry.json)
 records explicit source references, parser case links and remaining
-qualification milestones. It is an inventory, not proof that every setting
+qualification milestones, including first-required gates and default,
+acceptance, rejection, alias, normalization and constraint coverage status.
+Case participation is not proof that a setting independently controls the
+observed outcome. Operator-only `BTCTL_*` settings remain in the operator
+config/recovery qualification lane. This is not proof that every setting
 has an exercised positive and negative case; dynamic reader-prefix settings
 and shell startup paths retain their source/fixture lanes. Parser-family
 distinctions (whitespace, Unicode decimal/integer input) and raw KEY=value
@@ -183,6 +217,8 @@ and gate both implementations.
   including omitted fractional part at zero microseconds.
 - Python 3.11 Unicode 14.0.0 defines whitespace, full case fold, character
   counts and ordering; do not silently substitute another Unicode release.
+  The NFC observation in the text vectors is informational, not a mandate
+  to introduce normalization where the Python reference does not apply it.
   The vector corpus covers non-ASCII and non-BMP examples, case expansion,
   combining characters, full whitespace code point set, JSON encodings,
   prompt/contract hashes, cache keys and actual fixed-clock persisted text.
@@ -234,6 +270,9 @@ Inventory the engine-neutral local image ABI from `btctl_docker.DockerCLI`:
 `prepare_migration_source` (verified legacy image),
 `probe_http`, `probe_auth`, `probe_reader_auth`, `probe_image_version`,
 `probe_sqlite`, `probe_providers`, and `probe_hub_providers`.
+Include `build_image` (immutable revision/labels, archive and build timeout),
+`create_container` and `create_hub_container` (exact engine-specific specs)
+in M4.5 qualification.
 Also preserve image HEALTHCHECK and role selection (api, proxy, all, hub,
 auto), version artifact /app/VERSION, runtime helper paths, uid 101:102,
 shell/entrypoint overrides and required system utilities for the verified
@@ -300,6 +339,23 @@ until an equivalent observable assertion exists.
   at M4.5/M6a; finish shell startup, role and stock-reader/container gates
   at M5. Later qualification never permits an earlier shared interface to
   change without its reference contract.
+
+#### M1 entry checklist
+
+Before candidate shell implementation, extract the shared cases assigned to
+M1 in the entry list and config registry. This includes ordinary token-mode
+startup/configuration, generic parsing and size bounds, CORS/OPTIONS and
+framework errors, request IDs, admission and health/ping/ready contracts.
+Qualify shared scope/consent/schema parsing at M1, including the existing
+boundary and malformed-input assertions; complete route-specific checks at
+their first use. Defer genuine authority-dependent behavior to M4. Record the outstanding
+reference admission/saturation, queue and health observations, watchdog,
+worker restart and graceful flush behavior. Inventory the frozen Gunicorn
+request parsing and drain defaults as part of the shell qualification.
+Add an exact-reference CI parity lane by M1 entry (fetch the pinned revision
+for `git archive`); existing local evidence is not a CI result. The measured
+cold-build qualification and locked candidate dependency set are M1 exit
+criteria, not source-only evidence that the spike has already succeeded.
 
 No physical runtime/image or Rust-engine verification is implied by the
 source corpora. The remaining M0 gates still include independent review of

@@ -10,7 +10,7 @@ from tools.parity.source import activate_reference, run_extractor
 
 
 def observe():
-    return {'cases': [
+    return {'scope': 'Artifact modes on a fixture-prepared private root; root mode starts at 0700 or 2750, not a test of hardening an existing permissive root.', 'cases': [
         run_extractor('tools.parity.data_modes', prefix='bth-data-modes-', overrides=lambda root: {
             'BT_AUTH_MODE': 'reader_session', 'BT_READER_TYPE': 'kavita',
             'BT_READER_VERSION': '0.9.1.4', 'BT_READER_AUTH_URL': 'http://127.0.0.1:1/api/Account',

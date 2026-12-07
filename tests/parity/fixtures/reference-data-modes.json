@@ -108,5 +108,6 @@
       "operator_group_access": true,
       "root_mode": "2750"
     }
-  ]
+  ],
+  "scope": "Artifact modes on a fixture-prepared private root; root mode starts at 0700 or 2750, not a test of hardening an existing permissive root."
 }

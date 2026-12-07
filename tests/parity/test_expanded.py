@@ -74,8 +74,16 @@ class ExpandedReferenceCorpus(unittest.TestCase):
 
     def test_config_reference_inventory(self):
         from tools.parity import config_registry
-        self.assertEqual(config_registry.observe(),
-                         json.loads((FIXTURES / 'reference-config-registry.json').read_text()))
+        actual = config_registry.observe()
+        self.assertEqual(actual, json.loads((FIXTURES / 'reference-config-registry.json').read_text()))
+        variables = {item['name']: item for item in actual['variables']}
+        for name in ('BT_API_TOKEN', 'BT_AUTH_MODE', 'BT_MAX_BATCH_PARAGRAPHS', 'BT_TRUSTED_PROXIES'):
+            self.assertEqual(variables[name]['first_required'], 'M1')
+        for name in ('DB_PATH', 'BT_SESSION_KEY_PATH', 'BT_CACHE_OPERATOR_GROUP_ACCESS'):
+            self.assertEqual(variables[name]['first_required'], 'M2')
+            self.assertIn('reference-data-modes.json#cases', variables[name]['explicit_case_references'])
+        for item in variables.values():
+            self.assertEqual(set(item['coverage']), {'default', 'accepted', 'rejected', 'alias', 'normalization', 'constraint'})
 
     def test_private_data_artifact_modes(self):
         from tools.parity import data_modes

@@ -27,7 +27,21 @@ class GoldenVectors(unittest.TestCase):
                 source.verify_reference(root)
 
     def test_unit_case_inventory_is_complete(self):
-        self.assertEqual(inventory.validate(), 978)
+        self.assertEqual(inventory.validate(run_scripts=True), 978)
+
+    def test_script_failure_is_not_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'script.log'
+            log.write_text('FAIL - synthetic assertion\n')
+            with self.assertRaisesRegex(ValueError, 'failed script check'):
+                list(inventory.script_cases(log, 'synthetic'))
+
+    def test_shared_shell_cases_have_first_use_gate(self):
+        import csv
+        with inventory.LEDGER.open(newline='') as file:
+            cases = {row['case']: row for row in csv.DictReader(file)}
+        for case in inventory.M1_CASES:
+            self.assertEqual(cases[case]['first_required'], 'M1', case)
 
     def test_frozen_vectors(self):
         path = Path(__file__).with_name('fixtures') / 'reference-vectors.json'
