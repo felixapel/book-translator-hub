@@ -1,0 +1,221 @@
+# Rust runtime parity contract
+
+This guide defines the evidence model for the proposed incremental migration,
+not a change to supported deployment behavior. See
+[ADR-022](../decisions/ADR-022-incremental-rust-runtime.md). The Python v2.5.3
+reference is commit `ddcaa33fe59b3e2785658202a48a308776c4b0d0`; candidate
+execution must not change the reference implementation.
+
+## Evidence lanes
+
+- **Pure golden vector:** exact deterministic input and expected output
+  derived from the pinned Python reference, with raw byte encodings separate
+  from parsed JSON. Candidate consumes the same fixture.
+- **Portable integration:** external fixture/service scenario compared to
+  an independently started candidate. Reuse only the assertions whose
+  entire observable behavior is preserved, not partial match counts.
+- **Python reference only:** retain Python-specific tests (including the
+  supported v3.0 operator); changes to the relevant interface require
+  candidate-specific checks before claiming compatibility.
+- **Replacement required:** extract the existing behavioral assertion into
+  a portable or offline equivalent. A category is an assignment, not proof.
+
+The [case ledger](../../tests/parity/fixtures/reference-test-ledger.csv)
+identifies each unittest method and each executed translation/hardening
+script check by name, planned owner milestone and evidence or replacement.
+Subtests and assertion expansions within a unittest method must still be
+preserved. The conservative first classification assigns replacement-required
+where equivalence is not established. It does not certify the future Rust
+candidate. Frontend assertions and all Chromium cases remain a separate
+unchanged browser lane; rerun with the actual candidate and stock readers in
+addition to existing mocked API browser tests.
+
+### Reproduce the reference corpus
+
+Use a Linux development host, Python 3.11 and the project's hashed dependency
+lock. The launcher uses POSIX descriptor passing; the benchmark reads Linux
+`/proc`. These commands
+start only disposable localhost processes with temporary private directories,
+an empty deployment environment and a synthetic provider; no Docker, no
+real reader, no external LLM, no production data. The benchmark is a small
+calibration under the default limits, not a capacity test.
+
+```bash
+python3.11 -m unittest discover -s tests/parity -t .
+python3.11 -m tools.parity.reference --check tests/parity/fixtures/reference-http.json
+python3.11 -m tests.python.test_translation > /tmp/bth-translation.log 2>&1
+python3.11 -m tests.python.test_hardening > /tmp/bth-hardening.log 2>&1
+python3.11 -m tools.parity.inventory --translation-log /tmp/bth-translation.log --hardening-log /tmp/bth-hardening.log
+python3.11 -m tools.parity.benchmark --repeats 3 --requests 40
+```
+
+The [source manifest](../../tests/parity/fixtures/reference-source.json) pins the
+reference source artifacts by SHA-256 to the stated immutable revision. Both
+extractors refuse modified reference files.
+
+The HTTP corpus launches Gunicorn with one worker/eight threads, on a
+reserved loopback socket, and terminates it when done. It compares status,
+selected contract headers, strict SSE LF/LF framing/event ordering, parsed
+JSON, provider call shapes/count and SQLite integrity/row counts. Normalize
+only UUID request IDs after checking header/body agreement, validated opaque
+policy generation, a validated generated EPUB identifier, nonnegative physical
+database size and backend-health timing, and nonnegative
+elapsed timing on designated variable-timing cases; preserve required zero
+elapsed time where contractually significant. Allow header method ordering
+is semantically unordered; the complete method set is compared. Compare
+version to the selected engine identity rather than deleting it from the
+contract. Candidate launcher, concurrent/slow-provider cohorts, streaming
+interruptions, long-session and physical evidence are separate gates.
+
+The [HTTP corpus](../../tests/parity/fixtures/reference-http.json) and
+[vector corpus](../../tests/parity/fixtures/reference-vectors.json) are
+synthetic, language-neutral reference observations. Keep generation scripts
+under `tools/parity`; review variations rather than re-recording fixtures
+to conceal regressions. Never record a production token, session, user
+library, provider response or environment. The fixture state objects exercise
+parser shape only, not actual deployment ownership or recovery.
+
+## API registry
+
+The registry starts from `server.py` and `static/translator.js`; the
+existing tests are normative evidence until their assertions have been
+extracted. Every row includes its owner and planned qualification lane.
+
+| Surface | Wire/auth/side-effect contract | Reference and qualification |
+|---|---|---|
+| POST, DELETE /session | Reader-session exchange and renewal/revocation; exact origin, short-lived cookie and scope; no durable proof | M4: `test_reader_session.py`, `test_auth.py`, synthetic CWA/Kavita authorities and existing real proxy gates |
+| GET /ping | 200 JSON status, no provider I/O | M1: HTTP corpus + error privacy |
+| GET /health, /ready | 200 JSON status/service/version/request ID, no provider I/O | M1: HTTP corpus, startup test |
+| GET /health/deep | Authenticated operator, bounded backend status/latency/error envelope; no secret diagnostics | M3/M4: HTTP deep-health corpus, `test_error_privacy.py`, auth and provider budget fixtures |
+| GET /provider-policy | Authenticated policy locality/opaque generation, no-store | M3/M4: HTTP policy corpus, `test_api_schema.py`, provider config fixtures |
+| GET /stats, /metrics | Authenticated, cache stats snapshot/process-local content-free metrics; no new Prometheus route | M3/M4: HTTP stats and initial metrics corpus, `test_observability.py`, hardening script |
+| POST /translate | JSON text/languages/scope/consent, translated/cached/elapsed/backend/request ID where applicable, empty/self-pair bypass, eligible scoped cache writes | M3: HTTP corpus, translation and hardening scripts, provider budgets, glossary and context fixtures |
+| POST /translate/batch | JSON paragraph array and per-index translation/cache/backend/error/retry arrays, counts, timing; preserve partial recovery and group identity | M3: cold/warm/self-pair HTTP corpus, grouped protocol and provider budget fixtures |
+| POST /translate/stream | JSON validation before stream, SSE delta/done/error frames, no-cache and no buffering, terminal state/cache eligibility | M3: cold/warm/self-pair SSE HTTP corpus; `test_stream_endpoint.py`, `test_stream_provider.py` for failures, deadlines and recovery |
+| POST /export/epub | JSON paragraphs/title/languages/scope; EPUB ZIP filename/member/order/mimetype, no provider writes; bounded data | M2: HTTP and vector corpora (normalized or fixed identifier), `test_epub_export.py`, compare archive content rather than random ZIP bytes |
+| GET, POST, DELETE /glossary | Scoped CRUD with normalized terms, case-fold identity, ordered list, delete missing 404 | M2: HTTP corpus + `test_glossary.py`, SQLite schema and prompt fixtures |
+| POST /feedback, GET /feedback/summary | Scoped opaque paragraph identifier/rating upsert, aggregate counts/score | M2: HTTP corpus + `test_feedback.py`, SQLite fixture |
+| POST /cache/cleanup | Authenticated operator, integer 1–3650 days, deleted count; private credential handling | M2/M4: HTTP corpus synthetic private database only, `test_cleanup_token.py`, hardening script |
+| OPTIONS, framework errors, headers | CORS exact origin, observed admission, JSON errors and stable response/request ID framing, retry information | M1/M4: preflight + unauthorized corpus, auth/CORS/error-privacy/hardening cases |
+| /bt-api, /bt-config.json, /bt-static | Proxy owns routing, browser config and versioned static assets | M4/M5: `test_proxy_config.py`, unchanged Chromium, container and stock reader gates |
+
+Retain public status/error semantics including 400 validation, 401
+authentication, 403 origin rejection, 404/405 framework errors, 409 stale
+policy, 413 limits, 429 admission and retry hints, 503 bounded/unavailable
+work, plus provider-specific and stream-terminal cases from existing tests.
+Do not infer a generic error mapping when the reference distinguishes them.
+The remaining per-route exact negative schemas and precedence fixtures
+must be reviewed before M1; an inventory row alone does not freeze them.
+
+## Runtime and config registry
+
+Reference parsers: `envconfig.py`, `translator.py`, `server.py`,
+`auth.py`, `reader_session.py`, `cache.py`, `glossary.py`, `feedback.py`,
+`proxy/render_config.py`, `hub_runtime.py`, `btctl_core.py`, and managed
+example environments. M0 must freeze all defaults, aliases, accepted and
+rejected values, normalized config, and inter-setting constraints. The
+numeric/raw-env vectors are a first shared subset, including Python Unicode
+digits/underscore integer acceptance and literal raw values after the first
+equals sign. Keep operator-owned parsers and gate both implementations.
+
+| Area | Baseline contract to retain | Gate |
+|---|---|---|
+| Body/admission | 2 MiB body, 8000 characters/paragraph, max 50 batch paragraphs, 512 scope characters; per-client auth 300/min, auth inflight 2, API 300/min by default. Health exemption is specific to route/admission layer. | M1/M3/M4 startup/config and wire fixtures |
+| Export | 500 paragraphs, title 200 chars, total 1 Mi characters default | M2 export fixture |
+| Translation | batch size 5, 2 concurrent, 60s timeout, 2 upstream inflight, 15s queue wait, 20 attempts, 90s request deadline, 150s stream total, 1 MiB upstream response default | M3 fixed-clock/bounded work and isolated end-to-end fixture |
+| Providers | Local OpenAI-compatible; existing named remote OpenAI/Anthropic protocols and custom HTTPS policy; exact completion, fallback consent and cache namespace | M3 local HTTP only where reachable; other paths offline Python-derived request/completion vectors (recorded adapter corpus), no production override |
+| Storage | TTL 90 days, cap 100000, buffered hit threshold 100 by default; private per-reader database and keys | M2 compatibility and round-trip |
+| Runtime | Gunicorn one worker/eight threads per API, worker timeout floor 120s (derived from request deadline where allowed); Nginx and role health/supervision | M5 + M1 resource envelope decision |
+
+## Persistent contracts
+
+- `translations_v2`, schema version 2, cache key `cwa-translate-cache/v2`,
+  translation contract `cwa-translate-contract/v3`. Preserve v1 and draft
+  handling, strict schema/PK checks, TTL and cap semantics and buffered
+  hit flushing. `glossary_v1` and `feedback_v1` retain existing metadata.
+- Cache key uses SHA-256 compact UTF-8 JSON, no ASCII escaping, all scope
+  dimensions and trimmed languages/text. Translation contract uses sorted
+  compact UTF-8 JSON; formatted prompt glossary uses a distinct default
+  spacing profile. Operator fingerprint uses sorted compact ASCII JSON.
+  Pin input ordering where unsorted. Compare persisted UTC ISO text,
+  including omitted fractional part at zero microseconds.
+- Python 3.11 Unicode 14.0.0 defines whitespace, full case fold, character
+  counts and ordering; do not silently substitute another Unicode release.
+  The vector corpus covers non-ASCII and non-BMP examples, case expansion,
+  combining characters, full whitespace code point set, JSON encodings,
+  prompt/contract hashes, cache keys and actual fixed-clock persisted text.
+  Additional complete input and rejection corpus remains required.
+- Durable subjects: token, forwarded, identified CWA, and reader-session
+  identity families; separate CWA session fallback and development-anonymous
+  identity. Preserve exact authority normalization and private retained
+  tenant/CWA keys vs renewable session key and cleanup credential. The
+  initial vectors cover authority canonicalization and opaque token/forwarded
+  derivation, reader-session subject derivation and synthetic legacy CWA
+  durable subjects; add session-fallback identity cases,
+  cross-engine round-trip, notification-free re-login and file-hardening
+  evidence before M2. Never use raw real proof in a fixture.
+- Store fixtures in isolated directories; use SQLite-supported backup or
+  quiesced snapshot with WAL correctness. No raw copy of a live database;
+  no concurrent writers. Test glossary/feedback ownership and visibility
+  before/after upgrade plus restore and expiry.
+
+## Operator and image registry
+
+M4.5 and M6a retain the Python operator's observable behavior; M6b later
+ports the operator. Current authoritative code and fixture families:
+
+| Protocol | Frozen structure/operation | Evidence |
+|---|---|---|
+| Split state | Schemas 1/2/3; exact field sets, schema 1 defaults CWA contract; states installed/adopted/uninstalling/uninstalled/rolled_back | `btctl_core.DeploymentState`, `test_btctl.py`; parser vectors |
+| Hub state | Schema 3, topology, readers and resources; exact top-level set | `btctl_hub.HubState`, `test_btctl_hub.py`; parser vector |
+| Install attempt | Schema 1, identity, fingerprint, resources, cleanup errors; prepared/starting/cleaned/cleanup-failed | `InstallAttemptStore`, installer tests; parser vector |
+| Historical migration | `migration-v214.json`, schema 1; current loader checks object/schema, not exact field set | `btctl_lifecycle.py`, `test_btctl_lifecycle.py`; prepared shape vector; full journal/recovery fixtures pending |
+| Topology migration | `topology-migration.json`, schema 1; current loader checks object/schema | `btctl_hub.py`, hub tests; prepared shape vector; full journal/recovery fixtures pending |
+| Provider reconfigure | `reconfigure.json`, schema 1 exact root fields plus optional restored_api_id; explicit recovery states | `btctl_reconfigure.py`, reconfigure tests; prepared shape vector; full journal and recovery fixtures pending |
+| Mount plan | Protocol v3, filesystem identity, exact snapshot digest, command access and revalidation | ADR-011 context, current `btctl_container.py` and dispatcher/shell tests |
+| Plan/env | Deterministic redacted plan and fingerprint, raw KEY=value artifacts, private modes and operation lock | `btctl_core.py`, `btctl_reconfigure.py`, operator tests; split/hub plan vectors; full matrix pending |
+
+Inventory the engine-neutral local image ABI from `btctl_docker.DockerCLI`:
+`prepare_data_directory`, `prepare_hub_data_directory`,
+`remove_hub_data_credentials`, `inspect_hub_data_credentials`,
+`verify_hub_data_directory`, `remove_data_credential`,
+`prepare_migration_source` (verified legacy image),
+`probe_http`, `probe_auth`, `probe_reader_auth`, `probe_image_version`,
+`probe_sqlite`, `probe_providers`, and `probe_hub_providers`.
+Their call sites in split/hub/lifecycle/reconfigure and the container smoke
+scripts must be qualified by target-image version, input/output, exit,
+execution identity, resource flags, fixed paths and timeout. No public
+network admin endpoint; no replacement that weakens ownership checks.
+Test the previous and current image/operator combinations before removing
+Python from the runtime. Do not remove operator-owned Python modules.
+
+## Support, milestone gates and unresolved decisions
+
+The [compatibility guide](../reference/compatibility.md) is authoritative:
+managed hub and split (Unraid and compose-existing), CWA 4.x exact version
+boundaries and legacy 3.1.4 migration, pinned Kavita 0.9.0.2 and 0.9.1.4
+distinctions, native/forwarded/OIDC profiles as documented, and certified
+digest-pinned combined CA. ARM64 and other hosts are not newly certified.
+Preserve legacy state readers and exact current v2.1.4 migration boundaries,
+unless a prerequisite upgrade/deprecation policy is explicitly approved.
+
+| Gate | Required before proceeding |
+|---|---|
+| M0 | Complete per-surface negative/positive contract and exact state/journal/config/identity corpus; baseline cohorts and reference reachability; approve proposed ADR and decisions |
+| M1 | Locked candidate shell, validation parity, admission/supervision decision, cold build feasibility and distribution fallback |
+| M2 | Durable identity, byte encoding and storage/export round-trip including backup/restore |
+| M3 | All current provider/translation/stream behaviors and bounded failure; distinguish external vs offline evidence |
+| M4 | Full auth/session/proxy matrix; no weakened trust; independent defensive review |
+| M4.5 | Reviewed local image ABI, engine-qualified identity and compatible v2 operator/image patch |
+| M5 | Python-free runtime inventory and exact roles/smoke/stock host acceptance |
+| M6a | Rehearsed cross-revision upgrade/rollback and separate CA digest rollback |
+| M7 | All candidate gates, independent reviews and release/maintenance policy before immutable stable promotion |
+| M6b | Separately qualified compiled operator |
+
+Open owner decisions: minimum stock-host resource envelope and cold-build
+fallback, exact runtime and SQLite dependency policy after spike, worker
+failure and blocking-task limits, legacy support and rollback prerequisites,
+explicit v2 maintenance window and RC publication policy. No production
+deployment, build default, release tag or VERSION change is authorized by
+this guide. Acceptance evidence and review outcomes belong in the
+authoritative Gitea PR/issue, not in durable product documentation.

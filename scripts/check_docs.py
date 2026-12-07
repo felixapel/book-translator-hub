@@ -21,6 +21,7 @@ CANONICAL_GUIDES = {
     "install/universal-hub.md",
     "maintainers/development.md",
     "maintainers/release.md",
+    "maintainers/rust-runtime-parity.md",
     "operations/lifecycle.md",
     "operations/troubleshooting.md",
     "reference/architecture.md",

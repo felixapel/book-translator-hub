@@ -36,6 +36,7 @@ requests, not in tracked Markdown.
 ## Maintain
 
 - [Development](maintainers/development.md) — local setup and validation.
+- [Rust runtime parity contract](maintainers/rust-runtime-parity.md) — proposed migration evidence model.
 - [Release](maintainers/release.md) — Gitea-authoritative release and Community
   Applications promotion procedure.
 
