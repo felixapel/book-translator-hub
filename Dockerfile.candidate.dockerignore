@@ -1,0 +1,12 @@
+**
+!Dockerfile.candidate
+!rust-runtime/
+!rust-runtime/Cargo.toml
+!rust-runtime/Cargo.lock
+!rust-runtime/rust-toolchain.toml
+!rust-runtime/crates/
+!rust-runtime/crates/candidate/
+!rust-runtime/crates/candidate/Cargo.toml
+!rust-runtime/crates/candidate/src/
+!rust-runtime/crates/candidate/src/*.rs
+!rust-runtime/crates/candidate/src/languages.json

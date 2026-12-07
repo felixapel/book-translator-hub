@@ -60,3 +60,6 @@ Thumbs.db
 
 # Local Gitea API helper for Hermes-driven workflows; not part of the project.
 scripts/gitea_api*.py
+
+# Isolated Rust candidate build artifacts
+/rust-runtime/target/

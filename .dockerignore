@@ -43,3 +43,6 @@ overlay/
 
 # Platform noise.
 .DS_Store
+
+# Candidate compilation output
+rust-runtime/target/

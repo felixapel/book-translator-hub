@@ -1,0 +1,571 @@
+//! Candidate-only HTTP shell. Translation, provider, storage and reader authority
+//! remain unavailable; common validation and middleware are independent of them.
+use crate::{
+    admission::{Admission, LocalPrincipal},
+    config::{Config, py_trim},
+    runtime::Peer,
+};
+use axum::{
+    Json, Router,
+    body::{Body, to_bytes},
+    extract::{ConnectInfo, Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use serde_json::{Map, Value, json};
+use std::{
+    error::Error,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+pub const CANDIDATE_VERSION: &str = concat!("rust-candidate-", env!("CARGO_PKG_VERSION"));
+
+struct AppState {
+    config: Config,
+    admission: Admission,
+    handlers: Arc<Semaphore>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RequestContext {
+    id: Uuid,
+    principal: Option<LocalPrincipal>,
+}
+
+fn json_error(status: StatusCode, error: impl Into<String>, id: Option<Uuid>) -> Response {
+    let mut body = json!({"error": error.into()});
+    if let Some(id) = id {
+        body["request_id"] = json!(id.to_string());
+    }
+    (status, Json(body)).into_response()
+}
+
+fn limited(scope: &'static str, retry_after: usize, id: Uuid) -> Response {
+    let body = json!({"error": "rate_limited", "retry_after": retry_after,
+        "retry_safe": true, "scope": scope, "request_id": id.to_string()});
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
+}
+
+fn public(path: &str) -> bool {
+    matches!(path, "/ping" | "/health" | "/ready")
+}
+fn api_exempt(path: &str) -> bool {
+    public(path) || matches!(path, "/stats" | "/metrics")
+}
+
+fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a HeaderValue> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next()?;
+    if values.next().is_some() {
+        None
+    } else {
+        Some(first)
+    }
+}
+
+fn common_headers(response: &mut Response, id: Uuid, allowed_origin: Option<HeaderValue>) {
+    let headers = response.headers_mut();
+    headers.insert(
+        "X-Request-ID",
+        HeaderValue::from_str(&id.to_string()).expect("UUID is ASCII"),
+    );
+    if let Some(origin) = allowed_origin {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("Content-Type, X-BT-Token"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("X-Request-ID, Retry-After"),
+        );
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+}
+
+async fn middleware_entry(
+    State(state): State<Arc<AppState>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let id = Uuid::new_v4();
+    let origin = single_header(request.headers(), "origin")
+        .filter(|v| {
+            v.to_str()
+                .is_ok_and(|text| state.config.allowed_origins.contains(text))
+        })
+        .cloned();
+    // Bounded active handlers. Wait for a slot rather than adding a
+    // candidate-specific admission status or exempting health.
+    let Ok(_permit) = state.handlers.clone().acquire_owned().await else {
+        let mut response = json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            Some(id),
+        );
+        common_headers(&mut response, id, origin);
+        return response;
+    };
+    let path = request.uri().path();
+    let preflight = request.method() == Method::OPTIONS;
+    let (principal, mut rejection) = if !preflight && !public(path) {
+        let peer = request
+            .extensions()
+            .get::<ConnectInfo<Peer>>()
+            .map(|x| x.0.0.ip());
+        match peer {
+            None => (
+                None,
+                Some(json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    Some(id),
+                )),
+            ),
+            Some(peer) => match state.admission.auth_slot(peer) {
+                None => (
+                    None,
+                    Some(limited("auth_admission", state.config.retry_after, id)),
+                ),
+                Some(reservation) => {
+                    let authenticated = single_header(request.headers(), "x-bt-token")
+                        .is_some_and(|token| state.config.authenticate(token.as_bytes()));
+                    drop(reservation);
+                    if !authenticated {
+                        (
+                            None,
+                            Some(json_error(
+                                StatusCode::UNAUTHORIZED,
+                                "unauthorized",
+                                Some(id),
+                            )),
+                        )
+                    } else {
+                        (Some(LocalPrincipal), None)
+                    }
+                }
+            },
+        }
+    } else {
+        (None, None)
+    };
+
+    // Token mode has no cookie-origin authorization. CORS remains exact
+    // grant-only, not an alternative to credential authentication.
+    if rejection.is_none() && !preflight && !api_exempt(path) {
+        rejection = match principal {
+            Some(p) if state.admission.api_slot(p) => None,
+            Some(_) => Some(limited("api_admission", state.config.retry_after, id)),
+            None => Some(json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                Some(id),
+            )),
+        };
+    }
+    let head = request.method() == Method::HEAD;
+    request
+        .extensions_mut()
+        .insert(RequestContext { id, principal });
+    let mut response = match rejection {
+        Some(response) => response,
+        None => next.run(request).await,
+    };
+    common_headers(&mut response, id, origin);
+    if head {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+fn route_methods(path: &str) -> Option<&'static [&'static str]> {
+    match path {
+        "/ping" | "/health" | "/ready" | "/health/deep" | "/provider-policy" | "/stats"
+        | "/metrics" | "/feedback/summary" => Some(&["GET", "HEAD", "OPTIONS"]),
+        "/translate" | "/translate/batch" | "/translate/stream" | "/export/epub" | "/feedback"
+        | "/cache/cleanup" => Some(&["POST", "OPTIONS"]),
+        "/glossary" => Some(&["GET", "HEAD", "POST", "DELETE", "OPTIONS"]),
+        "/session" => Some(&["POST", "DELETE", "OPTIONS"]),
+        _ => None,
+    }
+}
+
+fn health(path: &str, id: Uuid) -> Response {
+    let body = if path == "/ping" {
+        json!({"status": "ok"})
+    } else {
+        json!({"status": "ok", "service": "book-translator", "version": CANDIDATE_VERSION,
+            "request_id": id.to_string()})
+    };
+    Json(body).into_response()
+}
+
+fn unavailable(id: Uuid) -> Response {
+    json_error(
+        StatusCode::NOT_IMPLEMENTED,
+        "candidate_not_implemented",
+        Some(id),
+    )
+}
+
+async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
+    let Some(context) = request.extensions().get::<RequestContext>().copied() else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", None);
+    };
+    let path = request.uri().path();
+    let Some(methods) = route_methods(path) else {
+        return json_error(StatusCode::NOT_FOUND, "not_found", Some(context.id));
+    };
+    if !methods.contains(&request.method().as_str()) {
+        return json_error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            Some(context.id),
+        );
+    }
+    if request.method() == Method::OPTIONS {
+        return (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::ALLOW, &methods.join(", ")),
+            ],
+            "",
+        )
+            .into_response();
+    }
+    if public(path) {
+        return health(path, context.id);
+    }
+    if context.principal.is_none() {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized", Some(context.id));
+    }
+    if path == "/session" {
+        // The selected token mode has no reader-session broker.
+        return json_error(StatusCode::NOT_FOUND, "not_found", Some(context.id));
+    }
+    if matches!(
+        path,
+        "/translate" | "/translate/batch" | "/translate/stream"
+    ) {
+        let batch = path == "/translate/batch";
+        return validate_translation(request, &state.config, context.id, batch).await;
+    }
+    unavailable(context.id)
+}
+
+fn language_list() -> &'static Vec<String> {
+    static LANGUAGES: OnceLock<Vec<String>> = OnceLock::new();
+    LANGUAGES.get_or_init(|| {
+        serde_json::from_str(include_str!("languages.json")).expect("pinned language list")
+    })
+}
+
+fn validate_languages(data: &Map<String, Value>) -> Result<(), String> {
+    let source = data
+        .get("source_lang")
+        .map_or(Some("English"), Value::as_str);
+    let target = data
+        .get("target_lang")
+        .map_or(Some("Spanish"), Value::as_str);
+    let (Some(source), Some(target)) = (source, target) else {
+        return Err("'source_lang' and 'target_lang' must be strings".into());
+    };
+    let langs = language_list();
+    let mut invalid = vec![];
+    if !langs.iter().any(|lang| lang == source) {
+        invalid.push(format!("source_lang '{source}'"));
+    }
+    if !langs.iter().any(|lang| lang == target) {
+        invalid.push(format!("target_lang '{target}'"));
+    }
+    if invalid.is_empty() {
+        return Ok(());
+    }
+    let supported = langs
+        .iter()
+        .map(|lang| format!("'{lang}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!(
+        "Invalid language(s): {}. Valid: [{}]",
+        invalid.join(", "),
+        supported
+    ))
+}
+
+fn validate_scope(data: &Map<String, Value>, max_chars: usize) -> Result<(), String> {
+    for field in ["book_id", "chapter_id"] {
+        let raw = data.get(field).map_or(Some("unscoped"), Value::as_str);
+        let Some(value) = raw.map(py_trim).filter(|s| !s.is_empty()) else {
+            return Err(format!("'{field}' must be a non-empty string"));
+        };
+        if value.chars().count() > max_chars {
+            return Err(format!("'{field}' exceeds the {max_chars}-character limit"));
+        }
+        if value.chars().any(|c| (c as u32) < 32 || c == '\u{7f}') {
+            return Err(format!("'{field}' contains control characters"));
+        }
+    }
+    Ok(())
+}
+
+fn body_limit(config: &Config, id: Uuid) -> Response {
+    json_error(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        format!(
+            "Request body exceeds the {}-byte limit",
+            config.max_content_length
+        ),
+        Some(id),
+    )
+}
+
+async fn validate_translation(
+    request: Request,
+    config: &Config,
+    id: Uuid,
+    batch: bool,
+) -> Response {
+    let bad = |message| json_error(StatusCode::BAD_REQUEST, message, None);
+    let content_type = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if content_type != "application/json"
+        && !(content_type.starts_with("application/") && content_type.ends_with("+json"))
+    {
+        return bad("Request body must be a JSON object");
+    }
+    if request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|n| n > config.max_content_length as u64)
+    {
+        return body_limit(config, id);
+    }
+    let Ok(read_deadline) = Duration::try_from_secs_f64(config.request_deadline) else {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            Some(id),
+        );
+    };
+    let bytes = match tokio::time::timeout(
+        read_deadline,
+        to_bytes(request.into_body(), config.max_content_length),
+    )
+    .await
+    {
+        Ok(Ok(bytes)) => bytes,
+        Err(_) => {
+            return json_error(
+                StatusCode::REQUEST_TIMEOUT,
+                "candidate_request_timeout",
+                Some(id),
+            );
+        }
+        Ok(Err(error)) => {
+            if error
+                .source()
+                .is_some_and(|e| e.is::<http_body_util::LengthLimitError>())
+            {
+                return body_limit(config, id);
+            }
+            return bad("Request body must be a JSON object");
+        }
+    };
+    let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(&bytes) else {
+        return bad("Request body must be a JSON object");
+    };
+    if batch {
+        let Some(paragraphs) = data.get("paragraphs").and_then(Value::as_array) else {
+            return bad("Missing or invalid 'paragraphs' field");
+        };
+        if paragraphs.len() > config.max_batch_paragraphs {
+            return json_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!(
+                    "Too many paragraphs ({}); max {} per request",
+                    paragraphs.len(),
+                    config.max_batch_paragraphs
+                ),
+                None,
+            );
+        }
+        if paragraphs.iter().any(|p| !p.is_string()) {
+            return bad("All 'paragraphs' entries must be strings");
+        }
+        for (i, paragraph) in paragraphs.iter().enumerate() {
+            if paragraph
+                .as_str()
+                .is_some_and(|p| p.chars().count() > config.max_paragraph_chars)
+            {
+                return json_error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!(
+                        "Paragraph {i} exceeds the {}-character limit",
+                        config.max_paragraph_chars
+                    ),
+                    None,
+                );
+            }
+        }
+    } else {
+        let Some(text) = data.get("text").and_then(Value::as_str) else {
+            return bad("Missing or invalid 'text' field");
+        };
+        if py_trim(text).chars().count() > config.max_paragraph_chars {
+            return json_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!(
+                    "'text' exceeds the {}-character limit",
+                    config.max_paragraph_chars
+                ),
+                None,
+            );
+        }
+    }
+    if let Err(error) = validate_languages(&data) {
+        return json_error(StatusCode::BAD_REQUEST, error, None);
+    }
+    if data
+        .get("allow_cloud_fallback")
+        .is_some_and(|consent| !consent.is_boolean())
+    {
+        return bad("'allow_cloud_fallback' must be a boolean");
+    }
+    if let Some(policy) = data.get("provider_policy") {
+        let valid = policy.as_object().is_some_and(|policy| {
+            policy.len() == 3
+                && matches!(
+                    policy.get("primary").and_then(Value::as_str),
+                    Some("local" | "remote")
+                )
+                && policy
+                    .get("fallback")
+                    .is_some_and(|v| v.is_null() || matches!(v.as_str(), Some("local" | "remote")))
+                && policy
+                    .get("generation")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.chars().count() == 32)
+        });
+        if !valid {
+            return bad("'provider_policy' must be an exact locality policy");
+        }
+        // No live provider policy has been implemented; never accept a
+        // client-supplied generation as the candidate's own policy.
+        return json_error(StatusCode::CONFLICT, "provider_policy_changed", Some(id));
+    }
+    if let Err(error) = validate_scope(&data, config.scope_max_chars) {
+        return json_error(StatusCode::BAD_REQUEST, error, None);
+    }
+    unavailable(id)
+}
+
+pub fn router(config: Config) -> Router {
+    let state = Arc::new(AppState {
+        admission: Admission::new(&config),
+        config,
+        handlers: Arc::new(Semaphore::new(8)),
+    });
+    router_with_state(state)
+}
+
+fn router_with_state(state: Arc<AppState>) -> Router {
+    Router::new()
+        .fallback(dispatch)
+        .with_state(state.clone())
+        .layer(middleware::from_fn_with_state(state, middleware_entry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Environment;
+    use tower::ServiceExt;
+
+    fn test_config() -> Config {
+        Config::parse(&Environment::from([(
+            "BT_API_TOKEN".into(),
+            "synthetic-test-token".into(),
+        )]))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn public_health_waits_for_the_same_handler_capacity() {
+        let config = test_config();
+        let state = Arc::new(AppState {
+            admission: Admission::new(&config),
+            config,
+            handlers: Arc::new(Semaphore::new(8)),
+        });
+        let occupied = state.handlers.clone().acquire_many_owned(8).await.unwrap();
+        let app = router_with_state(state);
+        let future = app.oneshot(Request::builder().uri("/ping").body(Body::empty()).unwrap());
+        tokio::pin!(future);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut future)
+                .await
+                .is_err()
+        );
+        drop(occupied);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), future)
+                .await
+                .unwrap()
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn candidate_body_deadline_bounds_an_unfinished_local_fixture() {
+        let mut config = test_config();
+        config.request_deadline = 0.01;
+        let body = Body::from_stream(futures_util::stream::pending::<
+            Result<axum::body::Bytes, std::io::Error>,
+        >());
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/translate")
+            .header("Content-Type", "application/json")
+            .header("X-BT-Token", "synthetic-test-token")
+            .body(body)
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(Peer("127.0.0.1:12345".parse().unwrap())));
+        let response =
+            tokio::time::timeout(Duration::from_secs(1), router(config).oneshot(request))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+        let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["error"],
+            "candidate_request_timeout"
+        );
+    }
+}

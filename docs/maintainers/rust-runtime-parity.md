@@ -393,6 +393,54 @@ source corpora. The owner accepted the M0 source-only baseline and policy
 matrix after independent review and reconciliation. This acceptance does
 not satisfy M1 entry gates or qualify the candidate.
 
+### Local Rust candidate workflow
+
+The isolated workspace in [`rust-runtime/`](../../rust-runtime/Cargo.toml)
+pins Rust 1.96.1 and its direct dependencies and commits `Cargo.lock`. Its
+configuration and HTTP tests consume the frozen Python JSON corpora. The
+local source-build lane is independent of the existing v2 build/release
+paths. From the checkout root:
+
+```bash
+(cd rust-runtime && cargo fmt --all -- --check)
+(cd rust-runtime && cargo clippy --locked --workspace --all-targets -- -D warnings)
+(cd rust-runtime && cargo test --locked --workspace)
+(cd rust-runtime && cargo build --release --locked --workspace)
+python3 -m tools.parity.candidate_smoke --binary rust-runtime/target/release/bth-candidate
+```
+
+The smoke runs only as a non-root user, with two disposable scratch roots,
+synthetic credentials and separate loopback sockets. It verifies public
+health, token-mode denial, per-reader worker restart and orderly shutdown.
+For manual local experimentation, use the candidate binary with an explicit
+`serve` command, `BT_RUNTIME_ENGINE=rust-candidate`, `BT_CANDIDATE_PORT`
+(an unused non-production unprivileged port), `BT_CANDIDATE_DATA_ROOT`
+(a private, empty, canonical scratch directory with mode 0700), and a
+synthetic `BT_API_TOKEN`. The candidate refuses root, non-token authorities,
+proxy trust and production storage/provider settings. `validate-config`
+checks the opt-in launch settings without listening or exposing the token.
+Do not point it at a deployed root or use real credentials.
+
+The shell's version is deliberately `rust-candidate-0.1.0`, not a v2 release
+identifier. A healthy/ready candidate means only that its local shell is
+serving; valid translation/provider/storage requests remain explicit 501
+responses. The M1 parser covers shared token-mode settings, not the whole
+v2 provider/authority environment. Candidate-only safety bounds and body
+read timeout are not accepted v2 policy changes. Exact surrogate diagnostics,
+remaining transport/header parsing and precedence cases, proxy/authority
+parity, metrics/translation/storage behavior, and actual watchdog timing
+qualification remain gated. The local supervisor owns a single worker,
+reader-local restart, heartbeat and bounded drain; container role behavior
+has not been qualified by the local smoke.
+
+The separate [candidate Dockerfile](../../Dockerfile.candidate) pins builder
+and runtime images and requires an immutable source revision build argument.
+It is not a managed operator target and does not publish an image. The
+candidate CI lane pins the Rust builder and checks the source workspace;
+local execution does not prove the remote runner works. Test-only archive
+builds, crate/OS input retention, aggregate resource-capped cold builds and
+stock-host measurements require separate qualification and authorization.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.

@@ -1,0 +1,380 @@
+use axum::{
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+    http::{Request, StatusCode},
+};
+use bth_candidate::{
+    config::{Config, Environment},
+    http::router,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+fn config() -> Config {
+    Config::parse(&Environment::from([
+        ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+        (
+            "BT_ALLOWED_ORIGINS".into(),
+            "https://reader.example.test".into(),
+        ),
+    ]))
+    .unwrap()
+}
+
+async fn request(
+    app: axum::Router,
+    method: &str,
+    path: &str,
+    token: bool,
+    origin: bool,
+    body: Option<Value>,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut req = Request::builder().method(method).uri(path);
+    if token {
+        req = req.header("X-BT-Token", "synthetic-test-token");
+    }
+    if origin {
+        req = req.header("Origin", "https://reader.example.test");
+    }
+    if body.is_some() {
+        req = req.header("Content-Type", "application/json");
+    }
+    let mut req = req
+        .body(body.map_or(Body::empty(), |v| Body::from(v.to_string())))
+        .unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(bth_candidate::runtime::Peer(
+            "127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap(),
+        )));
+    let response = app.oneshot(req).await.unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1024 * 1024).await.unwrap();
+    let value = if bytes.is_empty() {
+        Value::String(String::new())
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (parts.status, parts.headers, value)
+}
+
+#[tokio::test]
+async fn frozen_public_health_and_token_rejection_contract() {
+    let app = router(config());
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-http.json"
+    ))
+    .unwrap();
+    for (key, method, path, token) in [
+        ("ping", "GET", "/ping", false),
+        ("health", "GET", "/health", false),
+        ("ready", "GET", "/ready", false),
+        ("unauthenticated", "GET", "/stats", false),
+        ("unknown_route", "GET", "/fixture-not-a-route", true),
+        ("wrong_method", "GET", "/translate", true),
+    ] {
+        let (status, headers, mut body) =
+            request(app.clone(), method, path, token, false, None).await;
+        assert_eq!(
+            status.as_u16(),
+            expected[key]["status"].as_u64().unwrap() as u16,
+            "{key}"
+        );
+        let id = headers["x-request-id"].to_str().unwrap();
+        assert!(uuid::Uuid::parse_str(id).is_ok());
+        if body.get("request_id").is_some() {
+            assert_eq!(body["request_id"], id);
+            body["request_id"] = json!("<request-id>");
+        }
+        let mut reference = expected[key]["body"].clone();
+        if key == "health" || key == "ready" {
+            reference["version"] = json!(bth_candidate::http::CANDIDATE_VERSION);
+        }
+        assert_eq!(body, reference, "{key}");
+    }
+}
+
+async fn raw_request(
+    app: axum::Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    origin: Option<&str>,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(token) = token {
+        req = req.header("X-BT-Token", token);
+    }
+    if let Some(origin) = origin {
+        req = req.header("Origin", origin);
+    }
+    if let Some(content_type) = content_type {
+        req = req.header("Content-Type", content_type);
+    }
+    let mut req = req.body(Body::from(body)).unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(bth_candidate::runtime::Peer(
+            "127.0.0.1:12345".parse().unwrap(),
+        )));
+    let (parts, body) = app.oneshot(req).await.unwrap().into_parts();
+    let bytes = to_bytes(body, 1024 * 1024).await.unwrap();
+    let value = if bytes.is_empty() {
+        json!("")
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (parts.status, parts.headers, value)
+}
+
+fn compare_reference(
+    (status, headers, mut body): (StatusCode, axum::http::HeaderMap, Value),
+    reference: &Value,
+    case_id: &str,
+    exact_body: bool,
+) {
+    assert_eq!(
+        status.as_u16(),
+        reference["status"].as_u64().unwrap() as u16,
+        "{case_id}"
+    );
+    let id = headers["x-request-id"].to_str().unwrap();
+    assert_eq!(uuid::Uuid::parse_str(id).unwrap().to_string(), id);
+    if let Some(request_id) = body.get("request_id") {
+        assert_eq!(request_id, id, "{case_id}");
+        body["request_id"] = json!("<request-id>");
+    }
+    if exact_body {
+        assert_eq!(body, reference["body"], "{case_id}");
+    }
+    for (name, expected) in reference["headers"].as_object().unwrap() {
+        let actual = headers
+            .get(name)
+            .unwrap_or_else(|| panic!("{case_id}: missing {name}"))
+            .to_str()
+            .unwrap();
+        if name == "Allow" {
+            let mut methods = actual.split(',').map(str::trim).collect::<Vec<_>>();
+            methods.sort_unstable();
+            assert_eq!(json!(methods), *expected, "{case_id}: {name}");
+        } else {
+            assert_eq!(actual, expected.as_str().unwrap(), "{case_id}: {name}");
+        }
+    }
+}
+
+fn fixture_body(case: &Value) -> (Vec<u8>, Option<&str>) {
+    if let Some(hex) = case["raw_body_hex"].as_str() {
+        let raw = hex
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        return (raw, case["content_type"].as_str());
+    }
+    if let Some(recipe) = case["raw_body_recipe"].as_object() {
+        let mut raw = serde_json::to_vec(&recipe["compact_ascii_json"]).unwrap();
+        raw.resize(
+            recipe["trailing_spaces_to_bytes"].as_u64().unwrap() as usize,
+            b' ',
+        );
+        return (raw, case["content_type"].as_str());
+    }
+    if let Some(recipe) = case["json_recipe"].as_object() {
+        let mut object = recipe["base"].clone();
+        if let Some(field) = recipe.get("repeat_field").and_then(Value::as_str) {
+            object[field] = json!(
+                recipe["char"]
+                    .as_str()
+                    .unwrap()
+                    .repeat(recipe["count"].as_u64().unwrap() as usize)
+            );
+        } else {
+            let repeat = &recipe["repeat_paragraph"];
+            object["paragraphs"] = json!([repeat["char"]
+                .as_str()
+                .unwrap()
+                .repeat(repeat["count"].as_u64().unwrap() as usize)]);
+        }
+        return (
+            serde_json::to_vec(&object).unwrap(),
+            Some("application/json"),
+        );
+    }
+    if case["json"].is_null() {
+        (vec![], None)
+    } else {
+        (
+            serde_json::to_vec(&case["json"]).unwrap(),
+            Some("application/json"),
+        )
+    }
+}
+
+#[tokio::test]
+async fn frozen_shared_rejections_on_candidate_router() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-validation.json"
+    ))
+    .unwrap();
+    let mut exact = 0;
+    let mut status_only = 0;
+    for case in fixture["cases"].as_array().unwrap() {
+        let path = case["path"].as_str().unwrap();
+        let id = case["id"].as_str().unwrap();
+        if !(case.get("credential").is_some()
+            || (matches!(
+                path,
+                "/translate" | "/translate/stream" | "/translate/batch"
+            ) && case["response"]["status"].as_u64().unwrap() >= 400))
+        {
+            continue;
+        }
+        let (body, content_type) = fixture_body(case);
+        let token = match case["credential"].as_str() {
+            Some("missing") => None,
+            Some("nonmatching") => Some("different-synthetic-token"),
+            _ => Some("synthetic-test-token"),
+        };
+        let actual = raw_request(
+            router(config()),
+            case["method"].as_str().unwrap(),
+            path,
+            token,
+            None,
+            content_type,
+            body,
+        )
+        .await;
+        // Serde rejects unpaired surrogates during JSON parsing; Python's
+        // decoder leaves them for field-level validation. The exact
+        // diagnostic remains an explicit residual, not a passing parity claim.
+        let supported = !id.contains("unpaired-surrogate");
+        compare_reference(actual, &case["response"], id, supported);
+        if supported {
+            exact += 1;
+        } else {
+            status_only += 1;
+        }
+    }
+    assert_eq!((exact, status_only), (62, 2));
+}
+
+#[tokio::test]
+async fn frozen_cors_and_rate_admission() {
+    let x: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-http.json"
+    ))
+    .unwrap();
+    compare_reference(
+        raw_request(
+            router(config()),
+            "OPTIONS",
+            "/translate",
+            None,
+            Some("https://reader.example.test"),
+            None,
+            vec![],
+        )
+        .await,
+        &x["preflight"],
+        "preflight",
+        true,
+    );
+    let (_, headers, _) = raw_request(
+        router(config()),
+        "OPTIONS",
+        "/translate",
+        None,
+        Some("https://other.example.test"),
+        None,
+        vec![],
+    )
+    .await;
+    assert!(!headers.contains_key("access-control-allow-origin"));
+    let x: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-admission.json"
+    ))
+    .unwrap();
+    for case in x["cases"].as_array().unwrap().iter().take(2) {
+        let mut parsed = config();
+        if case["id"] == "api_admission" {
+            parsed.api_rate = 1;
+        } else {
+            parsed.auth_rate = 1;
+        }
+        let app = router(parsed);
+        let (status, _, _) = request(
+            app.clone(),
+            "POST",
+            "/translate",
+            true,
+            true,
+            Some(case["json"].clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED); // M3 operation is not implemented.
+        compare_reference(
+            request(
+                app.clone(),
+                "POST",
+                "/translate",
+                true,
+                true,
+                Some(case["json"].clone()),
+            )
+            .await,
+            &case["second"],
+            case["id"].as_str().unwrap(),
+            true,
+        );
+        for path in ["/health", "/ready", "/ping"] {
+            assert_eq!(
+                request(app.clone(), "GET", path, false, false, None)
+                    .await
+                    .0,
+                StatusCode::OK
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn valid_shared_boundaries_stop_at_unimplemented_work() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-validation.json"
+    ))
+    .unwrap();
+    let mut count = 0;
+    for case in fixture["cases"].as_array().unwrap() {
+        if !matches!(
+            case["id"].as_str().unwrap(),
+            "m1-scope-at-limit"
+                | "m1-batch-paragraph-at-limit"
+                | "m1-body-at-limit"
+                | "non-bmp-exact-limit"
+                | "batch-exact-limit"
+        ) {
+            continue;
+        }
+        let (body, content_type) = fixture_body(case);
+        let (status, headers, response) = raw_request(
+            router(config()),
+            case["method"].as_str().unwrap(),
+            case["path"].as_str().unwrap(),
+            Some("synthetic-test-token"),
+            None,
+            content_type,
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{}", case["id"]);
+        assert_eq!(response["error"], "candidate_not_implemented");
+        assert_eq!(
+            response["request_id"],
+            headers["x-request-id"].to_str().unwrap()
+        );
+        count += 1;
+    }
+    assert_eq!(count, 5);
+}

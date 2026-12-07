@@ -1,0 +1,25 @@
+# Test-only Rust M1 image. Never selected by the v2 installer or release jobs.
+FROM rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663 AS build
+WORKDIR /source/rust-runtime
+COPY rust-runtime/Cargo.toml rust-runtime/Cargo.lock rust-runtime/rust-toolchain.toml ./
+COPY rust-runtime/crates/candidate/Cargo.toml crates/candidate/Cargo.toml
+COPY rust-runtime/crates/candidate/src/ crates/candidate/src/
+RUN test "$(uname -m)" = x86_64 \
+    && cargo fetch --locked \
+    && cargo build --release --locked --offline --package bth-candidate
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS candidate
+ARG BUILD_REVISION
+RUN case "$BUILD_REVISION" in ''|*[!0-9a-f]*) exit 64 ;; esac \
+    && test "${#BUILD_REVISION}" -eq 40 \
+    && install -d -m 0700 -o 101 -g 102 /candidate-data
+LABEL org.opencontainers.image.title="Book Translator Hub Rust candidate" \
+      org.opencontainers.image.revision="$BUILD_REVISION" \
+      org.opencontainers.image.version="rust-candidate-0.1.0" \
+      org.opencontainers.image.licenses="GPL-3.0-only"
+COPY --from=build /source/rust-runtime/target/release/bth-candidate /usr/local/bin/bth-candidate
+USER 101:102
+WORKDIR /candidate-data
+ENTRYPOINT ["/usr/local/bin/bth-candidate"]
+# Explicit candidate environment + serve are required; no default listener.
+CMD ["validate-config"]

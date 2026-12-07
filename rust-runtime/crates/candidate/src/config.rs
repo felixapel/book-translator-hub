@@ -1,0 +1,459 @@
+//! Reference-compatible token-mode parser and a separate fail-closed local launch gate.
+use ipnet::IpNet;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, fs,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+use subtle::ConstantTimeEq;
+
+pub type Environment = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(&'static str);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for ConfigError {}
+
+fn value<'a>(env: &'a Environment, name: &str, default: &'a str) -> &'a str {
+    env.get(name).map(String::as_str).unwrap_or(default)
+}
+
+/// Python 3.11/Unicode 14 whitespace, not the host Rust Unicode version.
+pub fn py_trim(input: &str) -> &str {
+    input.trim_matches(|c: char| {
+        matches!(c as u32,
+        0x09..=0x0D | 0x1C..=0x20 | 0x85 | 0xA0 | 0x1680 |
+        0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000)
+    })
+}
+
+// Decimal digit zeros from the pinned Python 3.11 Unicode 14 database.
+const DECIMAL_ZERO: &[u32] = &[
+    0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66,
+    0xDE6, 0xE50, 0xED0, 0xF20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90,
+    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
+    0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650,
+    0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x16A60, 0x16AC0, 0x16B50,
+    0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E950, 0x1FBF0,
+];
+
+fn normalize_number(raw: &str) -> Option<String> {
+    let normalized: String = py_trim(raw)
+        .chars()
+        .map(|c| {
+            let n = c as u32;
+            DECIMAL_ZERO
+                .iter()
+                .find_map(|&zero| {
+                    if (zero..zero + 10).contains(&n) {
+                        char::from_u32(0x30 + n - zero)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(c)
+        })
+        .collect();
+    let bytes = normalized.as_bytes();
+    if bytes.iter().enumerate().any(|(i, &c)| {
+        c == b'_'
+            && (i == 0
+                || i + 1 == bytes.len()
+                || !bytes[i - 1].is_ascii_digit()
+                || !bytes[i + 1].is_ascii_digit())
+    }) {
+        return None;
+    }
+    Some(normalized.replace('_', ""))
+}
+
+fn integer(env: &Environment, name: &'static str, default: usize) -> Result<usize, ConfigError> {
+    match env.get(name) {
+        None => Ok(default),
+        Some(raw) => normalize_number(raw)
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|&n| n > 0)
+            .ok_or(ConfigError(name)),
+    }
+}
+
+fn positive_float(env: &Environment, name: &'static str, default: f64) -> Result<f64, ConfigError> {
+    match env.get(name) {
+        None => Ok(default),
+        Some(raw) => normalize_number(raw)
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|n| n.is_finite() && *n > 0.0)
+            .ok_or(ConfigError(name)),
+    }
+}
+
+fn decimal_port(raw: &str) -> Option<u16> {
+    if raw.is_empty() || raw.len() > 5 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u16>().ok().filter(|&port| port > 0)
+}
+
+fn api_port(env: &Environment) -> Result<u16, ConfigError> {
+    let raw = ["PORT", "API_PORT", "BT_API_PORT"]
+        .into_iter()
+        .filter_map(|name| env.get(name))
+        .find(|s| !s.is_empty())
+        .map(String::as_str)
+        .unwrap_or("8390");
+    decimal_port(raw).ok_or(ConfigError("PORT"))
+}
+
+fn origins(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
+    if raw.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    raw.split(',')
+        .map(|origin| {
+            let err = ConfigError("BT_ALLOWED_ORIGINS");
+            if origin.is_empty()
+                || origin != py_trim(origin)
+                || origin.chars().any(char::is_whitespace)
+                || origin.chars().any(|c| c.is_control())
+            {
+                return Err(err);
+            }
+            let (scheme, authority) = origin.split_once("://").ok_or_else(|| err.clone())?;
+            if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                || authority.is_empty()
+                || authority.contains(['/', '?', '#', '@', '\\'])
+            {
+                return Err(err);
+            }
+            let parsed = url::Url::parse(origin).map_err(|_| err.clone())?;
+            if parsed.host().is_none() || parsed.username() != "" || parsed.password().is_some() {
+                return Err(err);
+            }
+            // Preserve configured spelling. Never normalize the match value.
+            Ok(origin.to_owned())
+        })
+        .collect()
+}
+
+fn proxy_networks(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
+    raw.split(',')
+        .map(py_trim)
+        .filter(|x| !x.is_empty())
+        .map(|item| {
+            if item.parse::<IpNet>().is_err() && item.parse::<IpAddr>().is_err() {
+                return Err(ConfigError("BT_TRUSTED_PROXIES"));
+            }
+            Ok(item.to_owned())
+        })
+        .collect()
+}
+
+fn proxy_hostname(raw: &str) -> Result<String, ConfigError> {
+    let host = py_trim(raw);
+    let bytes = host.as_bytes();
+    if !host.is_empty()
+        && (host.len() > 253
+            || !bytes[0].is_ascii_alphanumeric()
+            || !bytes[bytes.len() - 1].is_ascii_alphanumeric()
+            || !bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'.' || *b == b'-'))
+    {
+        return Err(ConfigError("BT_TRUSTED_PROXY_HOST"));
+    }
+    Ok(host.to_owned())
+}
+
+#[derive(Clone)]
+struct Token(String);
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    token: Token,
+    pub api_port: u16,
+    pub max_content_length: usize,
+    pub max_paragraph_chars: usize,
+    pub max_batch_paragraphs: usize,
+    pub scope_max_chars: usize,
+    pub batch_size: usize,
+    pub request_max_attempts: usize,
+    pub auth_max_inflight: usize,
+    pub auth_rate: usize,
+    pub api_rate: usize,
+    pub max_rate_clients: usize,
+    pub retry_after: usize,
+    pub upstream_inflight: usize,
+    pub queue_timeout: f64,
+    pub request_deadline: f64,
+    pub allowed_origins: BTreeSet<String>,
+    pub trust_proxy: bool,
+    pub trusted_proxies: BTreeSet<String>,
+    pub trusted_proxy_host: String,
+}
+
+impl Config {
+    pub fn parse(env: &Environment) -> Result<Self, ConfigError> {
+        let mode = py_trim(value(env, "BT_AUTH_MODE", "token")).to_ascii_lowercase();
+        if mode != "token" {
+            return Err(ConfigError(
+                "BT_AUTH_MODE: candidate supports token mode only",
+            ));
+        }
+        let token = value(env, "BT_API_TOKEN", "");
+        if token.is_empty() || token.len() > 4096 || !token.bytes().all(|b| (33..=126).contains(&b))
+        {
+            return Err(ConfigError("BT_API_TOKEN"));
+        }
+        let max_batch_paragraphs = integer(env, "BT_MAX_BATCH_PARAGRAPHS", 50)?;
+        let batch_size = integer(env, "BT_BATCH_SIZE", 5)?;
+        let request_max_attempts = integer(env, "BT_REQUEST_MAX_ATTEMPTS", 20)?;
+        if max_batch_paragraphs > 1000 {
+            return Err(ConfigError("BT_MAX_BATCH_PARAGRAPHS"));
+        }
+        if batch_size > 50 || batch_size > max_batch_paragraphs {
+            return Err(ConfigError("BT_BATCH_SIZE"));
+        }
+        if request_max_attempts < max_batch_paragraphs.div_ceil(batch_size) {
+            return Err(ConfigError("BT_REQUEST_MAX_ATTEMPTS"));
+        }
+        Ok(Self {
+            token: Token(token.to_owned()),
+            api_port: api_port(env)?,
+            max_content_length: integer(env, "BT_MAX_CONTENT_LENGTH", 2 * 1024 * 1024)?,
+            max_paragraph_chars: integer(env, "BT_MAX_PARAGRAPH_CHARS", 8000)?,
+            max_batch_paragraphs,
+            scope_max_chars: integer(env, "BT_CACHE_SCOPE_MAX_CHARS", 512)?,
+            batch_size,
+            request_max_attempts,
+            auth_max_inflight: integer(env, "BT_AUTH_MAX_INFLIGHT_PER_CLIENT", 2)?,
+            auth_rate: integer(env, "BT_AUTH_RATE_LIMIT_PER_MINUTE", 300)?,
+            api_rate: integer(env, "BT_RATE_LIMIT_PER_MINUTE", 300)?,
+            max_rate_clients: integer(env, "BT_RATE_LIMIT_MAX_CLIENTS", 10000)?,
+            retry_after: integer(env, "BT_RATE_LIMIT_RETRY_AFTER", 10)?,
+            upstream_inflight: integer(env, "BT_MAX_UPSTREAM_INFLIGHT", 2)?,
+            queue_timeout: positive_float(env, "BT_UPSTREAM_QUEUE_TIMEOUT", 15.0)?,
+            request_deadline: positive_float(env, "BT_REQUEST_DEADLINE_SECONDS", 90.0)?,
+            allowed_origins: origins(value(env, "BT_ALLOWED_ORIGINS", ""))?,
+            trust_proxy: matches!(
+                value(env, "BT_TRUST_PROXY", "false")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "1" | "true" | "yes"
+            ),
+            trusted_proxies: proxy_networks(value(env, "BT_TRUSTED_PROXIES", ""))?,
+            trusted_proxy_host: proxy_hostname(value(env, "BT_TRUSTED_PROXY_HOST", ""))?,
+        })
+    }
+
+    pub(crate) fn authenticate(&self, presented: &[u8]) -> bool {
+        self.token.0.as_bytes().ct_eq(presented).into()
+    }
+
+    /// Stable projection of the implemented reference settings; never serialize the token.
+    pub fn reference_projection(&self) -> Value {
+        json!({
+            "numeric": {
+                "BT_MAX_CONTENT_LENGTH": self.max_content_length,
+                "BT_MAX_PARAGRAPH_CHARS": self.max_paragraph_chars,
+                "BT_MAX_BATCH_PARAGRAPHS": self.max_batch_paragraphs,
+                "BT_CACHE_SCOPE_MAX_CHARS": self.scope_max_chars,
+                "BT_BATCH_SIZE": self.batch_size,
+                "BT_REQUEST_MAX_ATTEMPTS": self.request_max_attempts,
+                "BT_AUTH_MAX_INFLIGHT_PER_CLIENT": self.auth_max_inflight,
+                "BT_AUTH_RATE_LIMIT_PER_MINUTE": self.auth_rate,
+                "BT_RATE_LIMIT_PER_MINUTE": self.api_rate,
+                "BT_RATE_LIMIT_MAX_CLIENTS": self.max_rate_clients,
+                "BT_RATE_LIMIT_RETRY_AFTER": self.retry_after,
+                "BT_MAX_UPSTREAM_INFLIGHT": self.upstream_inflight,
+                "BT_UPSTREAM_QUEUE_TIMEOUT": self.queue_timeout,
+                "BT_REQUEST_DEADLINE_SECONDS": self.request_deadline
+            },
+            "auth_mode": "token", "public_origin": "",
+            "allowed_origins": self.allowed_origins,
+            "trust_proxy": self.trust_proxy, "trusted_proxies": self.trusted_proxies,
+            "trusted_proxy_host": self.trusted_proxy_host,
+            "stream_total_deadline_seconds": self.request_deadline + 60.0
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct CandidateConfig {
+    pub policy: Config,
+    pub listen: SocketAddr,
+    pub data_root: PathBuf,
+}
+
+impl CandidateConfig {
+    pub fn parse(env: &Environment) -> Result<Self, ConfigError> {
+        if value(env, "BT_RUNTIME_ENGINE", "") != "rust-candidate" {
+            return Err(ConfigError(
+                "BT_RUNTIME_ENGINE: explicit rust-candidate selection required",
+            ));
+        }
+        let policy = Config::parse(env)?;
+        // Forwarded authorities and legacy insecure trust are not qualified in
+        // this local slice. Parse reference settings, but never use them in a
+        // running candidate until the dedicated trust boundary is implemented.
+        if policy.trust_proxy
+            || !policy.trusted_proxies.is_empty()
+            || !policy.trusted_proxy_host.is_empty()
+        {
+            return Err(ConfigError("candidate does not support proxy trust"));
+        }
+        for name in [
+            "DB_PATH",
+            "BT_CACHE_DIR",
+            "BT_DATA_DIR",
+            "BT_STATE_DIR",
+            "BT_SESSION_KEY_PATH",
+            "BT_IDENTITY_TRUSTED_PROXIES",
+        ] {
+            if env.get(name).is_some_and(|s| !s.is_empty()) {
+                return Err(ConfigError(
+                    "candidate rejects production data/authority settings",
+                ));
+            }
+        }
+        if env
+            .iter()
+            .any(|(name, value)| name.starts_with("LLM_") && !value.is_empty())
+        {
+            return Err(ConfigError("candidate rejects provider configuration"));
+        }
+        let port = decimal_port(value(env, "BT_CANDIDATE_PORT", ""))
+            .filter(|&port| port >= 1024 && ![8390, 8080].contains(&port))
+            .ok_or(ConfigError(
+                "BT_CANDIDATE_PORT: explicit separate unprivileged port required",
+            ))?;
+        if ["PORT", "API_PORT", "BT_API_PORT"]
+            .iter()
+            .any(|key| env.get(*key).is_some_and(|v| !v.is_empty()))
+            && policy.api_port != port
+        {
+            return Err(ConfigError(
+                "candidate port conflicts with runtime port aliases",
+            ));
+        }
+        let data_root = PathBuf::from(value(env, "BT_CANDIDATE_DATA_ROOT", ""));
+        validate_root(&data_root)?;
+        // Safety envelope for this experimental shell only. The reference
+        // parser above still records the wider accepted numeric grammar.
+        if policy.max_content_length > 64 * 1024 * 1024
+            || policy.max_rate_clients > 100_000
+            || policy.auth_rate > 100_000
+            || policy.api_rate > 100_000
+            || policy.request_deadline > 600.0
+            || policy.retry_after > 86_400
+            || policy
+                .max_rate_clients
+                .saturating_mul(policy.auth_rate.saturating_add(policy.api_rate))
+                > 10_000_000
+        {
+            return Err(ConfigError(
+                "candidate configuration exceeds local safety envelope",
+            ));
+        }
+        Ok(Self {
+            policy,
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            data_root,
+        })
+    }
+}
+
+fn validate_root(path: &Path) -> Result<(), ConfigError> {
+    let err = ConfigError("BT_CANDIDATE_DATA_ROOT: private empty scratch directory required");
+    if !path.is_absolute() || fs::canonicalize(path).map_err(|_| err.clone())? != path {
+        return Err(err);
+    }
+    let meta = fs::symlink_metadata(path).map_err(|_| err.clone())?;
+    if !meta.is_dir()
+        || meta.mode() & 0o7777 != 0o700
+        || meta.uid() != rustix::process::geteuid().as_raw()
+    {
+        return Err(err);
+    }
+    // M1 does not read or write persistent data. This prevents accidental use
+    // of any existing installation root, even when it is privately owned.
+    if fs::read_dir(path)
+        .map_err(|_| err.clone())?
+        .next()
+        .is_some()
+    {
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Only settings that the validated local worker actually consumes are
+/// inherited. The supervisor never copies the ambient process environment.
+pub(crate) fn worker_environment(env: &Environment) -> Environment {
+    const KEYS: &[&str] = &[
+        "BT_RUNTIME_ENGINE",
+        "BT_CANDIDATE_PORT",
+        "BT_CANDIDATE_DATA_ROOT",
+        "BT_API_TOKEN",
+        "BT_AUTH_MODE",
+        "BT_ALLOWED_ORIGINS",
+        "PORT",
+        "API_PORT",
+        "BT_API_PORT",
+        "BT_MAX_CONTENT_LENGTH",
+        "BT_MAX_PARAGRAPH_CHARS",
+        "BT_MAX_BATCH_PARAGRAPHS",
+        "BT_CACHE_SCOPE_MAX_CHARS",
+        "BT_BATCH_SIZE",
+        "BT_REQUEST_MAX_ATTEMPTS",
+        "BT_AUTH_MAX_INFLIGHT_PER_CLIENT",
+        "BT_AUTH_RATE_LIMIT_PER_MINUTE",
+        "BT_RATE_LIMIT_PER_MINUTE",
+        "BT_RATE_LIMIT_MAX_CLIENTS",
+        "BT_RATE_LIMIT_RETRY_AFTER",
+        "BT_MAX_UPSTREAM_INFLIGHT",
+        "BT_UPSTREAM_QUEUE_TIMEOUT",
+        "BT_REQUEST_DEADLINE_SECONDS",
+        "BT_TRUST_PROXY",
+        "BT_TRUSTED_PROXIES",
+        "BT_TRUSTED_PROXY_HOST",
+    ];
+    env.iter()
+        .filter(|(key, _)| KEYS.contains(&key.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn worker_environment_is_an_explicit_allowlist() {
+        let env = Environment::from([
+            ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+            ("BT_CANDIDATE_PORT".into(), "19090".into()),
+            (
+                "BT_UNKNOWN_PRIVATE_SETTING".into(),
+                "synthetic-private".into(),
+            ),
+            ("OPENAI_API_KEY".into(), "synthetic-provider".into()),
+            ("PATH".into(), "/fixture/path".into()),
+        ]);
+        let worker = worker_environment(&env);
+        assert_eq!(worker.len(), 2);
+        assert_eq!(worker["BT_API_TOKEN"], "synthetic-test-token");
+        assert_eq!(worker["BT_CANDIDATE_PORT"], "19090");
+    }
+}

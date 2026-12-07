@@ -79,6 +79,27 @@ jobs:
       - name: Check immutable reference corpus and case inventory
         run: sh scripts/ci-reference-parity.sh
 
+  # Candidate-only source gate; does not build or publish a runtime image.
+  rust-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Check frozen Rust candidate toolchain and tests
+        working-directory: rust-runtime
+        run: |
+          set -e
+          rustc --version
+          cargo --version
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo build --release --locked --workspace
+
   frontend:
     runs-on: ubuntu-latest
     steps:
