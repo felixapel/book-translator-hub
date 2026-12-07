@@ -112,7 +112,7 @@ jobs:
           cargo test --locked --workspace
           cargo build --release --locked --workspace
           cargo build --locked --example m2_roundtrip
-      - name: Check disposable non-root candidate process lifecycle
+      - name: Check disposable non-root candidate lifecycle, M2 service and M3 scenarios
         run: sh scripts/ci-rust-candidate-smoke.sh
       - name: Cross-engine synthetic storage and EPUB round-trip
         run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip

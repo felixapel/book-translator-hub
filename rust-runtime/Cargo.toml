@@ -20,7 +20,7 @@ url = "=2.5.9"
 socket2 = "=0.6.5"
 rustix = { version = "=1.1.6", features = ["process", "fs"] }
 http-body-util = "=0.1.5"
-hyper = { version = "=1.13.1", default-features = false, features = ["server", "http1"] }
+hyper = { version = "=1.13.1", default-features = false, features = ["server", "client", "http1"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 futures-util = { version = "=0.3.34", default-features = false }
 tower = { version = "=0.5.3", features = ["util"] }
@@ -30,6 +30,10 @@ time = { version = "=0.3.55", default-features = false, features = ["std", "pars
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "backup"] }
 getrandom = "=0.4.4"
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "=1.0.12"
+bytes = "=1.12.2"
 
 [profile.release]
 panic = "abort"

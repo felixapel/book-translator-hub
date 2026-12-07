@@ -2,7 +2,7 @@
 //! candidate process is started; no operator or production integration.
 use crate::{
     config::{CandidateConfig, Environment, worker_environment},
-    http::{CANDIDATE_VERSION, router, router_with_m2},
+    http::{CANDIDATE_VERSION, router, router_with_m3},
     storage_worker::StorageWorker,
 };
 use axum::{
@@ -163,7 +163,20 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
         let worker = StorageWorker::start(config.data_root.clone(), policy.store)
             .await
             .map_err(|_| io::Error::other("candidate storage initialization failed"))?;
-        let app = router_with_m2(config.policy, policy, worker.handle());
+        let m3 = match config.m3 {
+            Some(m3) => {
+                let translator = crate::translate::Translator::new(m3.settings, m3.providers);
+                translator
+                    .vet_custom_endpoints()
+                    .await
+                    .map_err(io::Error::other)?;
+                Some(std::sync::Arc::new(crate::m3_http::M3State::new(
+                    translator,
+                )))
+            }
+            None => None,
+        };
+        let app = router_with_m3(config.policy, policy, worker.handle(), m3);
         storage = Some(worker);
         app
     } else {

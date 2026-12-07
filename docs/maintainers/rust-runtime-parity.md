@@ -524,6 +524,44 @@ cgroup CPU/RAM limits and peak use, Docker storage (including Unraid's
 vDisk), and artifact identity. Never use the shared production builder
 cache as proof of a cold source build or remove unrelated resources.
 
+### M3 provider and translation candidate
+
+M3 additionally requires `BT_CANDIDATE_TRANSLATION=isolated-m3` on top of
+the isolated M2 storage opt-in. Only then does the candidate accept the v2
+`LLM_*` provider variables, the local-URL aliases and the translator `BT_*`
+settings, and serve `/translate`, `/translate/batch`, `/translate/stream`,
+`/provider-policy`, `/health/deep`, `/stats` and `/metrics`; otherwise those
+routes keep the M1 501 response. The runtime accepts every reference
+provider, including remote API keys and public custom HTTPS endpoints, using
+rustls with the bundled webpki root set.
+
+- The [M3 scenario corpus](../../tests/parity/fixtures/reference-m3-scenarios.json)
+  drives both engines against one scripted loopback provider with synthetic
+  keys. It compares normalized responses, SSE frames, byte-exact provider
+  request bodies (opaque segment IDs numbered), cache rows and metric deltas
+  across retry/fallback, rate limiting, consent, streaming failure, grouped
+  envelopes and recovery, budgets, admission and deep health. Re-observe the
+  reference with `python -m tools.parity.m3_scenarios --check` (included in
+  `scripts/ci-reference-parity.sh`) and replay the candidate with
+  `python3 -m tools.parity.m3_scenarios --candidate rust-runtime/target/release/bth-candidate`
+  (CI runs the replay through `scripts/ci-rust-candidate-smoke.sh`, which
+  drops root because the candidate refuses to serve as root).
+- `rust-runtime/crates/candidate/tests/provider_contract.rs` checks the 20
+  offline adapter vectors and the frozen consent, Retry-After and HTTP status
+  classification policy.
+- Adaptations that still need qualification: no post-quantum key exchange
+  (ring provider); webpki roots versus certifi CA-set equivalence; no
+  connection pooling, no `Accept-Encoding` and a candidate User-Agent;
+  non-finite or out-of-range provider JSON numbers and URLs containing tab,
+  CR or LF are rejected rather than accepted or stripped; the global-address
+  table follows Python 3.11.15; singleflight metrics are constant zero
+  because public routes always carry a work budget; on a fatal batch error
+  in-flight group tasks are detached, and a client disconnect aborts the
+  provider read sooner.
+- All provider evidence is offline and synthetic. Live remote providers,
+  public custom endpoints and TLS trust behavior are external gates and are
+  not implied by the loopback corpus.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.

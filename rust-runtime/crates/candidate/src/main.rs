@@ -14,7 +14,16 @@ fn candidate_environment() -> Result<Environment, &'static str> {
             let name = name.into_string().ok()?;
             if name.starts_with("BT_")
                 || name.starts_with("LLM_")
-                || matches!(name.as_str(), "PORT" | "API_PORT" | "DB_PATH")
+                || matches!(
+                    name.as_str(),
+                    "PORT"
+                        | "API_PORT"
+                        | "DB_PATH"
+                        | "LOCAL_LLM_URL"
+                        | "LOCAL_URL"
+                        | "VLLM_URL"
+                        | "OLLAMA_URL"
+                )
             {
                 Some(
                     value

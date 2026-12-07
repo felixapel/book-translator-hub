@@ -26,6 +26,11 @@ impl fmt::Display for ConfigError {
     }
 }
 impl std::error::Error for ConfigError {}
+impl ConfigError {
+    pub(crate) fn named(message: &'static str) -> Self {
+        Self(message)
+    }
+}
 
 fn value<'a>(env: &'a Environment, name: &str, default: &'a str) -> &'a str {
     env.get(name).map(String::as_str).unwrap_or(default)
@@ -98,6 +103,32 @@ fn positive_float(env: &Environment, name: &'static str, default: f64) -> Result
             .filter(|n| n.is_finite() && *n > 0.0)
             .ok_or(ConfigError(name)),
     }
+}
+
+/// `envconfig.env_int`: Python `int(raw.strip(), 10)` with an inclusive minimum.
+pub(crate) fn int_setting(
+    env: &Environment,
+    name: &'static str,
+    default: u64,
+    minimum: u64,
+) -> Result<u64, ConfigError> {
+    match env.get(name) {
+        None => Ok(default),
+        Some(raw) => normalize_number(raw)
+            .and_then(|s| s.parse::<i128>().ok())
+            .filter(|&n| n >= i128::from(minimum))
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or(ConfigError(name)),
+    }
+}
+
+/// `envconfig.env_float`: finite and greater than zero.
+pub(crate) fn float_setting(
+    env: &Environment,
+    name: &'static str,
+    default: f64,
+) -> Result<f64, ConfigError> {
+    positive_float(env, name, default)
 }
 
 fn decimal_port(raw: &str) -> Option<u16> {
@@ -304,6 +335,14 @@ pub struct CandidateConfig {
     pub listen: SocketAddr,
     pub data_root: PathBuf,
     pub m2: Option<M2Policy>,
+    pub m3: Option<M3Policy>,
+}
+
+/// Explicit M3 opt-in: provider roles and translation tunables.
+#[derive(Debug, Clone)]
+pub struct M3Policy {
+    pub settings: crate::provider::TranslatorSettings,
+    pub providers: crate::provider::Providers,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -385,9 +424,11 @@ impl CandidateConfig {
                 ));
             }
         }
-        if env
-            .iter()
-            .any(|(name, value)| name.starts_with("LLM_") && !value.is_empty())
+        let translation = value(env, "BT_CANDIDATE_TRANSLATION", "");
+        if translation.is_empty()
+            && env
+                .iter()
+                .any(|(name, value)| name.starts_with("LLM_") && !value.is_empty())
         {
             return Err(ConfigError("candidate rejects provider configuration"));
         }
@@ -419,6 +460,23 @@ impl CandidateConfig {
             }
             _ => return Err(ConfigError("BT_CANDIDATE_STORAGE: expected isolated-m2")),
         };
+        let m3 = match translation {
+            "" => None,
+            "isolated-m3" if m2.is_some() => Some(M3Policy {
+                settings: crate::provider::TranslatorSettings::parse(env)?,
+                providers: crate::provider::Providers::parse(env)?,
+            }),
+            "isolated-m3" => {
+                return Err(ConfigError(
+                    "BT_CANDIDATE_TRANSLATION: isolated-m3 requires isolated-m2 storage",
+                ));
+            }
+            _ => {
+                return Err(ConfigError(
+                    "BT_CANDIDATE_TRANSLATION: expected isolated-m3",
+                ));
+            }
+        };
         // Safety envelope for this experimental shell only. The reference
         // parser above still records the wider accepted numeric grammar.
         if policy.max_content_length > 64 * 1024 * 1024
@@ -441,6 +499,7 @@ impl CandidateConfig {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             data_root,
             m2,
+            m3,
         })
     }
 }
@@ -477,6 +536,35 @@ pub(crate) fn worker_environment(env: &Environment) -> Environment {
         "BT_CANDIDATE_PORT",
         "BT_CANDIDATE_DATA_ROOT",
         "BT_CANDIDATE_STORAGE",
+        "BT_CANDIDATE_TRANSLATION",
+        "LLM_PROVIDER",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "LLM_CUSTOM_ENDPOINT",
+        "LLM_CUSTOM_API_KEY",
+        "LLM_FALLBACK_PROVIDER",
+        "LLM_FALLBACK_API_KEY",
+        "LLM_FALLBACK_MODEL",
+        "LLM_FALLBACK_CUSTOM_ENDPOINT",
+        "LLM_FALLBACK_CUSTOM_API_KEY",
+        "BT_LOCAL_URL",
+        "LOCAL_LLM_URL",
+        "LOCAL_URL",
+        "VLLM_URL",
+        "OLLAMA_URL",
+        "BT_TIMEOUT",
+        "BT_MAX_CONCURRENT",
+        "BT_BATCH_SOURCE_TOKEN_BUDGET",
+        "BT_MAX_TOKENS",
+        "BT_BATCH_MAX_TOKENS",
+        "BT_OUTPUT_TOKEN_FACTOR",
+        "BT_OUTPUT_TOKEN_FLOOR",
+        "BT_CONTEXT_WINDOW",
+        "BT_SINGLEFLIGHT_MAX_ENTRIES",
+        "BT_GLOSSARY_MAX_TERMS_IN_PROMPT",
+        "BT_REQUEST_MAX_INPUT_BYTES",
+        "BT_REQUEST_MAX_OUTPUT_TOKENS",
+        "BT_MAX_UPSTREAM_RESPONSE_BYTES",
         "BT_CACHE_TTL_DAYS",
         "BT_CACHE_MAX_ENTRIES",
         "BT_CACHE_HIT_FLUSH_THRESHOLD",

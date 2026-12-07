@@ -1,8 +1,10 @@
-//! Candidate-only HTTP shell. M2 storage is explicit synthetic opt-in;
-//! translation/provider and live reader authorities remain unavailable.
+//! Candidate-only HTTP shell. M2 storage and M3 translation are explicit
+//! synthetic opt-ins; live reader authorities remain unavailable.
 use crate::{
     admission::{Admission, LocalPrincipal},
     config::{Config, M2Policy, py_trim},
+    m3_http::{self, M3State},
+    metrics::Metrics,
     runtime::Peer,
     storage_worker::StorageHandle,
 };
@@ -31,6 +33,8 @@ struct AppState {
     admission: Admission,
     handlers: Arc<Semaphore>,
     m2: Option<(M2Policy, StorageHandle)>,
+    metrics: Arc<Metrics>,
+    m3: Option<Arc<M3State>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -116,7 +120,7 @@ async fn middleware_entry(
         .cloned();
     // Bounded active handlers. Wait for a slot rather than adding a
     // candidate-specific admission status or exempting health.
-    let Ok(_permit) = state.handlers.clone().acquire_owned().await else {
+    let Ok(permit) = state.handlers.clone().acquire_owned().await else {
         let mut response = json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
@@ -142,15 +146,19 @@ async fn middleware_entry(
                 )),
             ),
             Some(peer) => match state.admission.auth_slot(peer) {
-                None => (
-                    None,
-                    Some(limited("auth_admission", state.config.retry_after, id)),
-                ),
+                None => {
+                    state.metrics.outcome("auth_rate_limited");
+                    (
+                        None,
+                        Some(limited("auth_admission", state.config.retry_after, id)),
+                    )
+                }
                 Some(reservation) => {
                     let authenticated = single_header(request.headers(), "x-bt-token")
                         .is_some_and(|token| state.config.authenticate(token.as_bytes()));
                     drop(reservation);
                     if !authenticated {
+                        state.metrics.outcome("auth_rejected");
                         (
                             None,
                             Some(json_error(
@@ -174,7 +182,10 @@ async fn middleware_entry(
     if rejection.is_none() && !preflight && !api_exempt(path) {
         rejection = match principal {
             Some(p) if state.admission.api_slot(p) => None,
-            Some(_) => Some(limited("api_admission", state.config.retry_after, id)),
+            Some(_) => {
+                state.metrics.outcome("api_rate_limited");
+                Some(limited("api_admission", state.config.retry_after, id))
+            }
             None => Some(json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
@@ -191,8 +202,22 @@ async fn middleware_entry(
         None => next.run(request).await,
     };
     common_headers(&mut response, id, origin);
+    state.metrics.http_response(response.status().as_u16());
     if head {
         *response.body_mut() = Body::empty();
+    } else if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"))
+    {
+        // A streaming response occupies its handler slot until the body
+        // ends or the client disconnects, as a reference gthread worker does.
+        let body = std::mem::take(response.body_mut());
+        let stream = futures_util::StreamExt::map(body.into_data_stream(), move |chunk| {
+            let _held = &permit;
+            chunk
+        });
+        *response.body_mut() = Body::from_stream(stream);
     }
     response
 }
@@ -231,7 +256,8 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
     let Some(context) = request.extensions().get::<RequestContext>().copied() else {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", None);
     };
-    let path = request.uri().path();
+    let path = request.uri().path().to_owned();
+    let path = path.as_str();
     let Some(methods) = route_methods(path) else {
         return json_error(StatusCode::NOT_FOUND, "not_found", Some(context.id));
     };
@@ -268,7 +294,49 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
         "/translate" | "/translate/batch" | "/translate/stream"
     ) {
         let batch = path == "/translate/batch";
-        return validate_translation(request, &state.config, context.id, batch).await;
+        let policy = state.m3.as_ref().map(|m3| m3.policy());
+        let data =
+            match validate_translation(request, &state.config, context.id, batch, policy.as_ref())
+                .await
+            {
+                Ok(data) => data,
+                Err(response) => return response,
+            };
+        let (Some(m3), Some((_, storage))) = (&state.m3, &state.m2) else {
+            return unavailable(context.id);
+        };
+        let ctx = m3_http::Context {
+            m3,
+            storage,
+            metrics: &state.metrics,
+            config: &state.config,
+            id: context.id,
+        };
+        return match path {
+            "/translate" => m3_http::translate(ctx, data).await,
+            "/translate/stream" => m3_http::translate_stream(ctx, data).await,
+            _ => m3_http::translate_batch(ctx, data).await,
+        };
+    }
+    if let (Some(m3), Some((_, storage))) = (&state.m3, &state.m2)
+        && matches!(
+            path,
+            "/provider-policy" | "/health/deep" | "/stats" | "/metrics"
+        )
+    {
+        let ctx = m3_http::Context {
+            m3,
+            storage,
+            metrics: &state.metrics,
+            config: &state.config,
+            id: context.id,
+        };
+        return match path {
+            "/provider-policy" => m3_http::provider_policy(&ctx),
+            "/health/deep" => m3_http::deep_health(ctx).await,
+            "/stats" => m3_http::stats(ctx).await,
+            _ => m3_http::metrics(&ctx),
+        };
     }
     if let Some((policy, storage)) = &state.m2
         && matches!(
@@ -403,8 +471,9 @@ async fn validate_translation(
     config: &Config,
     id: Uuid,
     batch: bool,
-) -> Response {
-    let bad = |message| json_error(StatusCode::BAD_REQUEST, message, None);
+    current_policy: Option<&Value>,
+) -> Result<Map<String, Value>, Response> {
+    let bad = |message| Err(json_error(StatusCode::BAD_REQUEST, message, None));
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -425,14 +494,14 @@ async fn validate_translation(
         .and_then(|v| v.parse::<u64>().ok())
         .is_some_and(|n| n > config.max_content_length as u64)
     {
-        return body_limit(config, id);
+        return Err(body_limit(config, id));
     }
     let Ok(read_deadline) = Duration::try_from_secs_f64(config.request_deadline) else {
-        return json_error(
+        return Err(json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
             Some(id),
-        );
+        ));
     };
     let bytes = match tokio::time::timeout(
         read_deadline,
@@ -442,18 +511,18 @@ async fn validate_translation(
     {
         Ok(Ok(bytes)) => bytes,
         Err(_) => {
-            return json_error(
+            return Err(json_error(
                 StatusCode::REQUEST_TIMEOUT,
                 "candidate_request_timeout",
                 Some(id),
-            );
+            ));
         }
         Ok(Err(error)) => {
             if error
                 .source()
                 .is_some_and(|e| e.is::<http_body_util::LengthLimitError>())
             {
-                return body_limit(config, id);
+                return Err(body_limit(config, id));
             }
             return bad("Request body must be a JSON object");
         }
@@ -462,7 +531,7 @@ async fn validate_translation(
         Ok(Value::Object(data)) => data,
         Err(_) => {
             if let Some((status, diagnostic)) = invalid_unicode_diagnostic(&bytes, batch, config) {
-                return json_error(status, diagnostic, None);
+                return Err(json_error(status, diagnostic, None));
             }
             return bad("Request body must be a JSON object");
         }
@@ -473,7 +542,7 @@ async fn validate_translation(
             return bad("Missing or invalid 'paragraphs' field");
         };
         if paragraphs.len() > config.max_batch_paragraphs {
-            return json_error(
+            return Err(json_error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 format!(
                     "Too many paragraphs ({}); max {} per request",
@@ -481,7 +550,7 @@ async fn validate_translation(
                     config.max_batch_paragraphs
                 ),
                 None,
-            );
+            ));
         }
         if paragraphs.iter().any(|p| !p.is_string()) {
             return bad("All 'paragraphs' entries must be strings");
@@ -491,14 +560,14 @@ async fn validate_translation(
                 .as_str()
                 .is_some_and(|p| p.chars().count() > config.max_paragraph_chars)
             {
-                return json_error(
+                return Err(json_error(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     format!(
                         "Paragraph {i} exceeds the {}-character limit",
                         config.max_paragraph_chars
                     ),
                     None,
-                );
+                ));
             }
         }
     } else {
@@ -506,18 +575,18 @@ async fn validate_translation(
             return bad("Missing or invalid 'text' field");
         };
         if py_trim(text).chars().count() > config.max_paragraph_chars {
-            return json_error(
+            return Err(json_error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 format!(
                     "'text' exceeds the {}-character limit",
                     config.max_paragraph_chars
                 ),
                 None,
-            );
+            ));
         }
     }
     if let Err(error) = validate_languages(&data) {
-        return json_error(StatusCode::BAD_REQUEST, error, None);
+        return Err(json_error(StatusCode::BAD_REQUEST, error, None));
     }
     if data
         .get("allow_cloud_fallback")
@@ -543,14 +612,20 @@ async fn validate_translation(
         if !valid {
             return bad("'provider_policy' must be an exact locality policy");
         }
-        // No live provider policy has been implemented; never accept a
-        // client-supplied generation as the candidate's own policy.
-        return json_error(StatusCode::CONFLICT, "provider_policy_changed", Some(id));
+        // Without a live provider policy, never accept a client-supplied
+        // generation as the candidate's own policy.
+        if current_policy != Some(policy) {
+            return Err(json_error(
+                StatusCode::CONFLICT,
+                "provider_policy_changed",
+                Some(id),
+            ));
+        }
     }
     if let Err(error) = validate_scope(&data, config.scope_max_chars) {
-        return json_error(StatusCode::BAD_REQUEST, error, None);
+        return Err(json_error(StatusCode::BAD_REQUEST, error, None));
     }
-    unavailable(id)
+    Ok(data)
 }
 
 pub fn router(config: Config) -> Router {
@@ -559,16 +634,29 @@ pub fn router(config: Config) -> Router {
         config,
         handlers: Arc::new(Semaphore::new(8)),
         m2: None,
+        metrics: Arc::default(),
+        m3: None,
     });
     router_with_state(state)
 }
 
 pub fn router_with_m2(config: Config, policy: M2Policy, storage: StorageHandle) -> Router {
+    router_with_m3(config, policy, storage, None)
+}
+
+pub fn router_with_m3(
+    config: Config,
+    policy: M2Policy,
+    storage: StorageHandle,
+    m3: Option<Arc<M3State>>,
+) -> Router {
     router_with_state(Arc::new(AppState {
         admission: Admission::new(&config),
         config,
         handlers: Arc::new(Semaphore::new(8)),
         m2: Some((policy, storage)),
+        metrics: Arc::default(),
+        m3,
     }))
 }
 
@@ -601,6 +689,8 @@ mod tests {
             config,
             handlers: Arc::new(Semaphore::new(8)),
             m2: None,
+            metrics: Arc::default(),
+            m3: None,
         });
         let occupied = state.handlers.clone().acquire_many_owned(8).await.unwrap();
         let app = router_with_state(state);

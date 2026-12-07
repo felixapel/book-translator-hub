@@ -27,6 +27,8 @@ time.workspace = true
 rusqlite.workspace = true
 getrandom.workspace = true
 zip.workspace = true
-
-[dev-dependencies]
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+bytes.workspace = true
 futures-util.workspace = true

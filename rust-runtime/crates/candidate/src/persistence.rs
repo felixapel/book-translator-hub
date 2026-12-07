@@ -351,16 +351,18 @@ pub enum JsonProfile {
     SortedCompactUtf8,
     SortedCompactAscii,
     DefaultUtf8,
+    /// `json.dumps` defaults: insertion order, ", "/": ", ASCII escapes.
+    DefaultAscii,
 }
 impl JsonProfile {
     fn sorted(self) -> bool {
         matches!(self, Self::SortedCompactUtf8 | Self::SortedCompactAscii)
     }
     fn ascii(self) -> bool {
-        matches!(self, Self::SortedCompactAscii)
+        matches!(self, Self::SortedCompactAscii | Self::DefaultAscii)
     }
     fn separators(self) -> (&'static str, &'static str) {
-        if matches!(self, Self::DefaultUtf8) {
+        if matches!(self, Self::DefaultUtf8 | Self::DefaultAscii) {
             (", ", ": ")
         } else {
             (",", ":")
