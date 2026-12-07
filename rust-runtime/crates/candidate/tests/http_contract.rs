@@ -93,6 +93,45 @@ async fn frozen_public_health_and_token_rejection_contract() {
     }
 }
 
+#[tokio::test]
+async fn frozen_internal_error_envelope_on_missing_internal_context() {
+    // A direct in-process router call lacks the listener-supplied context.
+    // This exercises the existing typed error boundary, not a wire fault
+    // or a production fault-injection path.
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/parity/fixtures/reference-m1-logic.json"
+    ))
+    .unwrap();
+    let expected = &fixture["internal_error"];
+    let request = Request::builder()
+        .method("GET")
+        .uri("/metrics")
+        .header("X-BT-Token", "synthetic-test-token")
+        .body(Body::empty())
+        .unwrap();
+    let (parts, body) = router(config())
+        .oneshot(request)
+        .await
+        .unwrap()
+        .into_parts();
+    assert_eq!(
+        parts.status.as_u16() as u64,
+        expected["status"].as_u64().unwrap()
+    );
+    assert_eq!(
+        parts.headers["content-type"].to_str().unwrap(),
+        expected["content_type"]
+    );
+    let id = parts.headers["x-request-id"].to_str().unwrap();
+    assert!(uuid::Uuid::parse_str(id).is_ok());
+    let bytes = to_bytes(body, 4096).await.unwrap();
+    let mut actual: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(actual["request_id"], id);
+    actual["request_id"] = json!("<request-id>");
+    assert_eq!(actual, expected["body"]);
+    assert!(!String::from_utf8_lossy(&bytes).contains("synthetic-test-token"));
+}
+
 async fn raw_request(
     app: axum::Router,
     method: &str,

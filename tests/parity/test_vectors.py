@@ -63,6 +63,8 @@ class GoldenVectors(unittest.TestCase):
             cases = {row['case']: row for row in csv.DictReader(file)}
         for case in inventory.M1_CASES:
             self.assertEqual(cases[case]['first_required'], 'M1', case)
+            shell, separator, residual = cases[case]['evidence_or_replacement'].partition('. Remaining: ')
+            self.assertTrue(shell.startswith('M1 shell: ') and separator and residual, case)
 
     def test_frozen_m1_first_use_original_unit_assertions(self):
         expected = sum(not case.startswith(('tests/python/test_translation.py::', 'tests/python/test_hardening.py::'))

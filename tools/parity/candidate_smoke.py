@@ -149,8 +149,75 @@ def live_fixture_group(master):
                for path in Path('/proc').iterdir() if path.name.isdecimal())
 
 
+def observe_startup(binary):
+    """Exercise the actual CLI with frozen, ordinary token-mode config cases."""
+    fixture = Path(__file__).resolve().parents[2] / 'tests/parity/fixtures/reference-configuration.json'
+    cases = {case['id']: case for case in json.loads(fixture.read_text())['cases']}
+    selected = ('defaults', 'm1-BT_RATE_LIMIT_PER_MINUTE-minimum', 'origin-list',
+                'missing-operator-token', 'BT_RATE_LIMIT_PER_MINUTE-invalid-number', 'origin-list-malformed')
+    token = 'synthetic-startup-fixture'
+    with tempfile.TemporaryDirectory(prefix='bth-rust-startup-') as directory, socket.socket() as reserved:
+        root = Path(directory).resolve()
+        reserved.bind(('127.0.0.1', 0))
+        reserved.listen()
+        base = {'PATH': os.defpath, 'HOME': directory, 'LANG': 'C.UTF-8',
+                'BT_RUNTIME_ENGINE': 'rust-candidate', 'BT_API_TOKEN': token,
+                'BT_CANDIDATE_DATA_ROOT': str(root), 'BT_CANDIDATE_PORT': str(reserved.getsockname()[1])}
+
+        def run(command, env):
+            result = subprocess.run([str(binary), command], cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=5)
+            if token in result.stdout or token in result.stderr:
+                raise AssertionError('candidate startup disclosed its synthetic token')
+            return result
+
+        for case_id in selected:
+            case = cases[case_id]
+            env = base.copy()
+            for name, value in case['environment_overrides'].items():
+                if value is None:
+                    env.pop(name, None)
+                else:
+                    env[name] = value
+            expected = case['result']
+            result = run('validate-config', env)
+            if expected['accepted']:
+                if result.returncode or result.stderr:
+                    raise AssertionError(f'{case_id}: candidate configuration rejected')
+                actual = json.loads(result.stdout)
+                fields = ('auth_mode', 'allowed_origins', 'public_origin', 'trust_proxy',
+                          'trusted_proxies', 'trusted_proxy_host', 'stream_total_deadline_seconds')
+                if set(actual) != {*fields, 'numeric'}:
+                    raise AssertionError(f'{case_id}: candidate configuration projection shape differs')
+                for key in fields:
+                    if actual[key] != expected[key]:
+                        raise AssertionError(f'{case_id}: candidate configuration differs: {key}')
+                numeric_fields = {
+                    'BT_MAX_CONTENT_LENGTH', 'BT_MAX_PARAGRAPH_CHARS', 'BT_MAX_BATCH_PARAGRAPHS',
+                    'BT_CACHE_SCOPE_MAX_CHARS', 'BT_BATCH_SIZE', 'BT_REQUEST_MAX_ATTEMPTS',
+                    'BT_AUTH_MAX_INFLIGHT_PER_CLIENT', 'BT_AUTH_RATE_LIMIT_PER_MINUTE',
+                    'BT_RATE_LIMIT_PER_MINUTE', 'BT_RATE_LIMIT_MAX_CLIENTS', 'BT_RATE_LIMIT_RETRY_AFTER',
+                    'BT_MAX_UPSTREAM_INFLIGHT', 'BT_UPSTREAM_QUEUE_TIMEOUT', 'BT_REQUEST_DEADLINE_SECONDS',
+                }
+                if set(actual['numeric']) != numeric_fields:
+                    raise AssertionError(f'{case_id}: candidate numeric configuration projection shape differs')
+                for name, value in actual['numeric'].items():
+                    if value != expected['numeric'][name]:
+                        raise AssertionError(f'{case_id}: candidate configuration differs: {name}')
+            else:
+                setting, = case['environment_overrides']
+                for rejected in (result, run('serve', env)):
+                    if rejected.returncode != 78 or rejected.stdout or setting not in rejected.stderr:
+                        raise AssertionError(f'{case_id}: candidate did not fail closed at startup')
+        if list(root.iterdir()):
+            raise AssertionError('candidate startup validation wrote persistent data')
+    return {'frozen_cli_cases': len(selected), 'validates_without_binding': True,
+            'invalid_config_fails_closed': True, 'credential_diagnostic_private': True}
+
+
 @contextmanager
-def launch(binary, token, *, expected_exit=0, ready=True, port=None):
+def launch(binary, token, *, expected_exit=0, ready=True, port=None,
+           allowed_origin='https://reader.example.test', api_rate=None):
     with tempfile.TemporaryDirectory(prefix='bth-rust-candidate-') as directory, tempfile.TemporaryFile() as stderr:
         root = Path(directory).resolve()
         port = fixture_port() if port is None else port
@@ -158,9 +225,11 @@ def launch(binary, token, *, expected_exit=0, ready=True, port=None):
             'PATH': os.defpath, 'LANG': 'C.UTF-8', 'HOME': directory,
             'BT_RUNTIME_ENGINE': 'rust-candidate', 'BT_API_TOKEN': token,
             'BT_CANDIDATE_PORT': str(port), 'BT_CANDIDATE_DATA_ROOT': str(root),
-            'BT_ALLOWED_ORIGINS': 'https://reader.example.test',
+            'BT_ALLOWED_ORIGINS': allowed_origin,
             'BT_UNKNOWN_PRIVATE_SETTING': 'synthetic-unused-setting',
         }
+        if api_rate is not None:
+            env['BT_RATE_LIMIT_PER_MINUTE'] = str(api_rate)
         process = subprocess.Popen([str(binary), 'serve'], cwd=root, env=env,
                                    stdout=subprocess.PIPE, stderr=stderr,
                                    start_new_session=True)
@@ -193,10 +262,36 @@ def launch(binary, token, *, expected_exit=0, ready=True, port=None):
                 raise AssertionError('M1 candidate wrote unexpected persistent data')
 
 
+def observe_reader_policy_isolation(binary):
+    """Two owned readers retain distinct ordinary configured policy values."""
+    token_one, token_two = 'synthetic-policy-one', 'synthetic-policy-two'
+    origin_one, origin_two = 'https://one.example.test', 'https://two.example.test'
+    payload = {'text': 'Synthetic input.', 'source_lang': 'English', 'target_lang': 'English'}
+    with launch(binary, token_one, allowed_origin=origin_one, api_rate=1) as first, \
+         launch(binary, token_two, allowed_origin=origin_two, api_rate=2) as second:
+        for instance, own, neighbor in ((first, origin_one, origin_two), (second, origin_two, origin_one)):
+            allowed = exchange(instance.port, 'OPTIONS', '/translate', origin=own)
+            denied = exchange(instance.port, 'OPTIONS', '/translate', origin=neighbor)
+            allowed_headers = {name.lower(): value for name, value in allowed[2].items()}
+            denied_headers = {name.lower(): value for name, value in denied[2].items()}
+            if (allowed[0] != 200 or allowed_headers.get('access-control-allow-origin') != own
+                    or denied[0] != 200 or 'access-control-allow-origin' in denied_headers):
+                raise AssertionError('candidate reader origin policy is not isolated')
+        for instance, token, capacity in ((first, token_one, 1), (second, token_two, 2)):
+            for _ in range(capacity):
+                if exchange(instance.port, 'POST', '/translate', token, payload)[0] != 501:
+                    raise AssertionError('candidate reader did not retain its own API budget')
+            rejected = exchange(instance.port, 'POST', '/translate', token, payload)
+            if rejected[0] != 429 or rejected[1]['scope'] != 'api_admission':
+                raise AssertionError('candidate reader API budget did not remain bounded')
+    return {'distinct_origins': True, 'independent_api_limits': [1, 2]}
+
+
 def observe(binary):
     if os.geteuid() == 0:
         raise RuntimeError('candidate smoke must run as a non-root user')
     binary = Path(binary).resolve(strict=True)
+    startup = observe_startup(binary)
     with tempfile.TemporaryDirectory(prefix='bth-rust-opt-in-') as directory:
         rejected = subprocess.run([str(binary), 'serve'], cwd=directory,
                                   env={'PATH': os.defpath, 'HOME': directory},
@@ -257,6 +352,8 @@ def observe(binary):
     return {'candidate': 'rust-candidate-0.1.0', 'nonroot': True, 'readers': 2,
             'public_health': True, 'credential_isolation': True, 'worker_restart_isolated': True,
             'clean_shutdown': True, 'persistent_writes': 0,
+            'startup': startup,
+            'reader_policy_isolation': observe_reader_policy_isolation(binary),
             'scope': 'local candidate only; no physical/remote CI qualification'}
 
 

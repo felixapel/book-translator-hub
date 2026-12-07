@@ -389,6 +389,11 @@ reservation contract is exercised offline; a delayed live authority and
 its in-flight rejection require the M4 authority qualification.
 The parity suite also runs the original M1 unit assertions from the frozen
 archive; this preserves their evidence but does not make them portable.
+The case ledger's 54 M1 first-use rows identify the actual shared shell
+assertions (or why the underlying behavior is inactive in this candidate)
+and the remaining qualification for each original assertion. The first-use
+assignments remain unchanged; a later-gate note is not an equivalent
+assertion for an unimplemented provider, authority, storage or role.
 Keep scope distinctions: reader authority, physical root permissions and
 actual container roles require their own approved qualification. No claim
 of equivalent Rust assertions, full watchdog qualification or remote CI
@@ -419,6 +424,13 @@ sh scripts/ci-rust-candidate-smoke.sh
 The smoke runs only as a non-root user, with disposable scratch roots,
 synthetic credentials and separate loopback sockets. It verifies public
 health, token-mode denial, per-reader worker restart and orderly shutdown.
+It compares six frozen CLI configuration cases on the release executable:
+accepted projections without binding, and named startup rejections without
+persistent writes or credential diagnostics. A direct router test compares
+the existing typed internal-error boundary with the frozen public 500
+envelope; it does not inject a runtime panic or reproduce a wire fault.
+Separate readers also exercise independently configured exact origins and
+API rate budgets; permitted work still returns the explicit M1 501 response.
 The optional lifecycle checks exercise owned worker abnormal exit, bind
 failure, rapid restart exhaustion, parent loss and the actual minimum
 120-second heartbeat watchdog (no shortened candidate runtime override).

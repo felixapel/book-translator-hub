@@ -13,7 +13,8 @@ mkdir -p "$work/tools/parity" "$work/tests/parity/fixtures" "$work/bin"
 chmod 0755 "$work/tools" "$work/tools/parity" "$work/tests" "$work/tests/parity" "$work/tests/parity/fixtures" "$work/bin"
 install -m 0755 "$binary" "$work/bin/bth-candidate"
 install -m 0644 tools/parity/candidate_smoke.py "$work/tools/parity/candidate_smoke.py"
-install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/reference-m1-shell.json "$work/tests/parity/fixtures/"
+install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/reference-m1-shell.json \
+    tests/parity/fixtures/reference-configuration.json "$work/tests/parity/fixtures/"
 if [ "$(id -u)" -eq 0 ]; then
     command -v setpriv >/dev/null
     setpriv --reuid=101 --regid=102 --clear-groups --no-new-privs \
