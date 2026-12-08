@@ -631,9 +631,11 @@ requests without a provider-policy binding are stale (409).
     or bracketed non-IPv6 hosts are rejected;
   - non-finite numbers, numbers beyond the f64 range, excessive nesting and
     lone surrogates in authority or cookie JSON are rejected;
-  - scope-ID and IPvFuture bracketed hosts in `BT_PUBLIC_ORIGIN` and the
-    reader or CWA authority URL are rejected, and a leading tab or trailing
-    newline on the reader authority URL gets a different startup message;
+  - IPv6 zone IDs in `BT_TRUSTED_PROXIES` and `BT_IDENTITY_TRUSTED_PROXIES`,
+    and scope-ID and IPvFuture bracketed hosts in `BT_PUBLIC_ORIGIN` and the
+    reader or CWA authority URL, are rejected at startup; a leading tab or
+    trailing newline on the reader authority URL gets a different startup
+    message;
   - a failed directory fsync after writing a new key fails startup closed
     instead of being ignored;
   - authority probes send no `Accept-Encoding` and no keep-alive;
