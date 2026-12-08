@@ -747,6 +747,16 @@ pub(crate) async fn read_bounded_body(
             }
         }
     }
+    // Requests decodes gzip/deflate bodies; the candidate never requests a
+    // coding, so a coded body fails closed rather than being read raw.
+    if response.header("content-encoding").is_some_and(|coding| {
+        !matches!(
+            python_strip(&coding).to_ascii_lowercase().as_str(),
+            "" | "identity"
+        )
+    }) {
+        return Err(BodyError::Unavailable);
+    }
     let mut payload = Vec::new();
     loop {
         let chunk = match tokio::time::timeout_at(deadline.into(), response.chunk()).await {
@@ -828,6 +838,15 @@ fn decision_key(session_key: &[u8], binding: &Binding) -> String {
     crate::persistence::hex(&digest.finalize())
 }
 
+/// Requests' `check_header_validity` for a value: empty, or not starting
+/// with (Unicode) whitespace. It raises before any connection is made.
+pub(crate) fn requests_header_value(value: &str) -> bool {
+    value
+        .chars()
+        .next()
+        .is_none_or(|first| !crate::persistence::python_whitespace(first))
+}
+
 /// `_probe_cwa`: `Ok(true)` only for an authenticated JSON task list.
 fn probe_cwa(
     client: Arc<dyn AuthorityClient>,
@@ -844,10 +863,13 @@ fn probe_cwa(
             ("cookie", cookie_header),
             ("x-forwarded-for", binding.remote_addr.clone()),
         ];
+        let unavailable = Err(AuthError::Unavailable);
         if let Some(agent) = binding.user_agent {
+            if !requests_header_value(&agent) {
+                return unavailable;
+            }
             headers.push(("user-agent", agent));
         }
-        let unavailable = Err(AuthError::Unavailable);
         let Ok(Ok(mut response)) = tokio::time::timeout_at(
             deadline.into(),
             client.get(&endpoint, headers, timeout, deadline),

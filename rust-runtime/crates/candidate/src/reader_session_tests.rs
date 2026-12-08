@@ -3515,7 +3515,7 @@ async fn user_agent_is_validated_latin1_and_forwarded_verbatim() {
         ok("Reader/\u{e9}\u{ff}"),
         ok("Reader\u{80}\u{9f}"),
         ok("Reader\u{85}"),
-        ok(" Reader "),
+        ok("Reader "),
         "\u{ff}".repeat(4096),
         "A".repeat(4096),
         String::new(),
@@ -6002,5 +6002,26 @@ async fn kavita_account_ids_beyond_the_f64_range_are_rejected() {
         } else {
             assert!(matches!(result, Err(BrokerError::Rejected)), "{digits}");
         }
+    }
+}
+
+/// Requests' `check_header_validity` refuses a value that starts with
+/// Unicode whitespace before connecting (the reference's injected test
+/// transport skips it): such a User-Agent is unavailable without a probe.
+#[tokio::test]
+async fn user_agents_requests_would_refuse_never_reach_the_authority() {
+    for agent in [" Reader", "\u{a0}Reader", "\u{85}Reader"] {
+        let rig = Rig::kavita(&[]);
+        let outcome = rig
+            .exchange(
+                &[("origin", ORIGIN), ("authorization", "Bearer t")],
+                &binding_with("203.0.113.9", Some(agent)),
+            )
+            .await;
+        assert!(
+            matches!(outcome, Err(BrokerError::Unavailable)),
+            "{agent:?}"
+        );
+        assert!(rig.calls().is_empty(), "{agent:?}");
     }
 }

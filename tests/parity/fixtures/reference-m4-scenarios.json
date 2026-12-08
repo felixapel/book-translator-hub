@@ -1121,13 +1121,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1149,13 +1160,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1191,22 +1213,44 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "remember_token=eyJ1c2VyIjoiOCJ9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       },
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac",
+       "cookie": [
+        "remember_token=eyJ1c2VyIjoiOCJ9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1221,13 +1265,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=opaque-ok",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=opaque-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1242,13 +1297,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1263,13 +1329,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=\"quoted-opaque-ok\"",
+       "cookie": [
+        "session=\"quoted-opaque-ok\""
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1284,13 +1361,22 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac,theme=dark",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac,theme=dark"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
        "user-agent": null,
-       "x-forwarded-for": "127.0.0.1"
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1332,13 +1418,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.2"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.2"
+       ]
       }
      ],
      "response": {
@@ -1369,13 +1466,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        ""
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1395,13 +1503,22 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
        "user-agent": null,
-       "x-forwarded-for": "127.0.0.1"
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1829,13 +1946,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=c500",
+       "cookie": [
+        "sid=c500"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1850,13 +1978,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=c302",
+       "cookie": [
+        "sid=c302"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1871,13 +2010,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=c404",
+       "cookie": [
+        "sid=c404"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1892,13 +2042,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=chtml",
+       "cookie": [
+        "sid=chtml"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1913,13 +2074,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cobj",
+       "cookie": [
+        "sid=cobj"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1934,13 +2106,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cbad",
+       "cookie": [
+        "sid=cbad"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1955,13 +2138,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cbig",
+       "cookie": [
+        "sid=cbig"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1976,13 +2170,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=clen",
+       "cookie": [
+        "sid=clen"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -1997,13 +2202,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cslow",
+       "cookie": [
+        "sid=cslow"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2018,13 +2234,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cdrip",
+       "cookie": [
+        "sid=cdrip"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2039,13 +2266,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2071,13 +2309,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2092,13 +2341,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=cflight",
+       "cookie": [
+        "sid=cflight"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "responses": [
@@ -2626,13 +2886,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "2001:db8::7"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "2001:db8::7"
+       ]
       }
      ],
      "response": {
@@ -2806,13 +3077,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2915,13 +3197,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -2973,13 +3266,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "remember_token=opaque-ok",
+       "cookie": [
+        "remember_token=opaque-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3015,13 +3319,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac",
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3653,13 +3968,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
-       "authorization": "Bearer jwt-ok",
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer jwt-ok"
+       ],
        "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3702,13 +4028,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": ".AspNetCore.Cookies=chunks-2; .AspNetCore.CookiesC1=chunk-a; .AspNetCore.CookiesC2=chunk-b",
+       "cookie": [
+        ".AspNetCore.Cookies=chunks-2; .AspNetCore.CookiesC1=chunk-a; .AspNetCore.CookiesC2=chunk-b"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3749,13 +4086,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": ".AspNetCore.Cookies=oidc-ok",
+       "cookie": [
+        ".AspNetCore.Cookies=oidc-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3780,13 +4128,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
-       "authorization": "Bearer old-version",
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer old-version"
+       ],
        "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3805,13 +4164,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
-       "authorization": "Bearer zero-id",
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer zero-id"
+       ],
        "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3830,13 +4200,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
-       "authorization": "Bearer bool-id",
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer bool-id"
+       ],
        "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -3855,13 +4236,24 @@
     {
      "authority": [
       {
-       "accept": "application/json",
-       "authorization": "Bearer float-id",
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer float-id"
+       ],
        "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/api/Account",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       }
      ],
      "response": {
@@ -4965,22 +5357,44 @@
     {
      "authority": [
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=slowa",
+       "cookie": [
+        "sid=slowa"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.1"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
       },
       {
-       "accept": "application/json",
+       "accept": [
+        "application/json"
+       ],
        "authorization": null,
-       "cookie": "sid=slowb",
+       "cookie": [
+        "sid=slowb"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
        "other": [],
        "path": "/ajax/emailstat",
-       "user-agent": "synthetic-browser/1",
-       "x-forwarded-for": "127.0.0.2"
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.2"
+       ]
       }
      ],
      "responses": [

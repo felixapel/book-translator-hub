@@ -51,8 +51,9 @@ PUBLIC = 'https://reader.example.test'
 KEYS = {'cwa_tenant_key': bytes(range(32)), 'reader_session_key': bytes(range(32, 64)),
         'tenant_key': bytes(range(64, 96))}
 MARKER = ('candidate-m2.marker', b'bth-candidate-m2-synthetic-v1\n')
-RECORDED = ('accept', 'cookie', 'authorization', 'x-forwarded-for', 'user-agent')
-IGNORED = {'host', 'accept-encoding', 'connection'}
+RECORDED = ('host', 'accept', 'cookie', 'authorization', 'x-forwarded-for', 'user-agent')
+# Documented transport adaptations (no Accept-Encoding, no keep-alive).
+IGNORED = {'accept-encoding', 'connection'}
 RESPONSE_HEADERS = ('Set-Cookie', 'Cache-Control', 'Pragma', 'Retry-After', 'Access-Control-Allow-Origin',
                     'Access-Control-Allow-Credentials', 'Vary')
 TOKEN_RE = re.compile(r'^([^=;]+)=([A-Za-z0-9_-]{43})(;.*)$')
@@ -80,7 +81,8 @@ class Authority(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - stdlib handler name
         headers = {name.lower(): value for name, value in self.headers.items()}
-        record = {'path': self.path, **{name: headers.get(name) for name in RECORDED},
+        # Every field value is kept, so a repeated credential header differs.
+        record = {'path': self.path, **{name: self.headers.get_all(name) for name in RECORDED},
                   'other': sorted(set(headers) - set(RECORDED) - IGNORED)}
         script = self.server.script
         with script.lock:
@@ -121,10 +123,12 @@ class Script:
         self.requests = []
         self.lock = threading.Lock()
 
-    def drain(self):
+    def drain(self, ordered=True):
+        # Sequential steps keep the probe order (it selects the tenant);
+        # only concurrent steps are compared as a multiset.
         with self.lock:
             requests, self.requests = self.requests, []
-        return sorted(requests, key=lambda r: json.dumps(r, sort_keys=True))
+        return requests if ordered else sorted(requests, key=lambda r: json.dumps(r, sort_keys=True))
 
 
 @contextmanager
@@ -299,7 +303,10 @@ def _glossary(data):
         try:
             return [list(row) for row in db.execute(
                 'SELECT tenant_hash, book_hash, source_norm, target_text FROM glossary_v1 ORDER BY 1, 2, 3')]
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as error:
+            # Only a store that never created the table is empty.
+            if 'no such table' not in str(error):
+                raise
             return []
 
 
@@ -343,7 +350,7 @@ def run_scenario(scenario, engine):
                         thread.start()
                     for thread in threads:
                         thread.join(timeout=60)
-                    observations.append({'responses': results, 'authority': authority.script.drain()})
+                    observations.append({'responses': results, 'authority': authority.script.drain(ordered=False)})
                 elif op == 'outcomes':
                     current = outcomes(step.get('headers'), step.get('source'))
                     observations.append({'outcomes': {k: v - baseline.get(k, 0) for k, v in current.items()

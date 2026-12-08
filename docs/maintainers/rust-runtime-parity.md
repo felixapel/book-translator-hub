@@ -582,8 +582,10 @@ Kavita, `forwarded`, `disabled`), the `BT_CWA_*`, `BT_READER_*`,
 `BT_SESSION_*` and forwarded-identity settings, `BT_PUBLIC_ORIGIN`, and the
 proxy-trust settings (`BT_TRUST_PROXY`, `BT_TRUSTED_PROXIES`,
 `BT_TRUSTED_PROXY_HOST`, `BT_IDENTITY_TRUSTED_PROXIES`). It also serves the
-reader-session `/session` exchange. Without the opt-in, the M1 token-only
-parser, its messages and the proxy-trust rejection are unchanged. `DB_PATH`,
+reader-session `/session` exchange. Without the opt-in, only token mode is
+accepted, with the M1 messages, and proxy trust stays rejected; the token
+header is read as Gunicorn presents it (repeated fields joined) and the
+shared authority settings are validated as the reference does. `DB_PATH`,
 `BT_CACHE_DIR`, `BT_DATA_DIR`, `BT_STATE_DIR` and `BT_SESSION_KEY_PATH`
 stay rejected. The CWA tenant key, the reader-session keys and the persisted
 cleanup/operator credential live in the private candidate data root.
@@ -610,8 +612,9 @@ requests without a provider-policy binding are stale (409).
 - The [M4 scenario corpus](../../tests/parity/fixtures/reference-m4-scenarios.json)
   drives both engines against one scripted loopback authority with seeded
   synthetic keys and source-bound loopback clients. It compares statuses,
-  bodies, selected headers, Set-Cookie shape, every authority probe's
-  forwarded headers, cache tenant hashes and admission outcomes. Coverage:
+  bodies, selected headers, Set-Cookie shape, every authority probe's Host
+  and forwarded headers (each field value, in arrival order for sequential
+  steps), cache tenant hashes and admission outcomes. Coverage:
   - token and disabled modes;
   - forwarded identity, with exact peers and custom headers;
   - CWA stable tenants, probe selection, authority failures, cache and proxy
@@ -638,7 +641,14 @@ requests without a provider-policy binding are stale (409).
     message;
   - a failed directory fsync after writing a new key fails startup closed
     instead of being ignored;
-  - authority probes send no `Accept-Encoding` and no keep-alive;
+  - authority probes send no `Accept-Encoding` and no keep-alive, and an
+    authority body with any content coding other than identity is
+    unavailable instead of being decoded;
+  - hyper drops `Content-Length` when `Transfer-Encoding` is present, so a
+    chunked authority response is bounded by the size limit and deadline
+    but its contradictory declared length is not checked, and inbound
+    framing (including for `/session`) remains the gated M1 parser
+    difference;
   - IP-literal authorities skip the resolver slots;
   - candidate-root key and credential files are owner-only (0600); the
     reference's operator-group mode is not supported.
@@ -683,6 +693,9 @@ reads the environment; it takes an environment map and the paths of
   that is not UTF-8, or an integer string over Python's 4300-digit limit)
   compares the exit status 1 only.
 - Local replay assumes the host's default gateway is not 172.25.0.1.
+- Like the reference, an IPv6 upstream scope ID is rendered verbatim, so it
+  can carry nginx metacharacters (an operator-supplied value; whitespace is
+  still refused). Physical proxy acceptance must not rely on scope IDs.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the

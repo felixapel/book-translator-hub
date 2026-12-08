@@ -3006,3 +3006,50 @@ const ORIGIN_ROWS: &[(&str, bool, bool)] = &[
     ("https://books.example.test:08443", true, true),
     ("null", false, false),
 ];
+
+/// Requests decodes a gzip/deflate body (failing as unavailable when it is
+/// not valid); the candidate never asks for a coding, so any coded body is
+/// unavailable instead of being read raw. Identity is read as usual.
+#[tokio::test]
+async fn coded_authority_bodies_fail_closed() {
+    for (coding, accepted) in [
+        ("gzip", false),
+        ("deflate", false),
+        ("br", false),
+        ("x-unknown", false),
+        ("identity", true),
+        (" Identity ", true),
+        ("", true),
+    ] {
+        let fake = Fake::new(move |_| Reply::json("[]").header("content-encoding", coding));
+        let outcome = session(&cwa_auth(&fake), "session=coded", &regression()).await;
+        assert_eq!(outcome.is_ok(), accepted, "{coding:?}");
+        if !accepted {
+            assert_eq!(outcome, Err(AuthError::Unavailable), "{coding:?}");
+        }
+    }
+}
+
+/// Requests rejects a header value that starts with Unicode whitespace
+/// before connecting, so such a User-Agent is unavailable without a probe.
+#[tokio::test]
+async fn user_agents_requests_would_refuse_never_reach_the_authority() {
+    for (agent, sent) in [
+        ("\u{a0}Browser", false),
+        ("\u{85}Browser", false),
+        ("Browser\u{a0}", true),
+        ("", true),
+    ] {
+        let fake = Fake::ok();
+        let outcome = session(
+            &cwa_auth(&fake),
+            "session=agent",
+            &binding("198.51.100.7", Some(agent)),
+        )
+        .await;
+        assert_eq!(fake.probes().len(), usize::from(sent), "{agent:?}");
+        if !sent {
+            assert_eq!(outcome, Err(AuthError::Unavailable), "{agent:?}");
+        }
+    }
+}

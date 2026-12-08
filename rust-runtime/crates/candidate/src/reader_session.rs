@@ -506,13 +506,14 @@ impl Broker {
             "x-forwarded-for",
             String::from_utf8(address).expect("ASCII address"),
         ));
-        if agent[0] == 1 {
-            headers.push((
-                "user-agent",
-                agent[1..].iter().map(|&b| b as char).collect(),
-            ));
-        }
         let unavailable = Err(BrokerError::Unavailable);
+        if agent[0] == 1 {
+            let agent: String = agent[1..].iter().map(|&b| b as char).collect();
+            if !crate::auth::requests_header_value(&agent) {
+                return unavailable;
+            }
+            headers.push(("user-agent", agent));
+        }
         let Ok(Ok(mut response)) = tokio::time::timeout_at(
             deadline.into(),
             self.client

@@ -198,8 +198,19 @@ async fn middleware_entry(
                         rejection = Some(limited("auth_admission", state.config.retry_after, id));
                     }
                     Some(reservation) => {
-                        let outcome = authenticate_request(&state, peer, request.headers()).await;
-                        drop(reservation);
+                        // As the reference handler thread, authentication runs
+                        // to completion and holds the client's in-flight slot
+                        // even if this request is abandoned.
+                        let task_state = Arc::clone(&state);
+                        let (task_peer, headers) = (peer.clone(), request.headers().clone());
+                        let outcome = tokio::spawn(async move {
+                            let outcome =
+                                authenticate_request(&task_state, &task_peer, &headers).await;
+                            drop(reservation);
+                            outcome
+                        })
+                        .await
+                        .unwrap_or(Err(AuthError::Unavailable));
                         match outcome {
                             Ok(identity) => {
                                 rate_key =

@@ -94,6 +94,9 @@ async fn serve(handler: impl Fn(&str) -> Answer + Send + Sync + 'static) -> Serv
                     }
                 }
                 let head = String::from_utf8_lossy(&seen).to_ascii_lowercase();
+                if head.contains("slow") {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
                 let (status, content_type, body) = handler(&head);
                 let reply = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -734,6 +737,30 @@ async fn a_rate_limited_authentication_never_reaches_the_authority() {
     );
     assert_eq!(error_of(&second), "rate_limited");
     assert_eq!(h.authority.hits(), 1);
+    h.finish().await;
+}
+
+/// An abandoned request keeps its per-client authentication slot until its
+/// authority probe ends, as the reference handler thread runs to completion.
+#[tokio::test]
+async fn an_abandoned_request_holds_its_authentication_slot_until_the_probe_ends() {
+    let h = Harness::start(&cwa(&[("BT_AUTH_MAX_INFLIGHT_PER_CLIENT", "1")])).await;
+    let first: &[(&str, &[u8])] = &[("cookie", b"session=slow-good-1"), ("user-agent", b"agent")];
+    let second: &[(&str, &[u8])] = &[("cookie", b"session=slow-good-2"), ("user-agent", b"agent")];
+    let abandoned = tokio::time::timeout(
+        Duration::from_millis(150),
+        h.send("GET", BOOK, first, None, "198.51.100.9"),
+    )
+    .await;
+    assert!(abandoned.is_err(), "the probe must still be pending");
+    let refused = h.send("GET", BOOK, second, None, "198.51.100.9").await;
+    assert_eq!(refused.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body_json(&refused)["scope"], "auth_admission");
+    assert_eq!(h.authority.hits(), 1);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let admitted = h.send("GET", BOOK, second, None, "198.51.100.9").await;
+    assert_ne!(admitted.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(h.authority.hits(), 2);
     h.finish().await;
 }
 
