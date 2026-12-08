@@ -1598,6 +1598,23 @@ mod tests {
         ] {
             assert_eq!(parse_segment_envelope(bad, &ids, 1000), None, "{bad}");
         }
+        // Reference vectors: trailing prose after valid JSON, an extra third
+        // item, and a repeated id value (test_translation.py malformed set).
+        let trailing = format!("{good}\ncommentary");
+        let extra = r#"{"protocol":"cwa-translate-segments/v1","translations":[{"id":"a","text":"x"},{"id":"b","text":"y"},{"id":"c","text":"z"}]}"#;
+        let repeated = r#"{"protocol":"cwa-translate-segments/v1","translations":[{"id":"a","text":"x"},{"id":"a","text":"poison"}]}"#;
+        for bad in [trailing.as_str(), extra, repeated] {
+            assert_eq!(parse_segment_envelope(bad, &ids, 1000), None, "{bad}");
+        }
+        // Marker-like ebook text is ordinary content and round-trips unchanged.
+        let marker = r#"{"protocol":"cwa-translate-segments/v1","translations":[{"id":"a","text":"@@SEG 99@@ marker at the start"},{"id":"b","text":"x @@SEG 99@@ y @@SEG 99@@"}]}"#;
+        assert_eq!(
+            parse_segment_envelope(marker, &ids, 1000),
+            Some(vec![
+                "@@SEG 99@@ marker at the start".into(),
+                "x @@SEG 99@@ y @@SEG 99@@".into()
+            ])
+        );
         assert_eq!(parse_segment_envelope(good, &ids, 1), None);
         assert_eq!(
             parse_segment_envelope(good, &["a".into(), "a".into()], 1000),

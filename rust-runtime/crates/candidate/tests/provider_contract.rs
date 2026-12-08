@@ -151,3 +151,53 @@ fn consent_eligibility_and_retry_policy_vectors() {
         );
     }
 }
+
+#[test]
+fn json_adapters_require_explicit_completion_markers() {
+    // test_stream_provider.py::test_json_adapters_require_explicit_completion:
+    // a missing or null finish_reason / stop_reason is incomplete (ValueError).
+    use bth_candidate::provider::Protocol;
+    use serde_json::json;
+    let message = json!({"content": "partial"});
+    for choice in [
+        json!({"message": message}),
+        json!({"message": message, "finish_reason": null}),
+    ] {
+        let body = json!({"choices": [choice]});
+        assert!(
+            parse_completion(Protocol::OpenAi, &body, "source", 1 << 20).is_err(),
+            "{body}"
+        );
+    }
+    let content = json!([{"type": "text", "text": "partial"}]);
+    for body in [
+        json!({"content": content}),
+        json!({"content": content, "stop_reason": null}),
+    ] {
+        assert!(
+            parse_completion(Protocol::Anthropic, &body, "source", 1 << 20).is_err(),
+            "{body}"
+        );
+    }
+    // Control: the explicit markers are accepted.
+    assert_eq!(
+        parse_completion(
+            Protocol::OpenAi,
+            &json!({"choices": [{"finish_reason": "stop", "message": message}]}),
+            "source",
+            1 << 20
+        )
+        .as_deref(),
+        Ok("partial")
+    );
+    assert_eq!(
+        parse_completion(
+            Protocol::Anthropic,
+            &json!({"stop_reason": "end_turn", "content": content}),
+            "source",
+            1 << 20
+        )
+        .as_deref(),
+        Ok("partial")
+    );
+}

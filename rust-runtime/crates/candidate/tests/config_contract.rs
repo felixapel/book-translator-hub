@@ -289,3 +289,74 @@ fn m3_translation_requires_explicit_opt_in_on_top_of_m2_storage() {
     assert!(CandidateConfig::parse(&env).unwrap().m3.is_none());
     fs::remove_file(root.0.join("candidate-m2.marker")).ok();
 }
+
+fn settings_env(pairs: &[(&str, &str)]) -> Environment {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+#[test]
+fn translator_settings_defaults_match_reference_translator_py() {
+    // Values read from the frozen translator.py (and confirmed by importing it).
+    use bth_candidate::provider::TranslatorSettings;
+    let s = TranslatorSettings::parse(&Environment::new()).unwrap();
+    assert_eq!(s.timeout, 60);
+    assert_eq!(s.max_concurrent, 2);
+    assert_eq!(s.batch_size, 5);
+    assert_eq!(s.batch_source_token_budget, 0);
+    assert_eq!(s.max_tokens, 4096);
+    assert_eq!(s.batch_max_tokens, 8192);
+    assert_eq!(s.output_token_factor, 2.0);
+    assert_eq!(s.output_token_floor, 256);
+    assert_eq!(s.context_window, 0);
+    assert_eq!(s.singleflight_max_entries, 1024);
+    assert_eq!(s.glossary_max_terms_in_prompt, 50);
+    assert_eq!(s.max_upstream_inflight, 2);
+    assert_eq!(s.upstream_queue_timeout, 15.0);
+    assert_eq!(s.request_max_attempts, 20);
+    assert_eq!(s.request_max_input_bytes, 5_000_000);
+    assert_eq!(s.request_max_output_tokens, 163_840);
+    assert_eq!(s.request_deadline, 90.0);
+    assert_eq!(s.max_upstream_response_bytes, 1_048_576);
+}
+
+#[test]
+fn invalid_numeric_limits_are_rejected_naming_the_setting() {
+    // The exact list from test_provider_budget.py::test_invalid_numeric_limits_fail_at_import.
+    use bth_candidate::provider::TranslatorSettings;
+    for (name, value) in [
+        ("BT_OUTPUT_TOKEN_FACTOR", "0"),
+        ("BT_OUTPUT_TOKEN_FACTOR", "-1"),
+        ("BT_OUTPUT_TOKEN_FACTOR", "inf"),
+        ("BT_OUTPUT_TOKEN_FACTOR", "nan"),
+        ("BT_REQUEST_DEADLINE_SECONDS", "inf"),
+        ("BT_REQUEST_DEADLINE_SECONDS", "nan"),
+        ("BT_UPSTREAM_QUEUE_TIMEOUT", "inf"),
+        ("BT_UPSTREAM_QUEUE_TIMEOUT", "nan"),
+        ("BT_MAX_UPSTREAM_RESPONSE_BYTES", "0"),
+        ("BT_BATCH_SOURCE_TOKEN_BUDGET", "-1"),
+    ] {
+        let error = TranslatorSettings::parse(&settings_env(&[(name, value)]))
+            .expect_err(&format!("{name}={value} must be rejected"));
+        assert!(error.to_string().contains(name), "{name}={value}: {error}");
+    }
+}
+
+#[test]
+fn output_cap_never_exceeds_the_ceiling_even_when_the_floor_is_larger() {
+    // Reference `_output_cap("x", 64)` is min(64, max(1, 256, 258)) == 64.
+    use bth_candidate::{
+        provider::{Providers, TranslatorSettings},
+        translate::Translator,
+    };
+    let env = settings_env(&[("LLM_PROVIDER", "local"), ("LLM_MODEL", "synthetic-model")]);
+    let translator = Translator::new(
+        TranslatorSettings::parse(&env).unwrap(),
+        Providers::parse(&env).unwrap(),
+    );
+    assert_eq!(translator.settings.output_token_floor, 256);
+    assert_eq!(translator.output_cap("x", 64), 64);
+    assert_eq!(translator.output_cap("x", 1000), 258);
+}

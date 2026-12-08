@@ -233,5 +233,28 @@ mod tests {
         );
         assert_eq!(round1(0.25), json!(0.2));
         assert_eq!(round1(0.35), json!(0.3));
+        // 601 source tokens is above the 600 boundary (server.py
+        // `_batch_group_source_token_bucket`).
+        assert_eq!(s["batch_group_source_token_buckets"]["over_600"], json!(1));
+    }
+
+    #[test]
+    fn upper_latency_and_token_bucket_boundaries_are_inclusive() {
+        // server.py `_record_metric` and `_batch_group_source_token_bucket`.
+        let metrics = Metrics::default();
+        metrics.record(2500.0, 0, 0, false);
+        metrics.record(2500.1, 0, 0, false);
+        metrics.record(5000.0, 0, 0, false);
+        metrics.record(5000.1, 0, 0, false);
+        metrics.batch_plan(&[(1, 450), (1, 451), (1, 600), (1, 601)]);
+        let s = metrics.snapshot(None);
+        let latency = &s["translation_latency_ms_buckets"];
+        assert_eq!(latency["up_to_2500"], json!(1));
+        assert_eq!(latency["up_to_5000"], json!(2));
+        assert_eq!(latency["over_5000"], json!(1));
+        let tokens = &s["batch_group_source_token_buckets"];
+        assert_eq!(tokens["up_to_450"], json!(1));
+        assert_eq!(tokens["up_to_600"], json!(2));
+        assert_eq!(tokens["over_600"], json!(1));
     }
 }

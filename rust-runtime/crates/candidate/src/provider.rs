@@ -1202,4 +1202,206 @@ mod tests {
             assert_eq!(retry_after_seconds(Some(bad)), None, "{bad}");
         }
     }
+
+    fn text(s: &str) -> Value {
+        Value::String(s.to_owned())
+    }
+
+    #[test]
+    fn provider_text_validation_matches_reference_reasoning_rules() {
+        // Vectors executed against translator._validate_provider_text.
+        let check =
+            |value: &str, user: &str| validate_provider_text(Some(&text(value)), user, 1 << 20);
+        for empty_after in [
+            "<think>x</think>",
+            "<think>x</think>\n",
+            "<think>x</think>   ",
+        ] {
+            assert_eq!(
+                check(empty_after, "source"),
+                Err(ResponseError::Invalid),
+                "{empty_after:?}"
+            );
+        }
+        assert_eq!(
+            check("Escribió <think> en la pizarra.", "source").as_deref(),
+            Ok("Escribió <think> en la pizarra.")
+        );
+        assert_eq!(
+            check("  <think>x</think> Hola ", "source").as_deref(),
+            Ok("Hola")
+        );
+        // A literal tag in the source disables reasoning removal.
+        assert_eq!(
+            check(
+                "<think>Recuérdame.</think> Cerró.",
+                "<think>Remember</think>"
+            )
+            .as_deref(),
+            Ok("<think>Recuérdame.</think> Cerró.")
+        );
+        // Reasoning before a segment envelope is removed, then the envelope parses.
+        let envelope = format!(
+            r#"{{"protocol": "{}", "translations": [{{"id": "s0", "text": "Hola"}}]}}"#,
+            crate::translate::SEGMENT_PROTOCOL
+        );
+        let output = check(
+            &format!("<think>Two segments? One.</think>{envelope}"),
+            "source",
+        )
+        .unwrap();
+        assert_eq!(
+            crate::translate::parse_segment_envelope(&output, &["s0".to_owned()], 1 << 20),
+            Some(vec!["Hola".to_owned()])
+        );
+    }
+
+    fn filter_run(cap: usize, deltas: &[String]) -> Result<Vec<String>, ResponseError> {
+        let mut filter = ReasoningFilter::new(cap);
+        let mut out = Vec::new();
+        for delta in deltas {
+            if let Some(x) = filter.push(delta.clone())? {
+                out.push(x);
+            }
+        }
+        if let Some(x) = filter.finish()? {
+            out.push(x);
+        }
+        Ok(out)
+    }
+
+    #[test]
+    fn reasoning_filter_boundaries_and_response_cap_match_reference() {
+        // Vectors executed against translator._skip_leading_reasoning with
+        // BT_MAX_UPSTREAM_RESPONSE_BYTES=128 (tests/python/test_reasoning_output.py).
+        let owned =
+            |deltas: &[&str]| -> Vec<String> { deltas.iter().map(|d| (*d).to_owned()).collect() };
+        assert_eq!(
+            filter_run(128, &owned(&["<", "b>La casa"])),
+            Ok(vec!["<b>La casa".to_owned()])
+        );
+        // An exact opening tag is never streamed and is an error at end of stream.
+        assert_eq!(
+            filter_run(128, &owned(&["<think>"])),
+            Err(ResponseError::Invalid)
+        );
+        assert_eq!(
+            filter_run(128, &owned(&["<think>x</think>", "Hola"])),
+            Ok(vec!["Hola".to_owned()])
+        );
+        assert_eq!(
+            filter_run(128, &owned(&["<think>x</think>", " \n"])),
+            Ok(vec![])
+        );
+        // Held whitespace counts against the cap (8 x 20 bytes > 128).
+        let mut held = vec![" ".repeat(20); 8];
+        held.push("<think>x</think>Hola".to_owned());
+        assert_eq!(filter_run(128, &held), Err(ResponseError::TooLarge));
+        // Reasoning closed in the delta that crosses the cap is still rejected.
+        let crossing = vec![
+            format!("<think>{}", "a".repeat(60)),
+            format!("{}</think>Hola", "b".repeat(60)),
+        ];
+        assert_eq!(filter_run(128, &crossing), Err(ResponseError::TooLarge));
+        // Reasoning is held only up to the cap.
+        let long = vec![
+            "<think>".to_owned(),
+            "a".repeat(40),
+            "b".repeat(40),
+            "c".repeat(40),
+            "d".repeat(40),
+            "</think>Hola".to_owned(),
+        ];
+        assert_eq!(filter_run(128, &long), Err(ResponseError::TooLarge));
+    }
+
+    #[test]
+    fn null_delta_with_stop_completes_the_stream_without_text() {
+        // test_stream_provider.py::test_null_delta_stop_and_empty_output.
+        assert_eq!(
+            parse_stream_line(
+                br#"data: {"choices":[{"delta":null,"finish_reason":"stop"}]}"#,
+                false
+            ),
+            Ok(StreamEvent::Delta {
+                text: None,
+                finished: true
+            })
+        );
+    }
+
+    #[test]
+    fn named_and_custom_provider_identity_match_reference() {
+        let named = |name: &str| {
+            provider_from_config(
+                RoleInput {
+                    name,
+                    model: "m",
+                    api_key: "k",
+                    custom_endpoint: "",
+                    custom_api_key: "",
+                },
+                DEFAULT_LOCAL_URL,
+            )
+            .unwrap()
+        };
+        let gemini = named("gemini");
+        assert_eq!(
+            gemini.spec.url,
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(gemini.locality(), "remote");
+        assert_eq!(gemini.spec.cache_namespace, "gemini");
+        let custom = |endpoint: &str, key: &str| {
+            provider_from_config(
+                RoleInput {
+                    name: CUSTOM_PROVIDER_ID,
+                    model: "translation-model",
+                    api_key: "",
+                    custom_endpoint: endpoint,
+                    custom_api_key: key,
+                },
+                DEFAULT_LOCAL_URL,
+            )
+        };
+        let first = custom(
+            "https://one.example.test/v1/chat/completions",
+            "first-private-key",
+        )
+        .unwrap();
+        let second = custom(
+            "https://two.example.test/v1/chat/completions",
+            "second-private-key",
+        )
+        .unwrap();
+        assert_eq!(
+            first.spec.url,
+            "https://one.example.test/v1/chat/completions"
+        );
+        assert_eq!(first.api_key, "first-private-key");
+        assert_eq!(first.locality(), "remote");
+        assert_ne!(first.spec.cache_namespace, second.spec.cache_namespace);
+        assert!(!first.spec.cache_namespace.contains(&first.spec.url));
+        // test_custom_endpoint_requires_https_exact_path_and_dedicated_key.
+        for (endpoint, key) in [
+            ("http://remote.example.test/v1/chat/completions", "key"),
+            ("https://remote.example.test/v1/chat/completions/", "key"),
+            ("https://remote.example.test/v1/messages", "key"),
+            ("https://remote.example.test/v1/chat/completions", ""),
+        ] {
+            assert!(custom(endpoint, key).is_err(), "{endpoint} key={key:?}");
+        }
+        // The environment-level path rejects an empty dedicated key too.
+        assert!(
+            Providers::parse(&env(&[
+                ("LLM_PROVIDER", "openai-compatible"),
+                ("LLM_CUSTOM_API_KEY", ""),
+                (
+                    "LLM_CUSTOM_ENDPOINT",
+                    "https://one.example.test/v1/chat/completions"
+                ),
+            ]))
+            .is_err()
+        );
+    }
 }

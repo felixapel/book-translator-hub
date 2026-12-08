@@ -166,4 +166,25 @@ mod tests {
         assert_eq!(expired.ensure_active(), Err(BudgetExceeded("deadline")));
         assert_eq!(expired.remaining(), Duration::ZERO);
     }
+
+    #[test]
+    fn expired_and_cancelled_budgets_reserve_nothing() {
+        // Reference WorkBudget.reserve_attempt raises before touching counters.
+        let expired = WorkBudget::starting_at(
+            limits(Duration::from_millis(1)),
+            Instant::now() - Duration::from_secs(1),
+        );
+        assert_eq!(
+            expired.reserve_attempt("abc", 1),
+            Err(BudgetExceeded("deadline"))
+        );
+        assert_eq!(expired.snapshot(), (0, 0, 0));
+        let cancelled = WorkBudget::new(limits(Duration::from_secs(60)));
+        cancelled.cancel("cancelled");
+        assert_eq!(
+            cancelled.reserve_attempt("abc", 1),
+            Err(BudgetExceeded("cancelled"))
+        );
+        assert_eq!(cancelled.snapshot(), (0, 0, 0));
+    }
 }
