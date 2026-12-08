@@ -913,7 +913,11 @@ fn app_state(
     let auth = Authenticator::new(&config.auth, keys, Arc::new(HttpAuthority));
     let proxies: Vec<String> = config.trusted_proxies.iter().cloned().collect();
     let proxy = ProxyTrust::new(&proxies, &config.trusted_proxy_host, config.trust_proxy);
-    let cleanup = CleanupCredential::new(config.auth.api_token().map(str::to_owned), data_root);
+    let group = m2
+        .as_ref()
+        .is_some_and(|(policy, _)| policy.store.operator_group);
+    let cleanup = CleanupCredential::new(config.auth.api_token().map(str::to_owned), data_root)
+        .operator_group(group);
     AppState {
         admission: Admission::new(&config),
         auth,

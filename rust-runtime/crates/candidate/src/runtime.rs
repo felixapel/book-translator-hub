@@ -83,8 +83,9 @@ struct BoundedListener {
 }
 
 impl BoundedListener {
-    fn bind(address: SocketAddr) -> io::Result<Self> {
-        if !address.ip().is_loopback() {
+    fn bind(address: SocketAddr, production: bool) -> io::Result<Self> {
+        // Only the production api role publishes a wildcard listener.
+        if !production && !address.ip().is_loopback() {
             return Err(io::Error::other("candidate listener must be loopback"));
         }
         let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
@@ -158,12 +159,16 @@ fn load_auth_keys(config: &CandidateConfig) -> io::Result<crate::auth::AuthKeys>
     let root = &config.data_root;
     Ok(match config.policy.auth.mode {
         Mode::CwaSession => crate::auth::AuthKeys {
-            cwa_tenant: Some(load_or_create_key(root, KeyKind::CwaTenant, false)?),
+            cwa_tenant: Some(load_or_create_key(
+                root,
+                KeyKind::CwaTenant,
+                config.operator_group,
+            )?),
             reader: None,
         },
         Mode::ReaderSession => crate::auth::AuthKeys {
             cwa_tenant: None,
-            reader: Some(load_reader_keys(root, false)?),
+            reader: Some(load_reader_keys(root, config.operator_group)?),
         },
         _ => crate::auth::AuthKeys::default(),
     })
@@ -178,7 +183,7 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
     if getppid() != Some(parent) {
         return Err(io::Error::other("candidate supervisor unavailable"));
     }
-    let listener = BoundedListener::bind(config.listen)?;
+    let listener = BoundedListener::bind(config.listen, config.production)?;
     let mut storage = None;
     let app = if let Some(policy) = config.m2 {
         let worker = StorageWorker::start(config.data_root.clone(), policy.store)
@@ -276,7 +281,9 @@ enum WorkerExit {
 
 pub async fn supervise(config: CandidateConfig, env: Environment) -> io::Result<()> {
     ensure_nonroot()?;
-    let _root_lock = if config.m2.is_some() {
+    // The production engine writes no marker (ADR-024: no new durable root
+    // entries); like the reference, one container owns its data directory.
+    let _root_lock = if config.m2.is_some() && !config.production {
         crate::private_artifacts::initialize_m2_root(&config.data_root)?;
         let marker = crate::private_artifacts::owned_file(
             &config.data_root.join("candidate-m2.marker"),

@@ -13,8 +13,10 @@ use std::{
 
 const NAME: &str = "cleanup_token";
 const LOCK: &str = "cleanup_token.lock";
-/// The candidate data root has no operator group; files stay owner-only.
+/// `_CLEANUP_FILE_MODE`: owner-only unless the data root is shared with the
+/// operator group (`BT_CACHE_OPERATOR_GROUP_ACCESS`, production engine only).
 const MODE: u32 = 0o600;
+const GROUP_MODE: u32 = 0o640;
 
 /// The credential cannot be produced; the endpoint fails closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,7 @@ pub struct CredentialUnavailable;
 pub struct CleanupCredential {
     api_token: Option<String>,
     root: Option<PathBuf>,
+    mode: u32,
     cached: Mutex<Option<String>>,
 }
 
@@ -31,8 +34,14 @@ impl CleanupCredential {
         Self {
             api_token,
             root,
+            mode: MODE,
             cached: Mutex::new(None),
         }
+    }
+
+    pub fn operator_group(mut self, group: bool) -> Self {
+        self.mode = if group { GROUP_MODE } else { MODE };
+        self
     }
 
     /// The active credential; `Err` fails the endpoint closed (503).
@@ -45,7 +54,7 @@ impl CleanupCredential {
             return Ok(token.clone());
         }
         let root = self.root.as_deref().ok_or(CredentialUnavailable)?;
-        let (token, generated) = persist(root).map_err(|_| {
+        let (token, generated) = persist(root, self.mode).map_err(|_| {
             eprintln!("ERROR Cleanup credential persistence failed; endpoint disabled");
             CredentialUnavailable
         })?;
@@ -61,7 +70,7 @@ impl CleanupCredential {
 
 /// `_read_cleanup_token_file`: no symlink, regular file, mode repaired,
 /// at most 4096 characters, surrounding whitespace removed.
-fn read_existing(path: &Path) -> io::Result<String> {
+fn read_existing(path: &Path, mode: u32) -> io::Result<String> {
     let mut file = match OpenOptions::new()
         .read(true)
         .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
@@ -74,7 +83,7 @@ fn read_existing(path: &Path) -> io::Result<String> {
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("cleanup token path is not a regular file"));
     }
-    file.set_permissions(fs::Permissions::from_mode(MODE))?;
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
     let mut bytes = Vec::new();
     (&mut file).take(4097 * 4).read_to_end(&mut bytes)?;
     let text =
@@ -85,12 +94,12 @@ fn read_existing(path: &Path) -> io::Result<String> {
     Ok(crate::persistence::python_strip(&text).to_owned())
 }
 
-fn persist(root: &Path) -> io::Result<(String, bool)> {
+fn persist(root: &Path, mode: u32) -> io::Result<(String, bool)> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
-        .mode(MODE)
+        .mode(mode)
         .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
         .open(root.join(LOCK))?;
     let meta = lock.metadata()?;
@@ -99,10 +108,10 @@ fn persist(root: &Path) -> io::Result<(String, bool)> {
             "cleanup token lock path is not a regular file",
         ));
     }
-    lock.set_permissions(fs::Permissions::from_mode(MODE))?;
+    lock.set_permissions(fs::Permissions::from_mode(mode))?;
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)?;
     let path = root.join(NAME);
-    let existing = read_existing(&path)?;
+    let existing = read_existing(&path, mode)?;
     if !existing.is_empty() {
         return Ok((existing, false));
     }
@@ -117,7 +126,7 @@ fn persist(root: &Path) -> io::Result<(String, bool)> {
             .collect::<String>()
     ));
     let result = (|| {
-        let mut file = create_private_file(&temp, MODE)?;
+        let mut file = create_private_file(&temp, mode)?;
         file.write_all(token.as_bytes())?;
         file.sync_all()?;
         fs::rename(&temp, &path)?;

@@ -260,8 +260,13 @@ pub struct Config {
 
 impl Config {
     pub fn parse(env: &Environment) -> Result<Self, ConfigError> {
-        // Without the explicit M4 opt-in only the M1 token profile exists.
-        if value(env, "BT_CANDIDATE_AUTH", "") != "isolated-m4" {
+        Self::parse_with(env, value(env, "BT_CANDIDATE_AUTH", "") == "isolated-m4")
+    }
+
+    /// `all_auth_modes` is the M4 opt-in or the production engine; without
+    /// it only the M1 token profile exists.
+    fn parse_with(env: &Environment, all_auth_modes: bool) -> Result<Self, ConfigError> {
+        if !all_auth_modes {
             let mode = py_trim(value(env, "BT_AUTH_MODE", "token")).to_ascii_lowercase();
             if mode != "token" {
                 return Err(ConfigError(
@@ -353,6 +358,11 @@ pub struct CandidateConfig {
     pub data_root: PathBuf,
     pub m2: Option<M2Policy>,
     pub m3: Option<M3Policy>,
+    /// `BT_RUNTIME_ENGINE=rust` (ADR-024): the image's reference data layout
+    /// instead of a marked synthetic root.
+    pub production: bool,
+    /// `BT_CACHE_OPERATOR_GROUP_ACCESS`: 2750 root, 0640 shared files.
+    pub operator_group: bool,
 }
 
 /// Explicit M3 opt-in: provider roles and translation tunables.
@@ -369,7 +379,12 @@ pub struct M2Policy {
     pub export: ExportLimits,
 }
 impl M2Policy {
-    fn parse(env: &Environment, paragraph_chars: usize) -> Result<Self, ConfigError> {
+    fn parse(
+        env: &Environment,
+        paragraph_chars: usize,
+        operator_group: bool,
+        harden_existing: bool,
+    ) -> Result<Self, ConfigError> {
         let bounded = |name, default, maximum| {
             integer(env, name, default).and_then(|value| {
                 if value <= maximum {
@@ -384,7 +399,8 @@ impl M2Policy {
                 ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
                 max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
                 hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
-                ..StoreOptions::default()
+                operator_group,
+                harden_existing,
             },
             metadata: MetadataLimits {
                 glossary_book: bounded("BT_GLOSSARY_MAX_ENTRIES", 200, 50000)? as i64,
@@ -412,11 +428,62 @@ impl M2Policy {
 
 impl CandidateConfig {
     pub fn parse(env: &Environment) -> Result<Self, ConfigError> {
-        if value(env, "BT_RUNTIME_ENGINE", "") != "rust-candidate" {
-            return Err(ConfigError(
+        match value(env, "BT_RUNTIME_ENGINE", "") {
+            "rust-candidate" => Self::parse_isolated(env),
+            "rust" => Self::parse_production(env),
+            _ => Err(ConfigError(
                 "BT_RUNTIME_ENGINE: explicit rust-candidate selection required",
+            )),
+        }
+    }
+
+    /// The production engine inside the Rust image (ADR-024 section 4):
+    /// the reference environment, ports and data layout, with every auth,
+    /// storage and translation rule of the isolated M2-M4 modes. Only the
+    /// image entrypoint and `bth-hub` select it.
+    fn parse_production(env: &Environment) -> Result<Self, ConfigError> {
+        if env
+            .iter()
+            .any(|(name, value)| name.starts_with("BT_CANDIDATE_") && !value.is_empty())
+        {
+            return Err(ConfigError(
+                "BT_RUNTIME_ENGINE=rust does not accept isolated candidate settings",
             ));
         }
+        let policy = Config::parse_with(env, true)?;
+        let operator_group = reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?;
+        let harden_existing = reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?;
+        let data_root = production_root(env, &policy)?;
+        let m2 = M2Policy::parse(
+            env,
+            policy.max_paragraph_chars,
+            operator_group,
+            harden_existing,
+        )?;
+        let m3 = M3Policy {
+            settings: crate::provider::TranslatorSettings::parse(env)?,
+            providers: crate::provider::Providers::parse(env)?,
+        };
+        safety_envelope(&policy)?;
+        // The standalone api role publishes its port; the combined and hub
+        // roles keep the API behind nginx on loopback (docker-entrypoint.sh).
+        let host = if value(env, "BT_ROLE", "") == "api" {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        Ok(Self {
+            listen: SocketAddr::from((host, policy.api_port)),
+            policy,
+            data_root,
+            m2: Some(m2),
+            m3: Some(m3),
+            production: true,
+            operator_group,
+        })
+    }
+
+    fn parse_isolated(env: &Environment) -> Result<Self, ConfigError> {
         let m4 = match value(env, "BT_CANDIDATE_AUTH", "") {
             "" => false,
             "isolated-m4" => true,
@@ -481,7 +548,12 @@ impl CandidateConfig {
                 crate::private_artifacts::validate_m2_root(&data_root).map_err(|_| {
                     ConfigError("BT_CANDIDATE_DATA_ROOT: marked private synthetic M2 root required")
                 })?;
-                Some(M2Policy::parse(env, policy.max_paragraph_chars)?)
+                Some(M2Policy::parse(
+                    env,
+                    policy.max_paragraph_chars,
+                    false,
+                    false,
+                )?)
             }
             _ => return Err(ConfigError("BT_CANDIDATE_STORAGE: expected isolated-m2")),
         };
@@ -507,31 +579,88 @@ impl CandidateConfig {
                 "BT_CANDIDATE_AUTH: isolated-m4 requires isolated-m2 storage",
             ));
         }
-        // Safety envelope for this experimental shell only. The reference
-        // parser above still records the wider accepted numeric grammar.
-        if policy.max_content_length > 64 * 1024 * 1024
-            || policy.max_rate_clients > 100_000
-            || policy.auth_rate > 100_000
-            || policy.api_rate > 100_000
-            || policy.request_deadline > 600.0
-            || policy.retry_after > 86_400
-            || policy
-                .max_rate_clients
-                .saturating_mul(policy.auth_rate.saturating_add(policy.api_rate))
-                > 10_000_000
-        {
-            return Err(ConfigError(
-                "candidate configuration exceeds local safety envelope",
-            ));
-        }
+        safety_envelope(&policy)?;
         Ok(Self {
             policy,
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             data_root,
             m2,
             m3,
+            production: false,
+            operator_group: false,
         })
     }
+}
+
+/// The candidate's local safety envelope. The reference parser above still
+/// records the wider accepted numeric grammar; these bounds fail closed.
+fn safety_envelope(policy: &Config) -> Result<(), ConfigError> {
+    if policy.max_content_length > 64 * 1024 * 1024
+        || policy.max_rate_clients > 100_000
+        || policy.auth_rate > 100_000
+        || policy.api_rate > 100_000
+        || policy.request_deadline > 600.0
+        || policy.retry_after > 86_400
+        || policy
+            .max_rate_clients
+            .saturating_mul(policy.auth_rate.saturating_add(policy.api_rate))
+            > 10_000_000
+    {
+        return Err(ConfigError(
+            "candidate configuration exceeds local safety envelope",
+        ));
+    }
+    Ok(())
+}
+
+/// The reference reads its cache flags with `.lower() in (1, true, yes)` in
+/// `cache.py` and with an extra `.strip()` in the key loaders; a spelling
+/// on which the two disagree is refused instead of half-applied.
+fn reference_flag(env: &Environment, name: &'static str) -> Result<bool, ConfigError> {
+    let raw = value(env, name, "false");
+    let truthy = |text: &str| matches!(text.to_lowercase().as_str(), "1" | "true" | "yes");
+    let cache = truthy(raw);
+    if cache != truthy(py_trim(raw)) {
+        return Err(ConfigError(name));
+    }
+    Ok(cache)
+}
+
+/// The reference layout as the image and `bth-hub` configure it: one data
+/// directory holding `translations.db`, the cleanup token and the reader
+/// keys. The reference resolves each path separately; split spellings are
+/// refused rather than reproduced.
+fn production_root(env: &Environment, policy: &Config) -> Result<PathBuf, ConfigError> {
+    let layout =
+        ConfigError("DB_PATH, BT_CACHE_DIR and BT_SESSION_KEY_PATH must share one data directory");
+    let db = Path::new(value(env, "DB_PATH", ""));
+    if !db.is_absolute() || db.file_name().and_then(|n| n.to_str()) != Some("translations.db") {
+        return Err(ConfigError(
+            "DB_PATH must be an absolute path to translations.db",
+        ));
+    }
+    let root = db.parent().ok_or_else(|| layout.clone())?.to_path_buf();
+    if root.components().any(|c| {
+        !matches!(
+            c,
+            std::path::Component::RootDir | std::path::Component::Normal(_)
+        )
+    }) {
+        return Err(layout);
+    }
+    if Path::new(value(env, "BT_CACHE_DIR", "/app/data")) != root {
+        return Err(layout);
+    }
+    if policy.auth.mode == crate::auth::Mode::ReaderSession
+        && Path::new(value(
+            env,
+            "BT_SESSION_KEY_PATH",
+            "/app/data/reader_session_key",
+        )) != root.join("reader_session_key")
+    {
+        return Err(layout);
+    }
+    Ok(root)
 }
 
 fn validate_root(path: &Path) -> Result<(), ConfigError> {
@@ -563,6 +692,12 @@ fn validate_root(path: &Path) -> Result<(), ConfigError> {
 pub(crate) fn worker_environment(env: &Environment) -> Environment {
     const KEYS: &[&str] = &[
         "BT_RUNTIME_ENGINE",
+        "BT_ROLE",
+        "DB_PATH",
+        "BT_CACHE_DIR",
+        "BT_SESSION_KEY_PATH",
+        "BT_CACHE_OPERATOR_GROUP_ACCESS",
+        "BT_CACHE_HARDEN_EXISTING_DIR",
         "BT_CANDIDATE_PORT",
         "BT_CANDIDATE_DATA_ROOT",
         "BT_CANDIDATE_STORAGE",

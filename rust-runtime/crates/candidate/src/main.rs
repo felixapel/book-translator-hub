@@ -1,12 +1,16 @@
 #![forbid(unsafe_code)]
 
 use bth_candidate::{
+    admin,
+    auth::python_ip_network,
     config::{CandidateConfig, Environment},
     http::CANDIDATE_VERSION,
+    persistence::python_strip,
     runtime,
+    storage::Store,
 };
 use rustix::process::Pid;
-use std::{ffi::OsString, process::ExitCode};
+use std::{ffi::OsString, process::ExitCode, time::Duration};
 
 fn candidate_environment() -> Result<Environment, &'static str> {
     std::env::vars_os()
@@ -38,6 +42,82 @@ fn candidate_environment() -> Result<Environment, &'static str> {
         .collect()
 }
 
+/// `python3 -c 'ipaddress.ip_network(c, strict=False) for c in v.split(",")
+/// if c.strip()'` from the reference entrypoint: 0 valid, 1 invalid.
+fn check_networks(value: &OsString) -> ExitCode {
+    let valid = value.to_str().is_some_and(|value| {
+        value
+            .split(',')
+            .filter(|item| !python_strip(item).is_empty())
+            .all(reference_network)
+    });
+    if valid {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `ipaddress.ip_network(item, strict=False)`, including the IPv6 scope IDs
+/// (`fe80::1%eth0/64`) that the candidate's trust parser does not accept: the
+/// API then refuses such a list by name, a stricter outcome than the
+/// reference's. Scope IDs are non-empty and contain no further `%`.
+fn reference_network(item: &str) -> bool {
+    if python_ip_network(item).is_some() {
+        return true;
+    }
+    let (address, prefix) = match item.split_once('/') {
+        Some((address, prefix)) => (address, Some(prefix)),
+        None => (item, None),
+    };
+    let Some((base, scope)) = address.split_once('%') else {
+        return false;
+    };
+    if scope.is_empty() || scope.contains('%') || prefix.is_some_and(|p| p.contains('/')) {
+        return false;
+    }
+    let unscoped = match prefix {
+        Some(prefix) => format!("{base}/{prefix}"),
+        None => base.to_owned(),
+    };
+    matches!(python_ip_network(&unscoped), Some(ipnet::IpNet::V6(_)))
+}
+
+/// The image `HEALTHCHECK` for the api, proxy and all roles. It reads the raw
+/// container environment exactly as the reference one-liner does: the proxy
+/// role probes `/bt-api/ping` on `BT_PROXY_PORT`, every other role `/ping`
+/// on `PORT`; healthy only on exactly HTTP 200 within 4 seconds.
+async fn healthcheck() -> ExitCode {
+    let var = |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.into());
+    let proxy = std::env::var("BT_ROLE").is_ok_and(|role| role == "proxy");
+    let (port, path) = if proxy {
+        (var("BT_PROXY_PORT", "8080"), "/bt-api/ping")
+    } else {
+        (var("PORT", "8390"), "/ping")
+    };
+    let url = format!("http://127.0.0.1:{port}{path}");
+    match admin::get_status(&url, Duration::from_secs(4)).await {
+        Some(200) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
+}
+
+/// `from cache import init_db; init_db()`: open (create, migrate, prune) the
+/// production store once, after the whole configuration validated.
+fn init_storage(config: &CandidateConfig) -> Result<(), String> {
+    let policy = match (&config.m2, config.production) {
+        (Some(policy), true) => policy,
+        _ => return Err("init-storage requires BT_RUNTIME_ENGINE=rust".into()),
+    };
+    Store::open(
+        &config.data_root,
+        policy.store,
+        time::OffsetDateTime::now_utc(),
+    )
+    .map(drop)
+    .map_err(|_| "cache database initialization failed".into())
+}
+
 async fn run(args: Vec<OsString>) -> Result<(), String> {
     if args.len() == 1 && args[0] == "--version" {
         println!("{CANDIDATE_VERSION}");
@@ -46,6 +126,7 @@ async fn run(args: Vec<OsString>) -> Result<(), String> {
     let env = candidate_environment()?;
     let config = CandidateConfig::parse(&env).map_err(|e| e.to_string())?;
     match args.as_slice() {
+        [command] if command == "init-storage" => init_storage(&config),
         [command] if command == "validate-config" => {
             println!("{}", config.policy.reference_projection());
             Ok(())
@@ -69,7 +150,17 @@ async fn run(args: Vec<OsString>) -> Result<(), String> {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
-    match run(std::env::args_os().skip(1).collect()).await {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // Image commands that never parse or validate the API configuration.
+    match args.as_slice() {
+        [command, value] if command == "check-networks" => return check_networks(value),
+        [command] if command == "healthcheck" => return healthcheck().await,
+        [command] if command == "probe-providers" => {
+            return ExitCode::from(admin::probe_providers(&admin::process_environment()).await);
+        }
+        _ => {}
+    }
+    match run(args).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Error strings above are static configuration names or OS

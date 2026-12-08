@@ -53,8 +53,8 @@ fn grammar_exit_codes_match_python() {
         (&["1", "verify-hub-data", "a"], 64),
         (&["1", "remove-credential", "a", "other"], 64),
         (&["1", "probe-reader-auth", "other", "http://x"], 64),
-        (&["1", "probe-providers"], 64),
-        (&["1", "probe-hub-providers"], 64),
+        (&["1", "probe-providers", "x"], 64),
+        (&["1", "probe-hub-providers", "x"], 64),
     ];
     for (args, expected) in cases {
         assert_eq!(

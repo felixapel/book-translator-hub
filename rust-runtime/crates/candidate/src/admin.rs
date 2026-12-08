@@ -13,8 +13,11 @@
 //!   than the system store, and accept only `http://` and `https://` URLs.
 //! - Non-UTF-8 argv is a usage error; UID/GID values that do not fit in 32 bits
 //!   (or equal `u32::MAX`) fail with exit 1 before any mutation.
-//! - `probe-providers` and `probe-hub-providers` are not part of M4.5 and exit
-//!   64 (unsupported).
+//! - `probe-providers` builds the translator from the process environment
+//!   with the production provider rules and vets custom endpoints before
+//!   probing; any configuration or budget error is exit 1, as an exception
+//!   in the reference is. `probe-hub-providers` executes `bth-hub
+//!   --healthcheck-providers` beside this binary (ADR-024).
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty};
 use hyper::{
@@ -145,6 +148,8 @@ fn dispatch(args: &[OsString], out: &mut impl Write) -> Outcome {
             Ok(probe_reader_auth(rest[0], rest[1]))
         }
         ("probe-sqlite", 1) => Ok(probe_sqlite(rest[0])),
+        ("probe-providers", 0) => Ok(probe_providers_blocking()),
+        ("probe-hub-providers", 0) => probe_hub_providers(),
         _ => Err(Failure::Usage),
     }
 }
@@ -498,6 +503,66 @@ fn content_type(value: Option<&[u8]>) -> String {
         media
     } else {
         "text/plain".to_owned()
+    }
+}
+
+/// The Unicode process environment; the translator reads only its own names.
+pub fn process_environment() -> crate::config::Environment {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
+}
+
+/// `check_backend_health(create_work_budget())`: 0 when every configured
+/// provider answers ok, 3 when one does not, 1 when the probe cannot run.
+pub async fn probe_providers(env: &crate::config::Environment) -> u8 {
+    let (Ok(settings), Ok(providers)) = (
+        crate::provider::TranslatorSettings::parse(env),
+        crate::provider::Providers::parse(env),
+    ) else {
+        return 1;
+    };
+    let translator = crate::translate::Translator::new(settings, providers);
+    if translator.vet_custom_endpoints().await.is_err() {
+        return 1;
+    }
+    match translator.backend_health().await {
+        Ok(health)
+            if !health.is_empty() && health.iter().all(|(_, item)| item["status"] == "ok") =>
+        {
+            0
+        }
+        Ok(_) => 3,
+        Err(_) => 1,
+    }
+}
+
+fn probe_providers_blocking() -> u8 {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(probe_providers(&process_environment())),
+        Err(_) => 1,
+    }
+}
+
+/// `os.execv` of the hub provider check that ships beside this command.
+fn probe_hub_providers() -> Outcome {
+    use std::os::unix::process::CommandExt;
+    let hub = std::env::current_exe()?.with_file_name("bth-hub");
+    let error = std::process::Command::new(hub)
+        .arg("--healthcheck-providers")
+        .exec();
+    drop(error);
+    Err(Failure::Failed)
+}
+
+/// The status of one GET within `total`, for the image healthchecks.
+pub async fn get_status(url: &str, total: Duration) -> Option<u16> {
+    match timeout(total, fetch(url, false)).await {
+        Ok(Ok((code, _))) => Some(code),
+        _ => None,
     }
 }
 
