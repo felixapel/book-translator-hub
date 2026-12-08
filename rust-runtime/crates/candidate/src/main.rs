@@ -131,9 +131,21 @@ async fn run(args: Vec<OsString>) -> Result<(), String> {
             println!("{}", config.policy.reference_projection());
             Ok(())
         }
-        [command] if command == "serve" => runtime::supervise(config, env)
+        [command] if command == "serve" => runtime::supervise(config, env, None)
             .await
             .map_err(|e| e.to_string()),
+        // Only the production image entrypoint passes its derived timeout.
+        [command, flag, seconds] if command == "serve" && flag == "--timeout" => {
+            let seconds = seconds
+                .to_str()
+                .filter(|s| !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|&s| s >= 120 && config.production)
+                .ok_or("serve --timeout requires the production engine and whole seconds >= 120")?;
+            runtime::supervise(config, env, Some(Duration::from_secs(seconds)))
+                .await
+                .map_err(|e| e.to_string())
+        }
         [command, parent] if command == "worker" => {
             let parent = parent
                 .to_str()

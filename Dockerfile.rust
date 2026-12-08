@@ -1,0 +1,91 @@
+# Test-only Python-free Rust runtime image (ADR-024). The installer, releases
+# and the Community Applications profile build only ./Dockerfile; the v2
+# operator refuses this image's engine label until the M6a rehearsal.
+FROM rust:1.96.1-alpine3.24@sha256:a41f7740f8b45d45795624eec13a8b42263cc700f19f7e4e86e04d3dda08a479 AS build
+WORKDIR /source/rust-runtime
+COPY rust-runtime/Cargo.toml rust-runtime/Cargo.lock rust-runtime/rust-toolchain.toml ./
+COPY rust-runtime/crates/candidate/Cargo.toml crates/candidate/Cargo.toml
+COPY rust-runtime/crates/candidate/src/ crates/candidate/src/
+RUN test "$(uname -m)" = x86_64 \
+    && cargo fetch --locked \
+    && cargo build --release --locked --offline --package bth-candidate --bins
+
+# The same Alpine release as the v2 base (python:3.11-alpine@sha256:25976e…
+# ships alpine-minirootfs-3.24.1), without Python.
+FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+
+WORKDIR /app
+
+ARG BUILD_VERSION=dev
+ARG BUILD_REVISION=unknown
+LABEL org.opencontainers.image.title="Book Translator Hub" \
+      org.opencontainers.image.description="Bilingual LLM translation overlay for stock Calibre-Web-Automated and versioned Kavita EPUB readers" \
+      org.opencontainers.image.source="https://github.com/felixapel/book-translator-hub" \
+      org.opencontainers.image.url="https://github.com/felixapel/book-translator-hub" \
+      org.opencontainers.image.documentation="https://github.com/felixapel/book-translator-hub#readme" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.version="$BUILD_VERSION" \
+      org.opencontainers.image.revision="$BUILD_REVISION"
+# Runtime contract read by the local operator (ADR-023).
+LABEL io.book-translator.engine="rust" \
+      io.book-translator.admin-abi="1"
+
+# The published service identity, reserved before package scripts run.
+RUN addgroup -S -g 102 appuser \
+ && adduser -S -D -H -u 101 -G appuser appuser
+
+# nginx and the base packages carry the v2 image's reviewed pins. The CA and
+# time-zone data are pinned explicitly because no Python base provides them.
+RUN apk add --no-cache \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ca-certificates=20261020-r0 \
+    ca-certificates-bundle=20261020-r0 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0 \
+    musl=1.2.6-r3 \
+    musl-utils=1.2.6-r3 \
+    nginx=1.30.8-r2 \
+    pcre2=10.49-r0 \
+    ssl_client=1.37.0-r32 \
+    tzdata=2026f-r0 \
+    zlib=1.4-r0
+
+COPY --from=build /source/rust-runtime/target/release/bth-candidate \
+     /source/rust-runtime/target/release/bth-hub \
+     /source/rust-runtime/target/release/bth-proxy-config \
+     /source/rust-runtime/target/release/bt-admin ./
+COPY VERSION ./
+COPY static/loader.js static/translator.css static/translator.js ./static/
+COPY proxy/nginx-main.conf proxy/nginx.conf.template ./proxy/
+COPY docker-entrypoint.rust.sh ./docker-entrypoint.sh
+RUN chmod 755 docker-entrypoint.sh bth-candidate bth-hub bth-proxy-config bt-admin
+
+# The v2 private data-directory ownership and permissions.
+RUN chmod -R a+rX /app \
+ && mkdir -p /app/data \
+ && chown appuser:appuser /app/data \
+ && chmod 755 /app \
+ && chmod 700 /app/data
+
+# The v2 runtime defaults, without the Python-only settings.
+ENV DB_PATH="/app/data/translations.db"
+ENV BT_CACHE_TTL_DAYS="90"
+ENV BT_CACHE_MAX_ENTRIES="100000"
+ENV BT_CACHE_HARDEN_EXISTING_DIR="true"
+ENV PORT=8390
+ENV LLM_PROVIDER="local"
+ENV LLM_MODEL="gemma4-12b"
+ENV BT_MAX_CONCURRENT="2"
+ENV BT_TIMEOUT="60"
+ENV BT_BATCH_SIZE="5"
+
+EXPOSE 8390 8080 8081
+
+# The v2 per-role probe: the hub checks every reader listener; the proxy role
+# /bt-api/ping on BT_PROXY_PORT; every other role /ping on PORT.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD if [ "${BT_ROLE:-auto}" = hub ]; then /app/bth-hub --healthcheck; else /app/bth-candidate healthcheck; fi
+
+USER appuser
+ENTRYPOINT ["/app/docker-entrypoint.sh"]

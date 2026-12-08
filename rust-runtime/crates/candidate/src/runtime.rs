@@ -279,7 +279,14 @@ enum WorkerExit {
     Stop,
 }
 
-pub async fn supervise(config: CandidateConfig, env: Environment) -> io::Result<()> {
+/// `worker_timeout`: the entrypoint's whole-second rule for the api and all
+/// roles (`serve --timeout`); otherwise `max(120, ceil(deadline + 30))`, the
+/// hub's `_worker_timeout`.
+pub async fn supervise(
+    config: CandidateConfig,
+    env: Environment,
+    worker_timeout: Option<Duration>,
+) -> io::Result<()> {
     ensure_nonroot()?;
     // The production engine writes no marker (ADR-024: no new durable root
     // entries); like the reference, one container owns its data directory.
@@ -297,8 +304,9 @@ pub async fn supervise(config: CandidateConfig, env: Environment) -> io::Result<
         None
     };
     let mut stop = StopSignals::new()?;
-    let watchdog =
-        Duration::from_secs_f64((config.policy.request_deadline + 30.0).ceil().max(120.0));
+    let watchdog = worker_timeout.unwrap_or_else(|| {
+        Duration::from_secs_f64((config.policy.request_deadline + 30.0).ceil().max(120.0))
+    });
     let mut rapid_failures = 0u8;
     let child_env = worker_environment(&env);
     loop {

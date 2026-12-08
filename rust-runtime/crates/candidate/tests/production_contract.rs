@@ -449,3 +449,17 @@ fn serve_runs_on_the_reference_port_and_layout_without_a_marker() {
         );
     }
 }
+
+#[test]
+fn serve_timeout_is_whole_seconds_from_the_entrypoint_only() {
+    let scratch = Scratch::new(0o700);
+    let env = production_env(&scratch.data(), free_port());
+    for value in ["119", "", "120.5", "+130", "1000000", "abc"] {
+        let out = command(BIN, &env)
+            .args(["serve", "--timeout", value])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(78), "{value:?}");
+    }
+    assert!(scratch.names().is_empty());
+}
