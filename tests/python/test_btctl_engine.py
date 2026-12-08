@@ -17,7 +17,8 @@ from unittest import mock
 
 import btctl
 from btctl_compose import ComposeInstaller, InstallError
-from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
+from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity
+from btctl_docker import DockerCLI, DockerCommandError
 from btctl_engine import EngineJournalStore, engine_policy_error, resolve_engine
 from btctl_engine_switch import (
     EngineSwitch,
@@ -48,12 +49,21 @@ def manifest_text(path: Path) -> str:
 class DataHelpers:
     """Host-side models of the busybox data helpers."""
 
+    fail_snapshot = 0
+
     def data_manifest(self, image_id, path):
         self.calls.append(("data_manifest", image_id))
-        return manifest_text(path)
+        return "".join(
+            line for line in manifest_text(path).splitlines(keepends=True)
+            if not any(line.rstrip().endswith(".db" + s) for s in ("-wal", "-shm", "-journal"))
+        )
 
     def snapshot_data(self, image_id, path, destination):
         self.calls.append(("snapshot_data", image_id, destination.name))
+        if self.fail_snapshot:
+            self.fail_snapshot -= 1
+            destination.mkdir()
+            raise DockerCommandError("Docker run failed")
         text = manifest_text(path)
         shutil.copytree(path, destination, symlinks=True)
         for item in [destination, *destination.rglob("*")]:
@@ -285,6 +295,81 @@ class SplitEngineSwitchTests(unittest.TestCase):
                 with self.assertRaisesRegex(InstallError, "cannot be retained"):
                     self.rollback()
                 self.assertEqual(self.journal.load()["status"], "switched")
+                # The suggested remedy must then work.
+                self.rollback(restore_snapshot=True)
+                self.assertEqual(self.journal.load()["status"], "rolled-back")
+                self.assertEqual(rows(self.data / "translations.db"), ["before-switch"])
+                self.assertTrue(self.doctor(self.prior).ok)
+
+    def test_a_failed_rollback_copy_restarts_the_target_and_a_retry_succeeds(self):
+        self.switch()
+        self.docker.fail_snapshot = 1
+        with self.assertRaises(DockerCommandError):
+            self.rollback()
+        self.assertEqual(self.journal.load()["status"], "switched")
+        self.assertEqual(
+            self.docker.containers["cwa-translate-test-api"]["State"]["Status"], "running"
+        )
+        self.rollback()
+        self.assertEqual(self.journal.load()["status"], "rolled-back")
+
+    def test_a_damaged_snapshot_is_refused_before_live_data_is_touched(self):
+        self.switch()
+        write_rows(self.data / "translations.db", "written-under-rust")
+        attempt = self.journal.attempt_directory(1)
+        (attempt / "switch-data" / "reader_session_key").unlink()
+        with self.assertRaisesRegex(InstallError, "no longer matches"):
+            self.rollback(restore_snapshot=True)
+        self.assertNotIn("restore_data", [call[0] for call in self.docker.calls])
+        self.assertEqual(rows(self.data / "translations.db"), ["before-switch", "written-under-rust"])
+        self.assertTrue((self.data / "reader_session_key").exists())
+        self.assertEqual(self.journal.load()["status"], "switched")
+
+    def test_an_interrupted_switch_after_replacement_rolls_back(self):
+        self.switch()
+        journal = self.journal.load()
+        journal.update(status="switching", phase="prior-removed")
+        self.journal.save(journal)
+        self.rollback()
+        self.assert_only_runtime_ids_changed()
+        self.assertTrue(self.doctor(self.prior).ok)
+
+    def test_an_orphan_attempt_directory_does_not_block_the_next_switch(self):
+        self.journal.ensure_directories()
+        self.journal.attempt_directory(1).mkdir(mode=0o700)
+        self.switch()
+        self.assertEqual(self.journal.load()["attempt"], 2)
+
+    def test_hard_linked_data_is_refused_before_the_prior_runtime_is_replaced(self):
+        os.link(self.data / "translations.db", self.data / "linked.db")
+        with self.assertRaisesRegex(InstallError, "extra hard links"):
+            self.switch()
+        self.assertEqual(self.journal.load()["status"], "switch-failed")
+        self.assertEqual(self.state_path.read_bytes(), self.prior_bytes)
+        self.assertNotIn("remove_container", [call[0] for call in self.docker.calls])
+
+    def test_a_journal_from_an_earlier_install_never_applies_to_a_new_one(self):
+        from btctl_lifecycle import RuntimeUninstaller
+
+        self.switch()
+        rust = resolve_engine(self.target)
+        RuntimeUninstaller(self.docker).uninstall(rust, DeploymentPlan.from_config(rust))
+        fresh = ComposeInstaller(self.docker).install(
+            self.target, DeploymentPlan.from_config(self.target), self.repository
+        )
+        self.docker.networks["cwa-translate-test-private"]["Internal"] = True
+        self.assertEqual(resolve_engine(self.target).engine, "python")
+        self.assertTrue(self.doctor(self.target).ok)
+        self.assertRegex(
+            engine_policy_error(rust, RUST, self.journal.load()["target"]["image_id"]),
+            "recorded engine switch",
+        )
+        # A later switch of the new install archives the old journal.
+        newer = InstallConfig.from_mapping(values(self.root), ReleaseIdentity(version="2.5.3", sha="3" * 40))
+        EngineSwitch(self.docker).switch(newer, self.repository, engine="rust")
+        self.assertEqual(self.journal.load()["install_id"], fresh.install_id)
+        archived = self.journal.root / f"cwa-translate-test.{self.installed.install_id}"
+        self.assertTrue((archived / "journal.json").is_file())
 
     def test_rollback_refuses_without_the_tagged_prior_image_and_never_rebuilds(self):
         self.switch()
@@ -329,7 +414,8 @@ class SplitEngineSwitchTests(unittest.TestCase):
         text = manifest_text(self.data)
         entries = parse_manifest(text)
         self.assertEqual(ownership_problems(entries, entries), [])
-        for bad in ("f 600 0 0 1 1 nothex ./x\n", "d 700 0 0 2 0 - ./a b\n", "x\n"):
+        for bad in ("f 600 0 0 1 1 nothex ./x\n", "d 700 0 0 2 0 - ./a b\n", "x\n",
+                    "d 700 0 0 2 0 - ./..\n"):
             with self.assertRaises(InstallError):
                 parse_manifest(text + bad)
         with self.assertRaises(InstallError):
@@ -364,6 +450,10 @@ class SplitEngineSwitchTests(unittest.TestCase):
                     "--accept-candidate-engine",
                 ]), 64)
             self.assertEqual(btctl.main(["rollback-engine", "--env", str(env)]), 64)
+            self.switch()
+            error.truncate(0)
+            self.assertEqual(btctl.main(["reconfigure", "--env", str(env), "--yes"]), 64)
+            self.assertIn("engine switch is recorded", error.getvalue())
 
 
 class UnraidEngineDocker(DataHelpers, UnraidFakeDocker):
@@ -425,6 +515,47 @@ class UnraidEngineSwitchTests(unittest.TestCase):
             api = docker.containers["cwa-translate-test-api"]
             self.assertEqual(api["Config"]["Labels"]["io.book-translator.revision"], PRIOR.sha)
             self.assertEqual(api["Image"], docker.images[prior.image]["Id"])
+
+
+class DataHelperArgvTests(unittest.TestCase):
+    IMAGE = "sha256:" + "c" * 64
+
+    def run_helper(self, operation):
+        result = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch("subprocess.run", return_value=result) as run:
+            operation(DockerCLI())
+        return run.call_args.args[0]
+
+    def test_helpers_are_offline_least_privilege_and_read_only_where_they_read(self):
+        data, parent = Path("/srv/data"), Path("/srv/backup/attempt-1")
+        for argv, data_mode in (
+            (self.run_helper(lambda d: d.data_manifest(self.IMAGE, data)), ",readonly"),
+            (self.run_helper(lambda d: d.snapshot_data(self.IMAGE, data, parent / "switch-data.partial")), ",readonly"),
+            (self.run_helper(lambda d: d.restore_data(self.IMAGE, data, parent / "switch-data", [("2750", "101", "1000", ".")])), ""),
+        ):
+            joined = " ".join(argv)
+            self.assertEqual(argv[:3], ["docker", "run", "--rm"])
+            self.assertIn("--network none", joined)
+            self.assertIn("--cap-drop ALL", joined)
+            self.assertEqual(
+                sorted(argv[i + 1] for i, value in enumerate(argv) if value == "--cap-add"),
+                ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID"],
+            )
+            self.assertIn("no-new-privileges:true", argv)
+            self.assertIn(f"type=bind,src={data},dst=/data{data_mode}", argv)
+            self.assertIn(self.IMAGE, argv)
+            self.assertNotIn("--privileged", argv)
+
+    def test_helper_inputs_are_validated_before_docker_runs(self):
+        with mock.patch("subprocess.run") as run:
+            with self.assertRaises(DockerCommandError):
+                DockerCLI().snapshot_data(self.IMAGE, Path("/d"), Path("/b/x; rm -rf /"))
+            for record in (("2750; id", "1", "1", "."), ("700", "1", "1", "../escape"),
+                           ("700", "x", "1", "."), ("700", "1", "1", "./a b"),
+                           ("700", "1", "1", "./../x"), ("700", "1", "1", "./a/./b")):
+                with self.assertRaises(DockerCommandError):
+                    DockerCLI().restore_data(self.IMAGE, Path("/d"), Path("/s"), [record])
+        run.assert_not_called()
 
 
 class HubEngineDocker(DataHelpers):

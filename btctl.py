@@ -24,7 +24,7 @@ from btctl_core import (
 )
 from btctl_compose import ComposeAdopter, ComposeInstaller, InstallError
 from btctl_docker import DockerCLI, DockerCommandError
-from btctl_engine import resolve_engine
+from btctl_engine import resolve_engine, switch_in_progress
 from btctl_engine_switch import EngineSwitch
 from btctl_hub import (
     HubDoctor,
@@ -430,9 +430,12 @@ def main(argv: list[str] | None = None) -> int:
             _print_payload(state.to_dict(), compact=args.json)
             return 0
         if args.command == "reconfigure":
-            config, plan, _ = _load_config(
-                args.repository, args.env, journaled_engine=True
-            )
+            config, plan, _ = _load_config(args.repository, args.env)
+            if switch_in_progress(config):
+                raise ConfigError(
+                    "reconfigure is refused while an engine switch is recorded; "
+                    "run rollback-engine first"
+                )
             if isinstance(config, HubInstallConfig):
                 raise ConfigError("hub provider changes require a reviewed reinstall in this release")
             reconfigurer = ProviderReconfigurer(_docker_for(config))

@@ -142,7 +142,66 @@ def validate_journal(payload: Any) -> dict[str, Any]:
             raise EngineJournalError(f"engine journal {side} image ID is invalid")
     if not payload["prior"]["image_id"]:
         raise EngineJournalError("engine journal prior image ID is missing")
+    if not isinstance(payload.get("phase"), str) or not isinstance(payload.get("error"), str):
+        raise EngineJournalError("engine journal phase is invalid")
+    artifacts = payload.get("artifacts")
+    if not isinstance(artifacts, dict) or any(
+        not isinstance(key, str)
+        or not isinstance(record, dict)
+        or set(record) != {"path", "sha256"}
+        or not isinstance(record["path"], str)
+        or not isinstance(record["sha256"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])
+        for key, record in artifacts.items()
+    ) or "state.json" not in artifacts:
+        raise EngineJournalError("engine journal artifacts are invalid")
+    snapshots = payload.get("snapshots")
+    if not isinstance(snapshots, dict) or any(
+        not isinstance(record, dict)
+        or set(record) != {"path", "source", "copy", "tables"}
+        or not isinstance(record["path"], str)
+        or not isinstance(record["source"], list)
+        or not isinstance(record["copy"], list)
+        or not isinstance(record["tables"], dict)
+        or any(not isinstance(item, list) or len(item) != 8
+               for item in record["source"] + record["copy"])
+        for record in snapshots.values()
+    ):
+        raise EngineJournalError("engine journal snapshots are invalid")
     return dict(payload)
+
+
+def _state_install_id(config) -> str | None:
+    """The install ID in state.json, or None when no readable state exists."""
+    state_dir = Path(config.state_dir)
+    if not (state_dir / "state.json").exists():
+        return None
+    try:
+        payload = json.loads(read_private_text(state_dir, "state.json", label="deployment state"))
+    except (ConfigError, json.JSONDecodeError):
+        return None
+    value = payload.get("install_id") if isinstance(payload, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def journal_for_install(config) -> dict[str, Any] | None:
+    """The journal only when it belongs to the install in state.json.
+
+    A journal left by an earlier install of the same name (for example after
+    uninstall and a fresh install) never applies to the new install.
+    """
+    journal = EngineJournalStore.for_config(config).load_optional()
+    if journal is None or journal["install_id"] != _state_install_id(config):
+        return None
+    return journal
+
+
+def switch_in_progress(config) -> bool:
+    """True while a switch is recorded that a state change would invalidate."""
+    journal = journal_for_install(config)
+    return journal is not None and journal["status"] in {
+        "switching", "switched", "rolling-back"
+    }
 
 
 def active_side(journal: dict[str, Any]) -> str:
@@ -161,7 +220,7 @@ def engine_policy_error(config, labels: dict | None, image_id: object) -> str | 
     if engine == "python":
         return None
     try:
-        journal = EngineJournalStore.for_config(config).load_optional()
+        journal = journal_for_install(config)
     except ConfigError:
         return "the engine-switch journal could not be verified"
     if journal is not None:
@@ -178,10 +237,10 @@ def engine_policy_error(config, labels: dict | None, image_id: object) -> str | 
 def resolve_engine(config: Any) -> Any:
     """Select the engine a journaled switch recorded for this checkout revision.
 
-    Used by doctor, uninstall and reconfigure. Install and adopt never resolve:
-    they always manage the Python engine.
+    Used by doctor and uninstall. Install and adopt never resolve: they always
+    manage the Python engine. Reconfigure is refused during a switch.
     """
-    journal = EngineJournalStore.for_config(config).load_optional()
+    journal = journal_for_install(config)
     if journal is None:
         return config
     record = journal[active_side(journal)]

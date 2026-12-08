@@ -19,6 +19,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -71,7 +72,7 @@ KNOWN_TABLES = frozenset({"translations_v2", "glossary_v1", "feedback_v1"})
 # so they may appear after a switch; once present they keep their bytes.
 _LAZY_ENTRIES = frozenset({"cleanup_token", "cleanup_token.lock"})
 _SIDECARS = ("-wal", "-shm", "-journal")
-_PATH_RE = re.compile(r"^\.(/[A-Za-z0-9._-]+)*$")
+_PATH_RE = re.compile(r"^\.(/(?!\.\.?(?:/|$))[A-Za-z0-9._-]+)*$")
 _SPLIT_ARTIFACTS = (
     "state.json",
     "deployment.compose.json",
@@ -151,7 +152,7 @@ def ownership_problems(before: dict[str, Entry], after: dict[str, Entry]) -> lis
             continue
         old, new = before.get(path), after.get(path)
         if old is None:
-            if path.rsplit("/", 1)[-1] not in _LAZY_ENTRIES:
+            if not _lazy_entry_allowed(path, new, after):
                 problems.append(f"unknown data entry {path}")
             continue
         if new is None:
@@ -164,6 +165,27 @@ def ownership_problems(before: dict[str, Entry], after: dict[str, Entry]) -> lis
         if new.kind == "f" and not _is_database(path) and old.sha256 != new.sha256:
             problems.append(f"key file {path} changed")
     return problems
+
+
+def _lazy_entry_allowed(path: str, entry: Entry | None, after: dict[str, Entry]) -> bool:
+    """A new cleanup credential in the data root or a hub reader directory."""
+    parent, _, name = path.rpartition("/")
+    owner = after.get(parent)
+    return (
+        name in _LAZY_ENTRIES
+        and path.count("/") <= 2
+        and entry is not None
+        and owner is not None
+        and owner.kind == "d"
+        and entry.kind == "f"
+        and entry.nlink == 1
+        and entry.mode in {"600", "640"}
+        and (entry.uid, entry.gid) == (owner.uid, owner.gid)
+    )
+
+
+def _without_sidecars(entries: dict[str, Entry]) -> dict[str, Entry]:
+    return {path: entry for path, entry in entries.items() if not _is_sidecar(path)}
 
 
 def host_manifest(root: Path) -> dict[str, Entry]:
@@ -250,13 +272,13 @@ def _read_private_bytes(path: Path) -> bytes:
 def _write_private_bytes(path: Path, data: bytes) -> None:
     if path.is_symlink():
         raise InstallError("managed artifact must not be a symbolic link")
-    temporary = path.with_name(f".{path.name}.engine-restore")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
         os.replace(temporary, path)
         _fsync_directory(path.parent)
     except BaseException:
@@ -590,13 +612,36 @@ class EngineSwitch:
 
     # -- data protection -------------------------------------------------
 
-    def _snapshot(self, image_id: str, data_dir: Path, attempt_dir: Path, name: str,
+    @staticmethod
+    def _free_name(attempt_dir: Path, base: str) -> str:
+        """The first unused snapshot name, so a failed copy never blocks a retry."""
+        index = 1
+        while True:
+            name = base if index == 1 else f"{base}-{index}"
+            if not any(
+                (attempt_dir / candidate).exists() or (attempt_dir / candidate).is_symlink()
+                for candidate in (name, f"{name}.partial")
+            ):
+                return name
+            index += 1
+
+    def _snapshot(self, image_id: str, data_dir: Path, attempt_dir: Path, base: str,
                   allowed_tables: dict[str, list[str]] | None, *,
                   check_databases: bool = True) -> dict[str, Any]:
+        name = self._free_name(attempt_dir, base)
         work = attempt_dir / f"{name}.partial"
+        try:
+            return self._snapshot_into(image_id, data_dir, attempt_dir, name, work,
+                                       allowed_tables, check_databases)
+        except BaseException:
+            # The work copy is the operator's own private copy; a failed one is
+            # evidence of nothing and only blocks a retry.
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+
+    def _snapshot_into(self, image_id, data_dir, attempt_dir, name, work,
+                       allowed_tables, check_databases) -> dict[str, Any]:
         final = attempt_dir / name
-        if work.exists() or work.is_symlink() or final.exists() or final.is_symlink():
-            raise InstallError("engine snapshot destination already exists")
         source = parse_manifest(self.docker.snapshot_data(image_id, data_dir, work))
         if not _same_content(source, host_manifest(work)):
             raise InstallError("engine snapshot copy does not match its source")
@@ -632,15 +677,32 @@ class EngineSwitch:
         _fsync_directory(directory)
         return recorded
 
-    def _restore_artifacts(self, journal: dict, attempt_dir: Path) -> None:
+    def _restore_artifacts(self, journal: dict, attempt_dir: Path,
+                           expected: dict[str, Path]) -> None:
         directory = attempt_dir / "prior-artifacts"
         for key, record in sorted(journal["artifacts"].items()):
+            if key not in expected or record["path"] != str(expected[key]):
+                raise InstallError(f"recorded prior artifact {key} has an unexpected path")
             if key == "state.json":
                 continue
             data = _read_private_bytes(directory / key)
             if _sha256(data) != record["sha256"]:
                 raise InstallError(f"recorded prior artifact {key} changed")
             _write_private_bytes(Path(record["path"]), data)
+
+    @staticmethod
+    def _verify_snapshot(path: Path, record: dict) -> None:
+        """The pre-switch snapshot must still be exactly what was recorded."""
+        try:
+            copy_ = host_manifest(path)
+        except (OSError, InstallError) as exc:
+            raise InstallError("the switch snapshot is missing or unreadable") from exc
+        uid = str(os.geteuid())
+        if not _same_content(_entries(record["copy"]), copy_) or any(
+            entry.uid != uid or entry.mode != ("700" if entry.kind == "d" else "600")
+            for entry in copy_.values()
+        ):
+            raise InstallError("the switch snapshot no longer matches its recorded manifest")
 
     def _prior_payload(self, journal: dict, attempt_dir: Path) -> dict:
         data = _read_private_bytes(attempt_dir / "prior-artifacts" / "state.json")
@@ -652,7 +714,8 @@ class EngineSwitch:
                        prior_config, prior_plan) -> Any:
         """Recreate the recorded prior runtime from its recorded artifacts."""
         install_id = str(journal["install_id"])
-        self._restore_artifacts(journal, attempt_dir)
+        self._restore_artifacts(
+            journal, attempt_dir, runtime.artifact_paths(prior_config, prior_plan))
         runtime.create(prior_config, prior_plan, install_id)
         ids = runtime.runtime_ids(prior_plan, install_id, journal["prior"]["image_id"])
         payload = self._prior_payload(journal, attempt_dir)
@@ -668,20 +731,36 @@ class EngineSwitch:
         with OperationLock(Path(config.state_dir)):
             return self._switch(config, Path(repository), engine)
 
+    @staticmethod
+    def _require_mountable(config) -> None:
+        for label, value in (("BT_DATA_DIR", config.data_dir), ("BT_BACKUP_DIR", config.backup_dir)):
+            if "," in value:
+                raise InstallError(f"engine switches need {label} without commas")
+
     def _switch(self, config, repository: Path, engine: str):
         runtime = self._runtime(config)
+        self._require_mountable(config)
         self.docker.require_available()
-        store = EngineJournalStore.for_config(config)
-        previous = store.load_optional()
-        if previous is not None and previous["status"] not in {"rolled-back", "switch-failed"}:
-            raise InstallError(
-                "an engine switch is active or interrupted; run rollback-engine first"
-            )
         if (Path(config.state_dir) / "install-attempt.json").exists():
             raise InstallError("an unfinished install attempt exists; inspect it first")
         state = runtime.load_state(config)
         if state.status != "installed":
             raise InstallError("engine switches require an installed deployment")
+        store = EngineJournalStore.for_config(config)
+        previous = store.load_optional()
+        if previous is not None and previous["install_id"] != state.install_id:
+            # A journal from an earlier install of the same name: keep it as
+            # evidence beside the new install's journal.
+            archive = store.root / f"{config.install_name}.{previous['install_id']}"
+            if archive.exists() or archive.is_symlink():
+                raise InstallError("an archived engine journal already exists for that install")
+            os.replace(store.directory, archive)
+            _fsync_directory(store.root)
+            previous = None
+        if previous is not None and previous["status"] not in {"rolled-back", "switch-failed"}:
+            raise InstallError(
+                "an engine switch is active or interrupted; run rollback-engine first"
+            )
         state_bytes = _read_private_bytes(Path(config.state_dir) / "state.json")
         prior_identity = ReleaseIdentity(version=state.version, sha=state.revision)
         prior_image_id = runtime.running_image_id(config, runtime.plan(config), state)
@@ -712,13 +791,23 @@ class EngineSwitch:
                 "engine switches keep the configuration; use the same environment file"
             )
         runtime.verify_owned(config, prior_plan, state.install_id, {state.revision})
-        attempt = int(previous["attempt"]) + 1 if previous else 1
         store.ensure_directories()
+        used = [int(previous["attempt"])] if previous else []
+        used += [
+            int(entry.name.split("-", 1)[1])
+            for entry in store.directory.iterdir()
+            if re.fullmatch(r"attempt-[1-9][0-9]*", entry.name)
+        ]
+        attempt = max(used, default=0) + 1
         attempt_dir = store.attempt_directory(attempt)
-        if attempt_dir.exists() or attempt_dir.is_symlink():
-            raise InstallError("engine switch attempt directory already exists")
         attempt_dir.mkdir(mode=0o700)
         _fsync_directory(attempt_dir.parent)
+        try:
+            artifacts = self._record_artifacts(
+                runtime.artifact_paths(config, prior_plan), attempt_dir)
+        except BaseException:
+            shutil.rmtree(attempt_dir, ignore_errors=True)
+            raise
         journal: dict[str, Any] = {
             "install_name": config.install_name,
             "install_id": state.install_id,
@@ -737,8 +826,7 @@ class EngineSwitch:
                 "revision": target_config.identity.sha, "image": target_config.image,
                 "image_id": "", "state_sha256": "",
             },
-            "artifacts": self._record_artifacts(
-                runtime.artifact_paths(config, prior_plan), attempt_dir),
+            "artifacts": artifacts,
             "snapshots": {},
             "error": "",
         }
@@ -756,6 +844,10 @@ class EngineSwitch:
                 prior_image_id, data_dir, attempt_dir, "switch-data", None)
             journal["snapshots"]["switch"] = switch_snapshot
             advance("snapshotted")
+            source = _entries(switch_snapshot["source"])
+            problems = ownership_problems(source, source)
+            if problems:
+                raise InstallError("data cannot be switched: " + "; ".join(problems[:4]))
             self.docker.build_image(
                 repository, target_config.image, _image_labels(target_config),
                 dockerfile="Dockerfile.rust" if engine == "rust" else "Dockerfile",
@@ -812,6 +904,7 @@ class EngineSwitch:
 
     def _rollback(self, config, restore_snapshot: bool):
         runtime = self._runtime(config)
+        self._require_mountable(config)
         self.docker.require_available()
         store = EngineJournalStore.for_config(config)
         journal = store.load()
@@ -859,8 +952,10 @@ class EngineSwitch:
         switch_snapshot = journal["snapshots"].get("switch")
         if not isinstance(switch_snapshot, dict):
             raise InstallError("the engine journal has no switch snapshot")
-        if restore_snapshot and not Path(str(switch_snapshot["path"])).is_dir():
-            raise InstallError("the switch snapshot is missing")
+        if switch_snapshot["path"] != str(attempt_dir / "switch-data"):
+            raise InstallError("the switch snapshot path is not the recorded attempt's")
+        if restore_snapshot:
+            self._verify_snapshot(attempt_dir / "switch-data", switch_snapshot)
         helper = prior["image_id"]
         if target["image_id"] and self.docker.inspect_image(target["image_id"]) is not None:
             helper = target["image_id"]
@@ -885,37 +980,43 @@ class EngineSwitch:
         revisions = {prior["revision"], target["revision"]}
         switch_snapshot = journal["snapshots"]["switch"]
         data_dir = Path(config.data_dir)
-        runtime.stop(target_plan)
-        count = sum(1 for key in journal["snapshots"] if key.startswith("rollback"))
-        key = "rollback" if count == 0 else f"rollback-{count + 1}"
         before = _entries(switch_snapshot["source"])
-        refusal = ""
         try:
+            runtime.stop(target_plan)
             current = self._snapshot(
-                helper, data_dir, attempt_dir, key + "-data",
+                helper, data_dir, attempt_dir, "rollback-data",
                 None if restore_snapshot else switch_snapshot["tables"],
                 check_databases=not restore_snapshot,
             )
-        except InstallError as exc:
-            if restore_snapshot:
-                raise
-            refusal = str(exc)
-        else:
+            key = Path(current["path"]).name.removesuffix("-data").replace("-data-", "-")
             journal["snapshots"][key] = current
             store.save(journal)
             if not restore_snapshot:
-                refusal = "; ".join(ownership_problems(before, _entries(current["source"]))[:4])
-        if refusal:
-            # Retention is refused before any runtime object changes.
+                problems = ownership_problems(before, _entries(current["source"]))
+                if problems:
+                    raise InstallError(
+                        "data written after the switch cannot be retained ("
+                        + "; ".join(problems[:4])
+                        + "); rerun rollback-engine with --restore-snapshot"
+                    )
+        except BaseException as exc:
+            # Nothing has changed yet: a switched target runs again.
             if status == "switched":
-                runtime.restart_stopped(target_plan)
-                journal["status"] = "switched"
-            journal["error"] = refusal[:512]
+                try:
+                    runtime.restart_stopped(target_plan)
+                    journal["status"] = "switched"
+                except BaseException as restart_exc:
+                    exc.add_note(f"target restart failed: {restart_exc}")
+            journal["error"] = str(exc)[:512] or type(exc).__name__
             store.save(journal)
-            raise InstallError(
-                f"data written after the switch cannot be retained ({refusal}); "
-                "rerun rollback-engine with --restore-snapshot"
-            )
+            if isinstance(exc, InstallError) and not restore_snapshot and (
+                "--restore-snapshot" not in str(exc)
+            ):
+                raise InstallError(
+                    f"data written after the switch cannot be retained ({exc}); "
+                    "rerun rollback-engine with --restore-snapshot"
+                ) from exc
+            raise
         if restore_snapshot:
             snapshot = _entries(switch_snapshot["copy"])
             ownership = [
@@ -924,7 +1025,9 @@ class EngineSwitch:
             ]
             self.docker.restore_data(helper, data_dir, Path(str(switch_snapshot["path"])), ownership)
             restored = parse_manifest(self.docker.data_manifest(helper, data_dir))
-            if not _same_content(snapshot, restored) or ownership_problems(before, restored):
+            if not _same_content(_without_sidecars(snapshot), restored) or ownership_problems(
+                before, restored
+            ):
                 raise InstallError("the restored data does not match the switch snapshot")
         runtime.remove(config, prior_plan, install_id, revisions)
         state = self._restart_prior(runtime, journal, attempt_dir, prior_config, prior_plan)

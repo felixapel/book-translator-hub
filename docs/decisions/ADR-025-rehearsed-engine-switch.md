@@ -123,8 +123,8 @@ failure after it restarts the prior image on the same data and records
 
 - **Helper container:** the compose operator cannot read the 0600 key
   files, so steps 2 and 3 run a short-lived container from an exact local
-  image ID, as root, with no network and only the chown, DAC-override and
-  fowner capabilities, and the data mounted read-only. It uses the image's
+  image ID, as root, with no network and only the chown, DAC-override,
+  fowner and fsetid capabilities, and the data mounted read-only. It uses the image's
   busybox `/bin/sh`, which both engines ship pinned, like the existing
   `prepare_migration_source`. It is an operator helper, not part of the
   admin ABI.

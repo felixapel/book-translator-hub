@@ -722,7 +722,7 @@ class DockerCLI:
         "test -z \"$(find . -xdev ! -type d ! -type f -print)\"; "
         "stat -c 'd %a %u %g %h 0 - %n' .; "
         "find . -xdev -mindepth 1 -type d -exec stat -c 'd %a %u %g %h 0 - %n' {} +; "
-        "find . -xdev -type f -exec sh -ec 'for f do "
+        "find . -xdev -type f SIDECARS -exec sh -ec 'for f do "
         "set -- $(stat -c \"%a %u %g %h %s\" \"$f\") $(sha256sum \"$f\"); "
         "echo \"f $1 $2 $3 $4 $5 $6 $f\"; done' sh {} +"
     )
@@ -730,6 +730,8 @@ class DockerCLI:
         "run", "--rm", "--network", "none", "--user", "0:0",
         "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
         "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+        # Keeps setgid on restored directories whose group root is not in.
+        "--cap-add", "FSETID",
         "--entrypoint", "/bin/sh",
     )
 
@@ -739,7 +741,13 @@ class DockerCLI:
             [
                 *self._DATA_HELPER,
                 "--mount", f"type=bind,src={path},dst=/data,readonly",
-                image_id, "-ec", self._MANIFEST_SCRIPT,
+                image_id, "-ec",
+                # The target may be running: transient SQLite sidecars are
+                # skipped so one vanishing mid-listing cannot fail the check.
+                self._MANIFEST_SCRIPT.replace(
+                    "SIDECARS",
+                    "! -name '*.db-wal' ! -name '*.db-shm' ! -name '*.db-journal'",
+                ),
             ],
             timeout=600,
         )
@@ -761,7 +769,7 @@ class DockerCLI:
                 "--mount", f"type=bind,src={path},dst=/data,readonly",
                 "--mount", f"type=bind,src={parent},dst=/snapshot",
                 image_id, "-ec",
-                self._MANIFEST_SCRIPT + "; "
+                self._MANIFEST_SCRIPT.replace(" SIDECARS", "") + "; "
                 f"test ! -e /snapshot/{name}; "
                 f"cp -a /data /snapshot/{name}; "
                 f"chown -R {owner} /snapshot/{name}; "
@@ -790,7 +798,7 @@ class DockerCLI:
                 not re.fullmatch(r"[0-7]{3,4}", mode)
                 or not uid.isdigit()
                 or not gid.isdigit()
-                or not re.fullmatch(r"\.(/[A-Za-z0-9._-]+)*", relative)
+                or not re.fullmatch(r"\.(/(?!\.\.?(?:/|$))[A-Za-z0-9._-]+)*", relative)
             ):
                 raise DockerCommandError("snapshot ownership record is invalid")
             arguments.extend([mode, uid, gid, relative])
