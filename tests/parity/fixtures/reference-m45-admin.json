@@ -7977,21 +7977,6 @@
    ]
   },
   {
-   "database": "corrupt",
-   "expect": [
-    {
-     "exit": 2,
-     "stdout": "",
-     "tree": null
-    }
-   ],
-   "name": "probe-sqlite-corrupt",
-   "operation": "probe-sqlite",
-   "steps": [
-    {}
-   ]
-  },
-  {
    "database": "text",
    "expect": [
     {

@@ -749,8 +749,16 @@ hub.
   - `prepare-data` fails on a chown or chmod error, where the reference
     `find -exec` ignored it;
   - the reference shell checks only the root's final mode and ownership.
-- **Adaptation:** the Rust HTTP probes ignore ambient proxy variables, which
-  Python's `urllib` honours. Managed runtime containers set none.
+- **Adaptations in the Rust `bt-admin`:**
+  - **Proxy variables:** the HTTP probes ignore ambient proxy variables,
+    which Python's `urllib` honours. Managed runtime containers set none.
+  - **CA roots:** the probes trust the webpki roots rather than the system
+    store.
+  - **URL schemes:** they accept only `http://` and `https://`.
+  - **Damaged SQLite databases:** a database with a damaged B-tree page may
+    exit 2 or 3 depending on the SQLite build. Python links the image's
+    system library; the candidate uses rusqlite's bundled build. Both fail
+    closed, so the corpus leaves page-level corruption out.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the

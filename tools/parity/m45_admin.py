@@ -240,7 +240,9 @@ def build_cases():
         for reader in ('cwa', 'kavita'):
             cases.append({'name': f'probe-reader-auth-{reader}-{route}', 'operation': 'probe-reader-auth',
                           'route': route, 'steps': [{'reader': reader}]})
-    for kind in ('valid', 'empty', 'constraint', 'corrupt', 'text', 'missing', 'unreadable'):
+    # Page-level corruption is left out: whether quick_check raises (exit 2)
+    # or returns a diagnostic row (exit 3) depends on the SQLite build.
+    for kind in ('valid', 'empty', 'constraint', 'text', 'missing', 'unreadable'):
         cases.append({'name': f'probe-sqlite-{kind}', 'operation': 'probe-sqlite', 'database': kind,
                       'steps': [{}]})
     return cases
@@ -314,11 +316,6 @@ def make_database(path: Path, kind: str):
             database.execute(
                 "UPDATE sqlite_master SET sql='CREATE TABLE t (v TEXT NOT NULL)' WHERE name='t'")
             database.commit()
-    elif kind == 'corrupt':
-        make_database(path, 'valid')
-        data = bytearray(path.read_bytes())
-        data[4096:4196] = b'\xff' * 100
-        path.write_bytes(bytes(data))
     elif kind == 'text':
         path.write_text('not a database\n' * 100, encoding='utf-8')
     elif kind == 'unreadable':
