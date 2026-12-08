@@ -58,6 +58,9 @@ fn clean_origin(value: &str) -> Result<(String, bool), ConfigError> {
         return Err(ConfigError("BT_PUBLIC_ORIGIN must be one clean origin"));
     }
     let shape = ConfigError("BT_PUBLIC_ORIGIN must be one http(s) origin");
+    if !netloc_valid(value) {
+        return Err(shape);
+    }
     let parts = crate::provider::urlsplit(value).map_err(|_| shape.clone())?;
     let host = parts.hostname.clone().ok_or(shape.clone())?;
     if value.contains('[') && !matches!(python_ip(&host), Some(IpAddr::V6(_))) {
@@ -73,8 +76,7 @@ fn clean_origin(value: &str) -> Result<(String, bool), ConfigError> {
         return Err(shape);
     }
     let host = host.to_ascii_lowercase();
-    let loopback = host == "localhost"
-        || python_ip(&host).is_some_and(|ip| ip.is_loopback() && !ipv4_mapped(ip));
+    let loopback = host == "localhost" || python_ip(&host).is_some_and(python_loopback);
     if parts.scheme != "https" && !loopback {
         return Err(ConfigError(
             "reader sessions require HTTPS outside loopback development",
@@ -99,8 +101,50 @@ fn clean_origin(value: &str) -> Result<(String, bool), ConfigError> {
     }
     Ok((normalized, parts.scheme == "https"))
 }
-fn ipv4_mapped(ip: IpAddr) -> bool {
-    matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some())
+
+/// `ipaddress` `.is_loopback` (Python 3.11.15): an IPv4-mapped IPv6 address
+/// is loopback exactly when its IPv4 address is.
+fn python_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or(v6.is_loopback(), |v4| v4.is_loopback()),
+    }
+}
+
+/// `ValueError` cases of Python 3.11.15 `urlsplit(...).port` that the shared
+/// URL parser accepts: data before `[` or between `]` and the port delimiter,
+/// an empty bracketed host, and an unbracketed port that is not all ASCII
+/// digits (so a second `:` is never folded into the host).
+fn netloc_valid(url: &str) -> bool {
+    let scheme_end = url.find(':').filter(|&i| {
+        url[..i]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+            && url[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    let rest = scheme_end.map_or(url, |i| &url[i + 1..]);
+    let Some(after) = rest.strip_prefix("//") else {
+        return true;
+    };
+    let netloc = &after[..after.find(['/', '?', '#']).unwrap_or(after.len())];
+    let hostinfo = netloc.rsplit('@').next().unwrap_or("");
+    if netloc.contains('[') && netloc.contains(']') {
+        let Some((before, bracketed)) = hostinfo.split_once('[') else {
+            return true;
+        };
+        let (host, after_bracket) = bracketed.split_once(']').unwrap_or((bracketed, ""));
+        return before.is_empty()
+            && !host.is_empty()
+            && (after_bracket.is_empty() || after_bracket.starts_with(':'));
+    }
+    hostinfo
+        .split_once(':')
+        .is_none_or(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// `proxy.header_contract.session_cookie_name`.
@@ -182,21 +226,25 @@ impl BrokerSettings {
                 "BT_READER_AUTH_URL must target exact /ajax/emailstat",
             )
         };
-        let endpoint = authority_endpoint(&auth_url, path)
-            .and_then(|e| {
-                if auth_url == python_strip(&auth_url) {
-                    Ok(e)
-                } else {
-                    Err(false)
-                }
+        let endpoint = (if netloc_valid(&auth_url) {
+            authority_endpoint(&auth_url, path)
+        } else {
+            Err(true)
+        })
+        .and_then(|e| {
+            if auth_url == python_strip(&auth_url) {
+                Ok(e)
+            } else {
+                Err(false)
+            }
+        })
+        .map_err(|raised| {
+            ConfigError(if raised {
+                "BT_READER_AUTH_URL is invalid"
+            } else {
+                message
             })
-            .map_err(|raised| {
-                ConfigError(if raised {
-                    "BT_READER_AUTH_URL is invalid"
-                } else {
-                    message
-                })
-            })?;
+        })?;
         let (public_origin, secure_cookie) = clean_origin(&get("BT_PUBLIC_ORIGIN", ""))?;
         let cookie_name = session_cookie_name(&get("BT_SESSION_COOKIE_NAME", ""), secure_cookie)?;
         let max_entries = positive_int(
@@ -298,6 +346,17 @@ pub(crate) fn token_urlsafe32() -> String {
     out
 }
 
+/// `ipaddress` `.compressed` (Python 3.11.15): IPv6 in hextets, except that
+/// an IPv4-mapped address keeps a dotted-quad tail.
+fn compressed_address(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or_else(|| python_compressed(ip), |v4| format!("::ffff:{v4}")),
+        IpAddr::V4(_) => python_compressed(ip),
+    }
+}
+
 /// `_binding_parts`: compressed address bytes and tagged user agent.
 fn binding_parts(binding: &Binding) -> Result<(Vec<u8>, Vec<u8>), BrokerError> {
     let address = &binding.remote_addr;
@@ -309,7 +368,7 @@ fn binding_parts(binding: &Binding) -> Result<(Vec<u8>, Vec<u8>), BrokerError> {
         return Err(BrokerError::Rejected);
     }
     let ip = python_ip(address).ok_or(BrokerError::Rejected)?;
-    let address = python_compressed(ip).into_bytes();
+    let address = compressed_address(ip).into_bytes();
     let agent = match &binding.user_agent {
         None => vec![0],
         Some(agent) => {
@@ -725,3 +784,7 @@ impl Broker {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "reader_session_tests.rs"]
+mod tests;
