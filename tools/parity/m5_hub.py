@@ -465,10 +465,10 @@ def build_cases():
 
     # --- per-reader provider overrides in the dual deployment
     add('override-cwa-provider-present-empty', BT_CWA_LLM_PROVIDER='')
-    add('override-cwa-api-key-present-empty', BT_CWA_LLM_API_KEY='')
+    add('override-cwa-api-key-present-empty', BT_CWA_LLM_API_KEY='')  # gitleaks:allow (synthetic fixture value)
     add('override-cwa-model', BT_CWA_LLM_MODEL='cwa-model')
-    add('override-cwa-key', BT_CWA_LLM_API_KEY='cwa-secret')
-    add('override-kavita-key-set-for-local', BT_KAVITA_LLM_API_KEY='k')
+    add('override-cwa-key', BT_CWA_LLM_API_KEY='cwa-secret')  # gitleaks:allow (synthetic fixture value)
+    add('override-kavita-key-set-for-local', BT_KAVITA_LLM_API_KEY='k')  # gitleaks:allow (synthetic fixture value)
     add('override-kavita-local-url-bad', BT_KAVITA_LOCAL_URL='http://h/wrong')
     add('override-kavita-local-url-absent-falls-back-to-global',
         BT_KAVITA_LOCAL_URL=None, BT_LOCAL_URL=local_url)
