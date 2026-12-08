@@ -1,6 +1,7 @@
 # ADR-024: Python-free Rust runtime image and role parity
 
 - Status: Proposed
+- Owner direction: on 2026-12-08 the owner chose every recommended option below and asked for implementation.
 - Date: 2026-12-08
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) milestone M5
 - Retains: [ADR-002](ADR-002-split-non-root-runtime-roles.md), [ADR-015](ADR-015-universal-reader-hub.md), [ADR-023](ADR-023-runtime-admin-image-abi.md)
@@ -40,8 +41,8 @@ M5 owns 68 ledger rows:
 
 ### 1. A separate, test-only Rust image
 
-- **Image:** `Dockerfile.rust` builds the candidate runtime image. It
-  replaces the M1 `Dockerfile.candidate`.
+- **Image:** `Dockerfile.rust` builds the candidate runtime image. The M1
+  `Dockerfile.candidate` stays unchanged as the M1 qualification artifact.
 - **Default stays v2:** `Dockerfile` remains the v2 image and the only one
   the installer, releases and the Community Applications profile build.
 - **Labels:** the Rust image declares `io.book-translator.engine=rust` and
@@ -54,12 +55,19 @@ M5 owns 68 ledger rows:
 
 | Option | Result |
 |---|---|
-| **Recommended: Alpine** | Use the same pinned `python:3.11-alpine` digest's Alpine release for the runtime stage, with no Python. Use an Alpine base pinned by digest and the same apk pins (`nginx=1.30.8-r2`, busybox, musl, CA bundle and the rest). nginx, its modules, `mime.types` and the CA bundle stay byte-identical to v2. |
+| **Chosen: Alpine** | `alpine:3.24.1`, pinned by digest: the release the pinned `python:3.11-alpine` digest is built on (`alpine-minirootfs-3.24.1`), with no Python. The v2 apk pins for nginx, busybox, musl, OpenSSL, pcre2 and zlib carry over, so nginx, its modules and `mime.types` are the same packages as v2. |
 | Debian bookworm | Changes the nginx version (1.22) and module set. |
 
-- **Build:** a pinned `rust:1.96.1-alpine` stage builds for
+- **Build:** a pinned `rust:1.96.1-alpine3.24` stage builds for
   `x86_64-unknown-linux-musl` with the existing lockfile; rusqlite's
   bundled SQLite compiles against musl.
+- **Known package differences from v2:**
+  - The CA bundle and tzdata come from pinned apk packages
+    (`ca-certificates=20261020-r0`, `tzdata=2026f-r0`). In v2 they are
+    whatever the Python base layer froze (`20260611-r0`, `2026b-r0`), and
+    those versions are no longer in the Alpine repository.
+  - The Python base's other libraries (`krb5-libs`, `libgomp`, `libuuid`,
+    `libxml2`, which v2 pins only to patch them) are not installed.
 - **Requalification:** the new toolchain image and the musl target need
   cold-build requalification on the M1 cohort.
 
@@ -78,10 +86,15 @@ M5 owns 68 ledger rows:
 | `exec python /app/hub_runtime.py` | `exec bth-hub` |
 | `exec gunicorn …` | `exec bth-candidate serve …` |
 
-- **One entrypoint file, two images:** the image provides the commands
-  through a small engine table at a fixed path. The v2 image sets
-  `ENGINE=python`, so one entrypoint file serves both images and the
-  contract tests stay text-identical where possible.
+- **Two entrypoint files, one mechanical difference:**
+  - `docker-entrypoint.sh` stays byte-identical, so the v2 image and its
+    contract tests, which split the file on exact text, do not change.
+  - `docker-entrypoint.rust.sh` is the v2 file after exactly the
+    substitutions in the table above, plus `export BT_RUNTIME_ENGINE=rust`
+    and the combined role's exit message. `tests/python/test_rust_entrypoint.py`
+    derives it from the v2 file and fails on any other difference.
+  - `serve --timeout "$worker_timeout"` keeps the entrypoint's whole-second
+    watchdog rule for the api and all roles.
 - **`HEALTHCHECK`:** a shell-form healthcheck runs
   `bth-candidate healthcheck`, which keeps the per-role rule:
   - the proxy role probes `/bt-api/ping` through nginx;
@@ -91,16 +104,29 @@ M5 owns 68 ledger rows:
 
 ### 4. Production mode for the candidate inside the image
 
-- **Selection:** a `BT_RUNTIME_ENGINE=rust` mode (distinct from
-  `rust-candidate`) is reachable only from the image entrypoint.
+- **Selection:** a `BT_RUNTIME_ENGINE=rust` mode, distinct from
+  `rust-candidate`. The Rust entrypoint exports it, and `bth-hub` sets it for
+  each reader.
 - **What it accepts:**
   - the reference environment (`DB_PATH`, `BT_CACHE_DIR`,
     `BT_SESSION_KEY_PATH`, ports 8390/8080, `0.0.0.0` for the api role);
   - root modes 700, 750, 2700 and 2750;
   - the reference operator-group file modes.
-- **No marker file:** it writes no marker file. ADR-022 allows no new
-  durable root entries, so exclusive access relies on the existing advisory
-  lock.
+- **No marker file and no root lock:** ADR-022 allows no new durable root
+  entries. The reference takes no data-directory lock either: one container
+  owns its directory.
+- **One data directory:** `DB_PATH` must be an absolute path to
+  `translations.db`, and `BT_CACHE_DIR` (default `/app/data`) and, in
+  `reader_session` mode, `BT_SESSION_KEY_PATH` (default
+  `/app/data/reader_session_key`) must name the same directory. The image and
+  `bth-hub` always configure this layout; the reference would resolve split
+  spellings separately, and the candidate refuses them.
+- **Flag spellings:** the reference reads `BT_CACHE_OPERATOR_GROUP_ACCESS`
+  with `.lower()` in `cache.py` and with `.strip().lower()` in the key
+  loaders. A value on which the two readings disagree is refused.
+- **Stricter, retained:** the candidate's numeric safety envelope, and
+  refusing data roots that are not 0700 (or 2750 with operator-group
+  access) when hardening is off. The reference only warns about those roots.
 - **Isolated mode unchanged:** the isolated `rust-candidate` mode keeps all
   its gates for the parity harnesses.
 - **No weakening of any auth, admission or validation rule.**
@@ -131,7 +157,8 @@ Two divergences need a reviewed decision:
    exit as failure.
 
 The entrypoint's whole-second timeout rule for the api and all roles is
-reproduced exactly: "150.25" gives 120, as in the reference shell.
+reproduced exactly through `serve --timeout`: "150.25" gives 120, as in the
+reference shell. The hub keeps `_worker_timeout`: "150.25" gives 181.
 
 ### 6. Admin ABI completion
 
@@ -139,9 +166,11 @@ reproduced exactly: "150.25" gives 120, as in the reference shell.
   inside the API container.
 - **`bt-admin probe-hub-providers`:** calls `bth-hub --healthcheck-providers`,
   with per-reader isolated environments, concurrent probes and a 120 s cap.
-- **Labelling:** with both in place, the Rust image may declare ABI `1`.
-  `reference-m45-admin.json` gains provider cases against a loopback
-  provider.
+- **Labelling:** with both in place, the Rust image declares ABI `1`.
+- **Evidence:** contract tests run both probes against loopback providers.
+  The reference corpus does not gain provider cases, because the reference
+  probe imports the whole translator module and needs a provider
+  environment that the corpus sandbox does not model.
 
 ### 7. Smokes and evidence
 
@@ -157,9 +186,10 @@ reproduced exactly: "150.25" gives 120, as in the reference shell.
   - SQLite and key checks use `bt-admin`.
 - **Lifecycle smokes stay on v2:** the operator still refuses the Rust
   engine.
-- **Inventory gate:** the Rust image must contain no `python*`, no
-  `site-packages` and no `.py` files. CI asserts the image file list
-  against an allowlist.
+- **Inventory gate:** `scripts/rust-image-inventory.sh` requires that the
+  Rust image has no `python*`, `site-packages`, `*.py`, `*.pyc` or
+  `gunicorn` paths. It also checks `/app` (paths, modes and owners) against
+  an allowlist, and checks the labels and the nginx version.
 - **Ledger:** each of the 68 rows maps to a candidate test, a smoke
   assertion, a documented adaptation, or "retained: operator/dispatcher".
 
