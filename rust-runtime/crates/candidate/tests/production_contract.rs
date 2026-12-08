@@ -275,6 +275,10 @@ fn init_storage_reads_only_the_cache_settings() {
     env.insert("BT_RUNTIME_ENGINE".into(), "rust-candidate".into());
     assert_eq!(init_storage(&env).status.code(), Some(78));
     assert!(scratch.names().is_empty());
+    let mut env = production_env(&scratch.data(), 8390);
+    env.insert("BT_CANDIDATE_STORAGE".into(), "isolated-m2".into());
+    assert_eq!(init_storage(&env).status.code(), Some(78));
+    assert!(scratch.names().is_empty());
 }
 
 #[test]

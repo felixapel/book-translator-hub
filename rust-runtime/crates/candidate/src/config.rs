@@ -395,13 +395,7 @@ impl M2Policy {
             })
         };
         Ok(Self {
-            store: StoreOptions {
-                ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
-                max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
-                hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
-                operator_group,
-                harden_existing,
-            },
+            store: store_options(env, operator_group, harden_existing)?,
             metadata: MetadataLimits {
                 glossary_book: bounded("BT_GLOSSARY_MAX_ENTRIES", 200, 50000)? as i64,
                 glossary_tenant: bounded("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000, 500000)? as i64,
@@ -442,14 +436,7 @@ impl CandidateConfig {
     /// storage and translation rule of the isolated M2-M4 modes. Only the
     /// image entrypoint and `bth-hub` select it.
     fn parse_production(env: &Environment) -> Result<Self, ConfigError> {
-        if env
-            .iter()
-            .any(|(name, value)| name.starts_with("BT_CANDIDATE_") && !value.is_empty())
-        {
-            return Err(ConfigError(
-                "BT_RUNTIME_ENGINE=rust does not accept isolated candidate settings",
-            ));
-        }
+        refuse_isolated_settings(env)?;
         let policy = Config::parse_with(env, true)?;
         let operator_group = reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?;
         let harden_existing = reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?;
@@ -671,7 +658,22 @@ pub fn production_store(env: &Environment) -> Result<(PathBuf, StoreOptions), Co
     if value(env, "BT_RUNTIME_ENGINE", "") != "rust" {
         return Err(ConfigError("init-storage requires BT_RUNTIME_ENGINE=rust"));
     }
+    refuse_isolated_settings(env)?;
     let root = production_root(env)?;
+    let options = store_options(
+        env,
+        reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?,
+        reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?,
+    )?;
+    Ok((root, options))
+}
+
+/// The cache limits shared by `init-storage` and every storage mode.
+fn store_options(
+    env: &Environment,
+    operator_group: bool,
+    harden_existing: bool,
+) -> Result<StoreOptions, ConfigError> {
     let bounded = |name: &'static str, default: usize, maximum: usize| {
         integer(env, name, default).and_then(|n| {
             if n <= maximum {
@@ -681,14 +683,25 @@ pub fn production_store(env: &Environment) -> Result<(PathBuf, StoreOptions), Co
             }
         })
     };
-    let options = StoreOptions {
+    Ok(StoreOptions {
         ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
         max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
         hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
-        operator_group: reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?,
-        harden_existing: reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?,
-    };
-    Ok((root, options))
+        operator_group,
+        harden_existing,
+    })
+}
+
+fn refuse_isolated_settings(env: &Environment) -> Result<(), ConfigError> {
+    if env
+        .iter()
+        .any(|(name, value)| name.starts_with("BT_CANDIDATE_") && !value.is_empty())
+    {
+        return Err(ConfigError(
+            "BT_RUNTIME_ENGINE=rust does not accept isolated candidate settings",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_root(path: &Path) -> Result<(), ConfigError> {
