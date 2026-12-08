@@ -516,6 +516,10 @@ pub fn dedupe(addresses: &[IpAddr]) -> Vec<IpAddr> {
 }
 
 #[cfg(test)]
+#[path = "transport_behavior_tests.rs"]
+mod behavior_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::budget::BudgetLimits;

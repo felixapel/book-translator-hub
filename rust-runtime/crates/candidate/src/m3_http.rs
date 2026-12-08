@@ -37,6 +37,9 @@ pub struct M3State {
     pub translator: Arc<Translator>,
     pub generation: String,
     stats: Mutex<Option<(Instant, Value)>>,
+    /// Test-only override of the total stream allowance; `None` in production,
+    /// where it is `request_deadline + 60 s` (`BT_STREAM_TOTAL_DEADLINE_SECONDS`).
+    stream_total_override: Option<Duration>,
 }
 
 impl M3State {
@@ -45,6 +48,7 @@ impl M3State {
             translator: Arc::new(translator),
             generation: Uuid::new_v4().simple().to_string(),
             stats: Mutex::new(None),
+            stream_total_override: None,
         }
     }
     /// `{primary, fallback, generation}` for consent binding and stale checks.
@@ -446,7 +450,9 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
         let mut sink = StreamSink {
             tx: tx.clone(),
             start,
-            total: Duration::from_secs_f64(settings.request_deadline + 60.0),
+            total: m3
+                .stream_total_override
+                .unwrap_or_else(|| Duration::from_secs_f64(settings.request_deadline + 60.0)),
             cap: settings.max_upstream_response_bytes,
             bytes: 0,
             full: String::new(),
@@ -893,3 +899,7 @@ pub async fn stats(ctx: Context<'_>) -> Response {
 pub fn metrics(ctx: &Context<'_>) -> Response {
     Json(ctx.metrics.snapshot(Some(&ctx.m3.translator.calls))).into_response()
 }
+
+#[cfg(test)]
+#[path = "m3_http_behavior_tests.rs"]
+mod behavior_tests;

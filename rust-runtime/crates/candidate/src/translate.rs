@@ -1575,6 +1575,10 @@ pub fn parse_segment_envelope(output: &str, ids: &[String], cap: usize) -> Optio
 }
 
 #[cfg(test)]
+#[path = "translate_behavior_tests.rs"]
+mod behavior_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
