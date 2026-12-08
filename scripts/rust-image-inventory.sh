@@ -21,6 +21,8 @@ if [ -n "$python_files" ]; then
     exit 1
 fi
 
+# Modes follow the checkout, as COPY in the v2 Dockerfile does:
+# static/translator.css is committed executable (100755).
 expected="$(cat <<'LIST'
 /app 755 0:0 d
 /app/VERSION 644 0:0 f
@@ -35,7 +37,7 @@ expected="$(cat <<'LIST'
 /app/proxy/nginx.conf.template 644 0:0 f
 /app/static 755 0:0 d
 /app/static/loader.js 644 0:0 f
-/app/static/translator.css 644 0:0 f
+/app/static/translator.css 755 0:0 f
 /app/static/translator.js 644 0:0 f
 LIST
 )"
