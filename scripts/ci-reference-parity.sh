@@ -51,3 +51,15 @@ fi
 "$python_bin" -B -m tools.parity.m4_vectors --check
 "$python_bin" -B -m tools.parity.m4_scenarios --check
 "$python_bin" -B -m tools.parity.m4_proxy --check
+
+# Admin image ABI (ADR-023): re-record the frozen in-image commands and replay
+# the v2 bt-admin. Operations switch between root and 101:102, so this needs
+# root or a user namespace that maps those IDs; uid 101 must be able to run
+# the reference interpreter.
+as_root=""
+if [ "$(id -u)" -ne 0 ]; then
+    as_root="unshare --map-auto --map-root-user"
+fi
+reference_interpreter="$("$python_bin" -c 'import sys; print(sys._base_executable)')"
+$as_root "$python_bin" -B -m tools.parity.m45_admin --check
+$as_root "$python_bin" -B -m tools.parity.m45_admin --candidate bt_admin.py --interpreter "$reference_interpreter"

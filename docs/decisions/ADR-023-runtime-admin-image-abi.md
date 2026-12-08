@@ -149,7 +149,10 @@ Managed selection of a Rust image stays gated until M5/M6a.
     - exit status and stdout;
     - each resulting entry's type, mode, relative ownership and link count;
     - presence or absence of every path.
-  - Replay the Python and Rust `bt-admin` against that corpus.
+  - Replay the Python and Rust `bt-admin` against that corpus. Stdout and
+    the resulting tree must match exactly. The exit status must match where
+    the reference exits 0, 2 or 3, and must be non-zero where the reference
+    fails incidentally: the shell's `test` exit 1, or an uncaught exception.
   - Observe positive ownership cases, not skip them. Use a user namespace
     or the CI root container with `setpriv` to act as UID 101.
 - **Operator tests:**

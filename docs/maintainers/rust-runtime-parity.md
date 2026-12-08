@@ -701,6 +701,57 @@ reads the environment; it takes an environment map and the paths of
   can carry nginx metacharacters (an operator-supplied value; whitespace is
   still refused). Physical proxy acceptance must not rely on scope IDs.
 
+### M4.5 admin image ABI
+
+[ADR-023](../decisions/ADR-023-runtime-admin-image-abi.md) defines the
+contract: `/app/bt-admin 1 <operation>`, the `io.book-translator.engine` and
+`io.book-translator.admin-abi` image labels, and `DockerCLI` path selection.
+The v2 image ships `bt_admin.py` as `/app/bt-admin`. The candidate's
+`bt-admin` binary implements the filesystem operations, `image-version` and
+the HTTP and SQLite probes. The provider probes wait for the M5 runtime and
+hub.
+
+- [`reference-m45-admin.json`](../../tests/parity/fixtures/reference-m45-admin.json)
+  holds synthetic cases observed from the frozen operator's in-image commands.
+  - **Capture:** the extractor captures each frozen `DockerCLI` method's exact
+    argv with `subprocess.run` patched.
+  - **Execution:** it runs the argv locally under the container identity:
+    `--user`, or the image's default 101:102.
+  - **Recorded per case:** exit status, stdout and the resulting tree (type,
+    mode, owner, link count, size, symlink target).
+  - **Rewritten paths:** only the fixed container paths are rewritten to the
+    case directory: the `/data` bind and `/app/VERSION`.
+  - **Not emulated:** Docker's sandbox flags (read-only root, no network,
+    dropped capabilities); the identities are reproduced.
+  - **Reference run:** `python -m tools.parity.m45_admin --check` re-observes
+    the reference, and `--candidate bt_admin.py --interpreter PY` replays the
+    v2 implementation. Both run in `scripts/ci-reference-parity.sh`.
+  - **Candidate run:** `--candidate rust-runtime/target/release/bt-admin`
+    replays the candidate in `scripts/ci-rust-candidate-smoke.sh`.
+- Replay requires:
+  - the same stdout and tree;
+  - the same exit status where the reference exits 0, 2 or 3;
+  - a non-zero status where the reference fails incidentally (shell `test`
+    exit 1 or an uncaught exception).
+- **Privilege:** every mode switches between root and 101:102, so it needs
+  root or `unshare --map-auto --map-root-user`. The scripts add the namespace
+  automatically when not run as root.
+- **Interpreter access:** uid 101 must be able to execute the reference
+  interpreter. Locally, a uv-managed interpreter under a private home
+  directory needs a world-readable copy, for example under `/tmp`.
+- **Not covered by the corpus:**
+  - the `-xdev` mount-point boundary, which needs a mount namespace;
+  - Docker's own sandbox, which `scripts/admin-abi-smoke.sh` covers in the
+    `docker-smoke` job. It runs both the frozen argv and ABI 1 against the
+    built image, crosses their results (one path prepares a tree, the other
+    verifies it, and the reverse), and probes a running API container.
+- **Stricter than the reference:**
+  - `prepare-data` fails on a chown or chmod error, where the reference
+    `find -exec` ignored it;
+  - the reference shell checks only the root's final mode and ownership.
+- **Adaptation:** the Rust HTTP probes ignore ambient proxy variables, which
+  Python's `urllib` honours. Managed runtime containers set none.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.
