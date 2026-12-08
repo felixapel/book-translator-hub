@@ -203,6 +203,14 @@ jobs:
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
       - name: Exercise the Rust image bt-admin commands
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+      # ADR-025: the journaled engine switch and rollback, rehearsed from the
+      # released v2.5.3 source. Both images stay built until the cleanup steps.
+      - name: Rehearse the split engine switch and rollback
+        run: ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
+      - name: Rehearse the hub engine switch and rollback
+        run: ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
+      - name: Rehearse the Community Applications digest rollback
+        run: ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"
       - name: Remove the run-scoped Rust smoke image
         run: docker image rm "$SMOKE_IMAGE-rust" || true
       - name: Remove the run-scoped smoke image

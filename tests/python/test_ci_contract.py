@@ -148,6 +148,42 @@ class CIContractTests(unittest.TestCase):
                 self.assertIn(managed_hub_smoke, workflow.read_text())
         self.assertNotIn("docker build -t bt-audit:ci", self.workflow)
 
+    def test_engine_switch_rehearsals_run_between_the_rust_gates_and_cleanup(self):
+        steps = (
+            ("Exercise the Rust image bt-admin commands", None),
+            (
+                "Rehearse the split engine switch and rollback",
+                './scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"',
+            ),
+            (
+                "Rehearse the hub engine switch and rollback",
+                './scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"',
+            ),
+            (
+                "Rehearse the Community Applications digest rollback",
+                './scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"',
+            ),
+            ("Remove the run-scoped Rust smoke image", None),
+        )
+        for workflow in (GITHUB_CI, GITEA_CI):
+            with self.subTest(workflow=workflow):
+                text = workflow.read_text()
+                positions = []
+                for name, command in steps:
+                    header = f"      - name: {name}\n"
+                    self.assertEqual(text.count(header), 1, name)
+                    position = text.index(header)
+                    positions.append(position)
+                    if command is not None:
+                        self.assertTrue(
+                            text[position:].split("\n", 2)[1].strip() == f"run: {command}",
+                            name,
+                        )
+                self.assertEqual(positions, sorted(positions))
+                # No other step may slip between the rehearsals and the cleanup.
+                between = text[positions[0]:positions[-1]]
+                self.assertEqual(between.count("      - name:"), len(steps) - 1)
+
     def test_docker_names_are_isolated_across_repositories(self):
         def derive(repository, run_id="4242", run_attempt="1"):
             with tempfile.TemporaryDirectory() as temp_dir:
