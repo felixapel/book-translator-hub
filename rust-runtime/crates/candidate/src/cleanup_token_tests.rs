@@ -3,8 +3,10 @@
 //! `/health/deep`. HTTP-level rows (non-object and malformed bodies, the
 //! 503 envelope, wrong/absent token) are in `http_m4_tests`.
 //!
-//! Candidate adaptations: the credential lives in the private candidate data
-//! root, files are 0600 only (no operator-group 0640), and tests that the
+//! Candidate adaptations: the credential lives in the candidate data root;
+//! the isolated engine keeps files 0600 only, while the production engine
+//! applies the reference operator-group 0640 (`operator_group`, covered in
+//! `tests/production_contract.rs`); and tests that the
 //! reference drives with `server.*` monkeypatches use separate
 //! `CleanupCredential` values and real child processes instead.
 use super::*;
@@ -95,8 +97,8 @@ fn concurrent_first_use_creates_one_consistent_secret() {
 }
 
 /// test_cleanup_token.py::CleanupTokenTests::test_existing_token_permissions_are_repaired
-/// (and the operator-group row, whose candidate adaptation is "0600 only":
-/// even a 0640 file is forced back to 0600). Surrounding whitespace is
+/// (and, for the isolated engine, the operator-group row's "0600 only"
+/// adaptation: even a 0640 file is forced back to 0600). Surrounding whitespace is
 /// stripped, an empty or whitespace-only file is replaced by a fresh secret.
 #[test]
 fn existing_token_permissions_are_repaired_and_the_value_is_stripped() {

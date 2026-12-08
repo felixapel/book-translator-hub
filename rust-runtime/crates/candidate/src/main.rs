@@ -3,7 +3,7 @@
 use bth_candidate::{
     admin,
     auth::python_ip_network,
-    config::{CandidateConfig, Environment},
+    config::{CandidateConfig, Environment, production_store},
     http::CANDIDATE_VERSION,
     persistence::python_strip,
     runtime,
@@ -103,19 +103,24 @@ async fn healthcheck() -> ExitCode {
 }
 
 /// `from cache import init_db; init_db()`: open (create, migrate, prune) the
-/// production store once, after the whole configuration validated.
-fn init_storage(config: &CandidateConfig) -> Result<(), String> {
-    let policy = match (&config.m2, config.production) {
-        (Some(policy), true) => policy,
-        _ => return Err("init-storage requires BT_RUNTIME_ENGINE=rust".into()),
-    };
-    Store::open(
-        &config.data_root,
-        policy.store,
-        time::OffsetDateTime::now_utc(),
-    )
-    .map(drop)
-    .map_err(|_| "cache database initialization failed".into())
+/// production store once. Only the cache settings are read; every other
+/// setting is validated, and reported by name, when `serve` starts.
+fn init_storage() -> ExitCode {
+    let result = candidate_environment()
+        .map_err(str::to_owned)
+        .and_then(|env| production_store(&env).map_err(|e| e.to_string()))
+        .and_then(|(root, options)| {
+            Store::open(&root, options, time::OffsetDateTime::now_utc())
+                .map(drop)
+                .map_err(|_| "cache database initialization failed".to_owned())
+        });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("candidate startup/lifecycle failed: {error}");
+            ExitCode::from(78)
+        }
+    }
 }
 
 async fn run(args: Vec<OsString>) -> Result<(), String> {
@@ -126,7 +131,6 @@ async fn run(args: Vec<OsString>) -> Result<(), String> {
     let env = candidate_environment()?;
     let config = CandidateConfig::parse(&env).map_err(|e| e.to_string())?;
     match args.as_slice() {
-        [command] if command == "init-storage" => init_storage(&config),
         [command] if command == "validate-config" => {
             println!("{}", config.policy.reference_projection());
             Ok(())
@@ -167,6 +171,7 @@ async fn main() -> ExitCode {
     match args.as_slice() {
         [command, value] if command == "check-networks" => return check_networks(value),
         [command] if command == "healthcheck" => return healthcheck().await,
+        [command] if command == "init-storage" => return init_storage(),
         [command] if command == "probe-providers" => {
             return ExitCode::from(admin::probe_providers(&admin::process_environment()).await);
         }

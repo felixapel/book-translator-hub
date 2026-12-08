@@ -143,6 +143,11 @@ M5 owns 68 ledger rows:
   allocation, environment projection, render and `init-storage` preflight,
   then `nginx -t`. It also implements `--healthcheck` and
   `--healthcheck-providers`.
+- **Root:** `bth-hub` refuses to run as uid 0 (exit 78), like every
+  candidate process and in line with ADR-002. `hub_runtime.py` has no such
+  check.
+- **`init-storage`:** reads only the cache settings, as `init_db()` does.
+  Every other configuration error is reported by name when `serve` starts.
 
 Two divergences need a reviewed decision:
 1. **Watchdog kill.** The candidate SIGKILLs a stalled worker, where

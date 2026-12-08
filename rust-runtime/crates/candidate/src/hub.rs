@@ -22,6 +22,9 @@
 //!   one-second poll.
 //! - A failure the reference does not catch (a traceback, exit 1) exits 1
 //!   with `[hub] ERROR: unexpected failure`.
+//! - `bth-hub` refuses to run as root (exit 78), like every candidate
+//!   process (ADR-002); `hub_runtime.py` has no such check. This includes
+//!   `--healthcheck` and `bt-admin probe-hub-providers` run as uid 0.
 use crate::{
     admin::fetch,
     auth::python_ip,

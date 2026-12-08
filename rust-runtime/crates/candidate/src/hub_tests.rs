@@ -861,3 +861,34 @@ fn an_uncaught_reference_failure_exits_1() {
     environment.insert("BT_BATCH_SIZE".to_owned(), "9".repeat(4301));
     assert_eq!(run(&[], &environment, &state.paths), 1);
 }
+
+/// Reader APIs listen on loopback only because the container's `BT_ROLE` and
+/// any isolated-candidate setting never reach their environment.
+#[test]
+fn container_role_and_candidate_settings_never_reach_a_reader_api() {
+    let config = config(&[
+        ("BT_ROLE", "api"),
+        ("BT_CANDIDATE_AUTH", "isolated-m4"),
+        ("BT_CANDIDATE_PORT", "19090"),
+        ("BT_RUNTIME_ENGINE", "rust-candidate"),
+    ]);
+    let specs = process_specs(&config).unwrap();
+    for spec in specs.iter().filter(|spec| spec.name.starts_with("api-")) {
+        assert!(!spec.environment.contains_key("BT_ROLE"), "{}", spec.name);
+        assert!(
+            !spec
+                .environment
+                .keys()
+                .any(|k| k.starts_with("BT_CANDIDATE_")),
+            "{}",
+            spec.name
+        );
+        assert_eq!(spec.environment["BT_RUNTIME_ENGINE"], "rust");
+        let parsed = crate::config::CandidateConfig::parse(&spec.environment).unwrap();
+        assert!(
+            parsed.production && parsed.listen.ip().is_loopback(),
+            "{}",
+            spec.name
+        );
+    }
+}

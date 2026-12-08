@@ -234,15 +234,47 @@ fn init_storage_creates_the_reference_cache_files() {
 }
 
 #[test]
-fn init_storage_requires_the_production_engine() {
+fn init_storage_reads_only_the_cache_settings() {
+    // Like `init_db()`, a non-cache error is left for `serve` to report by
+    // name; a cache or layout error fails here with nothing written.
     let scratch = Scratch::new(0o700);
     let mut env = production_env(&scratch.data(), 8390);
     env.insert("BT_AUTH_MODE".into(), "bogus".into());
-    let out = init_storage(&env);
+    env.insert("BT_RATE_LIMIT_PER_MINUTE".into(), "200000".into());
+    assert!(init_storage(&env).status.success());
+    let out = command(BIN, &env).arg("serve").output().unwrap();
     assert_eq!(out.status.code(), Some(78));
-    assert!(scratch.names().is_empty(), "nothing written on bad config");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("BT_AUTH_MODE"));
+
+    let scratch = Scratch::new(0o700);
+    for (name, value) in [
+        ("BT_CACHE_TTL_DAYS", "0"),
+        ("BT_CACHE_MAX_ENTRIES", "1000001"),
+        ("BT_CACHE_OPERATOR_GROUP_ACCESS", " true"),
+        ("BT_CACHE_DIR", "/elsewhere"),
+    ] {
+        let mut env = production_env(&scratch.data(), 8390);
+        env.insert(name.into(), value.into());
+        let out = init_storage(&env);
+        assert_eq!(out.status.code(), Some(78), "{name}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(if name == "BT_CACHE_DIR" {
+                "one data directory"
+            } else {
+                name
+            })
+        );
+    }
+    assert!(
+        scratch.names().is_empty(),
+        "nothing written on bad cache config"
+    );
     let env = Environment::from([("BT_API_TOKEN".into(), "synthetic".into())]);
     assert_eq!(init_storage(&env).status.code(), Some(78));
+    let mut env = production_env(&scratch.data(), 8390);
+    env.insert("BT_RUNTIME_ENGINE".into(), "rust-candidate".into());
+    assert_eq!(init_storage(&env).status.code(), Some(78));
+    assert!(scratch.names().is_empty());
 }
 
 #[test]
@@ -462,4 +494,134 @@ fn serve_timeout_is_whole_seconds_from_the_entrypoint_only() {
         assert_eq!(out.status.code(), Some(78), "{value:?}");
     }
     assert!(scratch.names().is_empty());
+}
+
+fn wait_ready(port: u16) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while get(port, "/ping", None) != Some(200) {
+        assert!(
+            Instant::now() < deadline,
+            "production serve never became ready"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn stop(mut served: Served) {
+    let pid = rustix::process::Pid::from_raw(served.0.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(served.0.wait().unwrap().success());
+}
+
+fn get_as(port: u16, path: &str, headers: &str) -> Option<u16> {
+    let mut stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}Connection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    response.split(' ').nth(1)?.parse().ok()
+}
+
+/// Serve once in `mode` (cwa_session creates the CWA tenant key; forwarded
+/// from a trusted loopback edge reaches the operator credential, which
+/// creates the cleanup token) and return the data directory's file modes.
+fn served_modes(group: bool, mode: &str) -> Vec<(String, u32)> {
+    let scratch = Scratch::new(if group { 0o2750 } else { 0o700 });
+    let port = free_port();
+    let mut env = production_env(&scratch.data(), port);
+    env.remove("BT_API_TOKEN");
+    for (name, value) in [
+        ("BT_AUTH_MODE", mode),
+        ("BT_CWA_AUTH_URL", "http://127.0.0.1:9/ajax/emailstat"),
+        ("BT_IDENTITY_TRUSTED_PROXIES", "127.0.0.1/32"),
+        ("BT_PUBLIC_ORIGIN", "https://books.example.test"),
+        ("BT_ALLOWED_ORIGINS", "https://books.example.test"),
+    ] {
+        env.insert(name.into(), value.into());
+    }
+    if group {
+        env.insert("BT_CACHE_OPERATOR_GROUP_ACCESS".into(), "true".into());
+    }
+    let served = Served(command(BIN, &env).arg("serve").spawn().unwrap());
+    wait_ready(port);
+    if mode == "forwarded" {
+        let status = get_as(
+            port,
+            "/health/deep",
+            "X-BT-Subject: synthetic-user\r\nX-BT-Token: wrong\r\n",
+        );
+        assert_eq!(status, Some(401), "operator credential checked");
+    }
+    stop(served);
+    assert_eq!(
+        fs::metadata(scratch.data()).unwrap().mode() & 0o7777,
+        if group { 0o2750 } else { 0o700 }
+    );
+    scratch
+        .names()
+        .into_iter()
+        .map(|name| {
+            let mode = fs::metadata(scratch.data().join(&name)).unwrap().mode() & 0o7777;
+            (name, mode)
+        })
+        .collect()
+}
+
+/// The operator-group modes reach exactly the files the reference widens:
+/// the cache, the CWA tenant key and the cleanup token with its lock.
+#[test]
+fn operator_group_access_widens_exactly_the_reference_files() {
+    let shared = |group: bool| if group { 0o640 } else { 0o600 };
+    for group in [true, false] {
+        let cwa = served_modes(group, "cwa_session");
+        let names: Vec<&str> = cwa.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"cwa_tenant_key"), "{cwa:?}");
+        let forwarded = served_modes(group, "forwarded");
+        let names: Vec<&str> = forwarded.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"cleanup_token"), "{forwarded:?}");
+        for (name, mode) in cwa.iter().chain(&forwarded) {
+            if name.starts_with("translations.db")
+                || matches!(
+                    name.as_str(),
+                    "cwa_tenant_key" | "cleanup_token" | "cleanup_token.lock"
+                )
+            {
+                assert_eq!(*mode, shared(group), "{name} group={group}");
+            } else {
+                panic!("unexpected durable entry {name}");
+            }
+        }
+    }
+}
+
+/// Only the standalone api role listens on the wildcard address.
+#[test]
+fn only_the_api_role_listens_beyond_loopback() {
+    for (role, wildcard) in [("api", true), ("all", false)] {
+        let scratch = Scratch::new(0o700);
+        let port = free_port();
+        let mut env = production_env(&scratch.data(), port);
+        env.insert("BT_ROLE".into(), role.into());
+        let served = Served(command(BIN, &env).arg("serve").spawn().unwrap());
+        wait_ready(port);
+        let table = fs::read_to_string("/proc/net/tcp").unwrap();
+        let listening: Vec<&str> = table
+            .lines()
+            .filter(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                fields.get(3) == Some(&"0A")
+                    && fields
+                        .get(1)
+                        .is_some_and(|local| local.ends_with(&format!(":{port:04X}")))
+            })
+            .map(|line| line.split_whitespace().nth(1).unwrap())
+            .collect();
+        let expected = if wildcard { "00000000" } else { "0100007F" };
+        assert_eq!(listening, [format!("{expected}:{port:04X}")], "{role}");
+        stop(served);
+    }
 }

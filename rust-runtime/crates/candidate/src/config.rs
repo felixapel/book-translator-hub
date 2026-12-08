@@ -453,7 +453,16 @@ impl CandidateConfig {
         let policy = Config::parse_with(env, true)?;
         let operator_group = reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?;
         let harden_existing = reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?;
-        let data_root = production_root(env, &policy)?;
+        let data_root = production_root(env)?;
+        if policy.auth.mode == crate::auth::Mode::ReaderSession
+            && Path::new(value(
+                env,
+                "BT_SESSION_KEY_PATH",
+                "/app/data/reader_session_key",
+            )) != data_root.join("reader_session_key")
+        {
+            return Err(ConfigError(LAYOUT));
+        }
         let m2 = M2Policy::parse(
             env,
             policy.max_paragraph_chars,
@@ -630,9 +639,10 @@ fn reference_flag(env: &Environment, name: &'static str) -> Result<bool, ConfigE
 /// directory holding `translations.db`, the cleanup token and the reader
 /// keys. The reference resolves each path separately; split spellings are
 /// refused rather than reproduced.
-fn production_root(env: &Environment, policy: &Config) -> Result<PathBuf, ConfigError> {
-    let layout =
-        ConfigError("DB_PATH, BT_CACHE_DIR and BT_SESSION_KEY_PATH must share one data directory");
+const LAYOUT: &str = "DB_PATH, BT_CACHE_DIR and BT_SESSION_KEY_PATH must share one data directory";
+
+fn production_root(env: &Environment) -> Result<PathBuf, ConfigError> {
+    let layout = ConfigError(LAYOUT);
     let db = Path::new(value(env, "DB_PATH", ""));
     if !db.is_absolute() || db.file_name().and_then(|n| n.to_str()) != Some("translations.db") {
         return Err(ConfigError(
@@ -651,16 +661,34 @@ fn production_root(env: &Environment, policy: &Config) -> Result<PathBuf, Config
     if Path::new(value(env, "BT_CACHE_DIR", "/app/data")) != root {
         return Err(layout);
     }
-    if policy.auth.mode == crate::auth::Mode::ReaderSession
-        && Path::new(value(
-            env,
-            "BT_SESSION_KEY_PATH",
-            "/app/data/reader_session_key",
-        )) != root.join("reader_session_key")
-    {
-        return Err(layout);
-    }
     Ok(root)
+}
+
+/// `from cache import init_db; init_db()` reads only the cache settings: the
+/// rest of the configuration is reported by name when the API starts, as in
+/// the reference. Only the production engine has an image cache to create.
+pub fn production_store(env: &Environment) -> Result<(PathBuf, StoreOptions), ConfigError> {
+    if value(env, "BT_RUNTIME_ENGINE", "") != "rust" {
+        return Err(ConfigError("init-storage requires BT_RUNTIME_ENGINE=rust"));
+    }
+    let root = production_root(env)?;
+    let bounded = |name: &'static str, default: usize, maximum: usize| {
+        integer(env, name, default).and_then(|n| {
+            if n <= maximum {
+                Ok(n)
+            } else {
+                Err(ConfigError(name))
+            }
+        })
+    };
+    let options = StoreOptions {
+        ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
+        max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
+        hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
+        operator_group: reference_flag(env, "BT_CACHE_OPERATOR_GROUP_ACCESS")?,
+        harden_existing: reference_flag(env, "BT_CACHE_HARDEN_EXISTING_DIR")?,
+    };
+    Ok((root, options))
 }
 
 fn validate_root(path: &Path) -> Result<(), ConfigError> {
