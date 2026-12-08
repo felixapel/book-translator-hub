@@ -557,7 +557,10 @@ rustls with the bundled webpki root set.
   table follows Python 3.11.15; singleflight metrics are constant zero
   because public routes always carry a work budget; on a fatal batch error
   in-flight group tasks are detached, and a client disconnect aborts the
-  provider read sooner.
+  provider read sooner; IP-literal provider hosts connect without taking one
+  of the eight provider resolver slots (the reference still passes them
+  through bounded `getaddrinfo`, so they differ only under resolver
+  saturation).
 - Logging and fault handling are not at parity. The candidate writes only the
   two reference startup provider warnings (reused fallback model; a local
   endpoint resolving only to public addresses) to stderr, without the

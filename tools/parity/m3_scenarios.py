@@ -539,6 +539,14 @@ def _scenarios():
             B(['Part one.', 'Part two.'], book_id='ce'),
             {'op': 'delete_row', 'translated': 'ES:Part two.'},
             B(['Part one.', 'Part two.'], book_id='ce'),
+            # The stats snapshot is reused for 5 s (an external delete is not
+            # seen) until the next cache write invalidates it.
+            {'method': 'GET', 'path': '/stats'},
+            {'op': 'delete_row', 'translated': 'ES:A fresh write.'},
+            {'op': 'delete_row', 'translated': 'ES:Hello there.'},
+            {'method': 'GET', 'path': '/stats'},
+            T('Another write.', book_id='ce'),
+            {'method': 'GET', 'path': '/stats'},
             {'op': 'rows'}, {'op': 'metrics'}]},
         {'name': 'batch-mixed-recovery-markers-and-fallback', 'settings': {
             'BT_BATCH_SIZE': '2', 'BT_MAX_CONCURRENT': '1', 'BT_REQUEST_MAX_ATTEMPTS': '25', **fallback},

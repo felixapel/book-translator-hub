@@ -5723,6 +5723,98 @@
      }
     },
     {
+     "provider": [],
+     "response": {
+      "body": {
+       "db_size_mb": "<nonnegative db_size_mb>",
+       "language_pairs": {
+        "English→Spanish": 9
+       },
+       "legacy_tables_preserved": 0,
+       "max_entries": 100000,
+       "schema_version": 2,
+       "total_entries": 9,
+       "total_hits": 6,
+       "ttl_days": 90
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "deleted": 1
+    },
+    {
+     "deleted": 1
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": {
+       "db_size_mb": "<nonnegative db_size_mb>",
+       "language_pairs": {
+        "English→Spanish": 9
+       },
+       "legacy_tables_preserved": 0,
+       "max_entries": 100000,
+       "schema_version": 2,
+       "total_entries": 9,
+       "total_hits": 6,
+       "ttl_days": 90
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 264, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Another write.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": {
+       "backend": "local",
+       "cached": false,
+       "elapsed_ms": "<nonnegative elapsed_ms>",
+       "request_id": "<request-id>",
+       "translated": "ES:Another write."
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": {
+       "db_size_mb": "<nonnegative db_size_mb>",
+       "language_pairs": {
+        "English→Spanish": 8
+       },
+       "legacy_tables_preserved": 0,
+       "max_entries": 100000,
+       "schema_version": 2,
+       "total_entries": 8,
+       "total_hits": 4,
+       "ttl_days": 90
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
      "rows": [
       [
        "1103ac6264905b9667247e1f7eb0dd1918a1e775faca155f0ac5a0e8582ce485",
@@ -5781,6 +5873,20 @@
        "cwa-translate-segments/v1"
       ],
       [
+       "7a6e55a2668da8b059e232879a5e6dd3b05ff2a90f9436927c26c0c1eafa5aae",
+       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
+       "e64c826b6b33f307cecf54ff843c5f9797c1056eb33f9dd60bc632f519712cb9",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
+       "English",
+       "Spanish",
+       "ES:Another write.",
+       "local",
+       "synthetic-primary",
+       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
+       "cwa-translate-single/v1"
+      ],
+      [
        "7c37118816b4022cfa6333445dd17ce3e1930bb6110027e5bd9792b6746a1288",
        "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
        "e64c826b6b33f307cecf54ff843c5f9797c1056eb33f9dd60bc632f519712cb9",
@@ -5793,20 +5899,6 @@
        "synthetic-primary",
        "9b90735007ed1cbeac2e0250c30b35cfcb265923a66421ad41d80563c0f7b50a",
        "cwa-translate-segments/v1"
-      ],
-      [
-       "905c1464ec0741742d17641e10cbc0900c560d59637cda1c03cf8f6a06ecd532",
-       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
-       "e64c826b6b33f307cecf54ff843c5f9797c1056eb33f9dd60bc632f519712cb9",
-       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
-       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
-       "English",
-       "Spanish",
-       "ES:A fresh write.",
-       "local",
-       "synthetic-primary",
-       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
-       "cwa-translate-single/v1"
       ],
       [
        "d30d242a388944ee27b7beca63c958df9bd8c11a3e8431f06a1c013b660ba8f3",
@@ -5835,20 +5927,6 @@
        "synthetic-primary",
        "9b90735007ed1cbeac2e0250c30b35cfcb265923a66421ad41d80563c0f7b50a",
        "cwa-translate-segments/v1"
-      ],
-      [
-       "eff95c7047b0fec737b9cea562d31d72438c05b75ae81699ac0a30e97a8416c3",
-       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
-       "e64c826b6b33f307cecf54ff843c5f9797c1056eb33f9dd60bc632f519712cb9",
-       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
-       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
-       "English",
-       "Spanish",
-       "ES:Hello there.",
-       "local",
-       "synthetic-primary",
-       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
-       "cwa-translate-single/v1"
       ]
      ]
     },
@@ -5872,15 +5950,15 @@
       "batch_paragraphs_total": 13,
       "batch_partial_failure_segments": 0,
       "cache_hits": 6,
-      "cache_misses": 11,
+      "cache_misses": 12,
       "errors": 0,
       "http_responses": {
-       "2xx": 15,
+       "2xx": 19,
        "3xx": 0,
        "4xx": 1,
        "5xx": 0
       },
-      "http_responses_total": 16,
+      "http_responses_total": 20,
       "outcomes": {
        "api_rate_limited": 0,
        "auth_rate_limited": 0,
@@ -5895,10 +5973,10 @@
        "work_budget_exhausted": 0
       },
       "provider_calls": {
-       "attempts": 7,
+       "attempts": 8,
        "failures": 0,
        "rate_limited": 0,
-       "successes": 7
+       "successes": 8
       },
       "segment_recovery": {
        "envelope_retry_groups": 0,
@@ -5916,11 +5994,11 @@
        "shared_results": 0,
        "wait_timeouts": 0
       },
-      "total_requests": 11,
+      "total_requests": 12,
       "translation_latency_ms_buckets": {
        "over_5000": 0,
        "up_to_1000": 0,
-       "up_to_250": 11,
+       "up_to_250": 12,
        "up_to_2500": 0,
        "up_to_500": 0,
        "up_to_5000": 0
@@ -6103,6 +6181,35 @@
       "target_lang": "Spanish"
      },
      "path": "/translate/batch"
+    },
+    {
+     "method": "GET",
+     "path": "/stats"
+    },
+    {
+     "op": "delete_row",
+     "translated": "ES:A fresh write."
+    },
+    {
+     "op": "delete_row",
+     "translated": "ES:Hello there."
+    },
+    {
+     "method": "GET",
+     "path": "/stats"
+    },
+    {
+     "json": {
+      "book_id": "ce",
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Another write."
+     },
+     "path": "/translate"
+    },
+    {
+     "method": "GET",
+     "path": "/stats"
     },
     {
      "op": "rows"

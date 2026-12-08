@@ -521,3 +521,55 @@ async fn exhausted_resolver_slots_are_retryable_and_fallback_eligible() {
     ));
     assert_no_connection(&primary).await;
 }
+
+/// test_provider_configuration.py::test_hung_custom_dns_resolution_has_bounded_thread_capacity:
+/// an abandoned lookup keeps its resolver slot until libc returns, so hung
+/// DNS can occupy at most the pool; further callers fail without a lookup.
+#[tokio::test]
+async fn hung_lookups_keep_their_slots_until_they_return() {
+    use std::sync::{atomic::AtomicUsize, mpsc};
+    let slots = Arc::new(Semaphore::new(2));
+    let started = Arc::new(AtomicUsize::new(0));
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Arc::new(std::sync::Mutex::new(gate));
+    let hung = |started: Arc<AtomicUsize>, gate: Arc<std::sync::Mutex<mpsc::Receiver<()>>>| {
+        move || {
+            started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = gate.lock().unwrap().recv();
+            Ok(vec!["127.0.0.1".parse().unwrap()])
+        }
+    };
+    let short = || {
+        WorkBudget::new(BudgetLimits {
+            max_attempts: 5,
+            max_input_bytes: 1 << 20,
+            max_output_tokens: 1 << 20,
+            deadline: Duration::from_millis(20),
+        })
+    };
+    for _ in 0..2 {
+        let budget = short();
+        let result =
+            bounded_lookup(Some(&budget), &slots, hung(started.clone(), gate.clone())).await;
+        assert_eq!(
+            result,
+            Err(ResolveError::Budget(BudgetExceeded("deadline")))
+        );
+    }
+    // Both slots stay held by the abandoned lookups.
+    assert_eq!(slots.available_permits(), 0);
+    let begun = Instant::now();
+    let third = bounded_lookup(None, &slots, hung(started.clone(), gate.clone())).await;
+    assert_eq!(third, Err(ResolveError::Failed));
+    assert!(begun.elapsed() < Duration::from_millis(500));
+    // Once libc returns, the slots are released.
+    release.send(()).unwrap();
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while slots.available_permits() < 2 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(slots.available_permits(), 2);
+    // Only the two slot holders ever started a lookup.
+    assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2);
+}

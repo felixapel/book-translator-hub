@@ -761,3 +761,39 @@ async fn attempt_budget_exhaustion_mid_recovery_is_503_with_no_cache_and_flushed
     assert_eq!(metrics["errors"], 1);
     fixture.finish().await;
 }
+
+/// test_observability.py::test_cache_lookup_failure_fails_open_to_provider:
+/// a failing cache read never fails the request; the provider still serves.
+#[tokio::test]
+async fn cache_lookup_failure_fails_open_to_the_provider() {
+    let server = serve(|_| async { openai("traducido") }).await;
+    let fixture = Fixture::new(translator(server.port, None, &[]), None).await;
+    // Warm the store, then make every cache read fail (missing table).
+    let (status, _) = fixture
+        .json(
+            "POST",
+            "/translate",
+            Some(json!({"text": "Warm", "source_lang": "English", "target_lang": "Spanish"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    {
+        let conn = rusqlite::Connection::open(fixture.root.join("translations.db")).unwrap();
+        conn.busy_timeout(Duration::from_secs(5)).unwrap();
+        conn.execute_batch("ALTER TABLE translations_v2 RENAME TO broken_v2")
+            .unwrap();
+    }
+    let (status, body) = fixture
+        .json(
+            "POST",
+            "/translate",
+            Some(json!({"text": "Warm", "source_lang": "English", "target_lang": "Spanish"})),
+        )
+        .await;
+    // A working cache would answer this repeat with cached:true and no call.
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["translated"], "traducido");
+    assert_eq!(body["cached"], false);
+    assert_eq!(server.requests().len(), 2);
+    fixture.finish().await;
+}

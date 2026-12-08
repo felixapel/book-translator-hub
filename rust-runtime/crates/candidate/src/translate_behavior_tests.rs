@@ -1151,3 +1151,247 @@ async fn malformed_group_recovers_without_cancelling_a_healthy_sibling() {
     assert_eq!(budget.snapshot().0, 5);
     assert_eq!(*recovery.lock().unwrap(), [1, 0, 1, 2, 0]);
 }
+
+// ---------------------------------------------------------------------------
+// Ledger re-review closures
+// ---------------------------------------------------------------------------
+
+/// test_provider_budget.py::test_default_budget_serves_max_batch_via_consented_healthy_fallback:
+/// the default work budget serves the largest browser batch (50 x 8000
+/// characters, groups of 5) through a consented fallback while the primary
+/// is down, one attempt per group on each provider.
+#[tokio::test]
+async fn default_budget_serves_max_batch_via_consented_healthy_fallback() {
+    let fallback = serve(|body| async move {
+        let envelope: Value = serde_json::from_str(&user_content(&body)).unwrap();
+        let translations: Vec<Value> = envelope["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| json!({"id": s["id"], "text": "translated"}))
+            .collect();
+        openai(&json!({"protocol": SEGMENT_PROTOCOL, "translations": translations}).to_string())
+    })
+    .await;
+    let primary = closed_port().await;
+    let translator = Arc::new(remote_fallback_translator(
+        primary,
+        fallback.port,
+        &[("BT_BATCH_SIZE", "5"), ("BT_MAX_CONCURRENT", "2")],
+    ));
+    let texts: Vec<String> = (0..50)
+        .map(|i| format!("{i:02}{}", "🙂".repeat(7998)))
+        .collect();
+    let groups = translator.groups(&texts);
+    assert_eq!(groups.len(), 10);
+    let budget = translator.budget();
+    let results = translator
+        .translate_batch(
+            Arc::new(texts),
+            groups,
+            Arc::from("English"),
+            Arc::from("Spanish"),
+            &budget,
+            true,
+            Arc::new(RecoveryTracker::default()),
+            Arc::new(Vec::new()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(results.len(), 50);
+    assert!(
+        results
+            .iter()
+            .all(|i| i.text == "translated" && i.provider == "openai")
+    );
+    assert_eq!(fallback.requests().len(), 10);
+    // Ten primary attempts (refused) plus ten fallback attempts.
+    assert_eq!(budget.snapshot().0, 20);
+    assert_eq!(translator.calls.snapshot()["attempts"], 20);
+}
+
+/// test_provider_budget.py::test_invalid_segment_retries_once_with_fresh_ids_and_shared_budget
+#[tokio::test]
+async fn invalid_segment_retries_once_with_fresh_ids_and_shared_budget() {
+    let server = serve(|body| async move {
+        // The first grouped call is answered with an invalid envelope.
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        if CALLS.fetch_add(1, Ordering::SeqCst) == 0 {
+            openai("not-json")
+        } else {
+            echo_envelope(&body)
+        }
+    })
+    .await;
+    let translator = Arc::new(local_translator(
+        server.port,
+        &[
+            ("BT_BATCH_SIZE", "2"),
+            ("BT_CONTEXT_WINDOW", "1"),
+            ("BT_REQUEST_MAX_ATTEMPTS", "2"),
+        ],
+    ));
+    let budget = translator.budget();
+    let tracker = Arc::new(RecoveryTracker::default());
+    let recovery = recovery_probe(&tracker);
+    let results = translate_batch_of(
+        &translator,
+        &["before", "one", "two", "after"],
+        vec![vec![1, 2]],
+        &budget,
+        tracker,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        results[1..3]
+            .iter()
+            .map(|i| (i.text.as_str(), i.provider.as_str(), i.cacheable))
+            .collect::<Vec<_>>(),
+        [
+            ("translated:one", "local", true),
+            ("translated:two", "local", true)
+        ]
+    );
+    let envelopes: Vec<Value> = server
+        .bodies()
+        .iter()
+        .map(|b| serde_json::from_str(&user_content(b)).unwrap())
+        .collect();
+    assert_eq!(envelopes.len(), 2);
+    let texts = |e: &Value| -> Vec<String> {
+        e["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let ids = |e: &Value| -> Vec<String> {
+        e["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(texts(&envelopes[0]), ["one", "two"]);
+    assert_eq!(envelopes[0].get("context"), envelopes[1].get("context"));
+    assert!(envelopes[0].get("context").is_some());
+    let (first, second) = (ids(&envelopes[0]), ids(&envelopes[1]));
+    assert!(first.iter().all(|id| !second.contains(id)));
+    assert_eq!(budget.snapshot().0, 2);
+    assert_eq!(*recovery.lock().unwrap(), [1, 1, 0, 0, 0]);
+}
+
+/// test_stream_provider.py::test_literal_think_source_whitespace_only_output_is_a_failed_attempt
+/// and test_reasoning_output.py::test_literal_tag_in_the_source_streams_unchanged:
+/// with a literal tag in the source the reasoning filter is off, so
+/// whitespace-only output still fails and tagged output streams verbatim.
+#[tokio::test]
+async fn literal_think_source_streams_without_the_reasoning_filter() {
+    async fn run(
+        source: &str,
+        deltas: &'static [&'static str],
+    ) -> (Result<(), TranslateError>, Vec<(String, String)>, Value) {
+        let server = serve(move |_| async move {
+            let mut body = Vec::new();
+            for delta in deltas {
+                body.extend(sse_event(delta));
+            }
+            body.extend(sse_finish());
+            Reply::Steps(vec![(Duration::ZERO, sse_head()), (Duration::ZERO, body)])
+        })
+        .await;
+        let translator = local_translator(server.port, &[]);
+        let budget = translator.budget();
+        let mut sink = Collect(Vec::new());
+        let result = translator
+            .translate_stream(
+                source,
+                "English",
+                "Spanish",
+                &budget,
+                false,
+                &Vec::new(),
+                &mut sink,
+            )
+            .await;
+        (result, sink.0, translator.calls.snapshot())
+    }
+    let (result, delivered, calls) = run("Literal <think> text", &[" ", "\t"]).await;
+    assert!(
+        matches!(result, Err(TranslateError::Provider { .. })),
+        "{result:?}"
+    );
+    assert!(delivered.is_empty());
+    assert_eq!(
+        (calls["attempts"].clone(), calls["failures"].clone()),
+        (json!(1), json!(1))
+    );
+    let (result, delivered, _) =
+        run("Literal <think> text", &[" ", "<think>literal</think>"]).await;
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        delivered,
+        [(" <think>literal</think>".to_owned(), "local".to_owned())]
+    );
+    let (result, delivered, _) = run(
+        "<think>Remember me.</think> She closed the notebook.",
+        &["<think>Recuérdame.</think>", " Cerró el cuaderno."],
+    )
+    .await;
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        delivered
+            .iter()
+            .map(|(d, _)| d.as_str())
+            .collect::<String>(),
+        "<think>Recuérdame.</think> Cerró el cuaderno."
+    );
+}
+
+/// test_provider_configuration.py::test_transient_custom_dns_failure_uses_local_fallback:
+/// a custom endpoint whose DNS cannot complete (both custom resolver slots
+/// busy) is retryable and fallback-eligible, so the local fallback serves.
+#[tokio::test]
+async fn transient_custom_dns_failure_uses_local_fallback() {
+    let fallback = serve(|_| async { openai("desde el respaldo") }).await;
+    let env = environment(&[
+        ("LLM_PROVIDER", "openai-compatible"),
+        ("LLM_MODEL", "primary-model"),
+        ("LLM_CUSTOM_API_KEY", "synthetic-custom-key"),
+        (
+            "LLM_CUSTOM_ENDPOINT",
+            "https://provider.example.test/v1/chat/completions",
+        ),
+        ("LLM_FALLBACK_PROVIDER", "local"),
+        ("LLM_FALLBACK_MODEL", "fallback-model"),
+        ("BT_LOCAL_URL", "http://127.0.0.1:1/v1/chat/completions"),
+    ]);
+    let mut providers = Providers::parse(&env).unwrap();
+    loopback(providers.fallback.as_mut().unwrap(), fallback.port);
+    let translator = Translator::new(TranslatorSettings::parse(&env).unwrap(), providers);
+    let _held = translator
+        .custom_dns
+        .clone()
+        .acquire_many_owned(translator.custom_dns.available_permits() as u32)
+        .await
+        .unwrap();
+    let budget = translator.budget();
+    let result = translator
+        .complete(
+            "Synthetic text.",
+            "Synthetic system.",
+            1,
+            64,
+            &budget,
+            false,
+        )
+        .await;
+    assert!(
+        matches!(&result, Ok((text, backend)) if text == "desde el respaldo" && backend == "local"),
+        "{result:?}"
+    );
+    assert_eq!(fallback.requests().len(), 1);
+}

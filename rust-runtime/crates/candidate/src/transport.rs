@@ -281,6 +281,25 @@ pub async fn bounded_resolve(
     budget: Option<&WorkBudget>,
     slots: &Arc<Semaphore>,
 ) -> Result<Vec<IpAddr>, ResolveError> {
+    let target = (host.to_owned(), port);
+    bounded_lookup(budget, slots, move || {
+        target
+            .to_socket_addrs()
+            .map(|addrs| addrs.map(|a| a.ip()).collect::<Vec<_>>())
+    })
+    .await
+}
+
+/// The slot/deadline discipline of `bounded_resolve` around any blocking
+/// lookup (separate so tests can supply a lookup that hangs).
+pub(crate) async fn bounded_lookup<F>(
+    budget: Option<&WorkBudget>,
+    slots: &Arc<Semaphore>,
+    resolve: F,
+) -> Result<Vec<IpAddr>, ResolveError>
+where
+    F: FnOnce() -> io::Result<Vec<IpAddr>> + Send + 'static,
+{
     let mut wait = DNS_TIMEOUT;
     if let Some(budget) = budget {
         budget.ensure_active().map_err(ResolveError::Budget)?;
@@ -290,12 +309,9 @@ pub async fn bounded_resolve(
         .clone()
         .try_acquire_owned()
         .map_err(|_| ResolveError::Failed)?;
-    let target = (host.to_owned(), port);
     let lookup = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        target
-            .to_socket_addrs()
-            .map(|addrs| addrs.map(|a| a.ip()).collect::<Vec<_>>())
+        resolve()
     });
     let outcome = tokio::time::timeout(wait, lookup).await;
     if let Some(budget) = budget {

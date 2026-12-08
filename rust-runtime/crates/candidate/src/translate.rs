@@ -254,6 +254,11 @@ fn transient(status: u16) -> bool {
     matches!(status, 408 | 500 | 502 | 503 | 504)
 }
 
+/// Reference locality warning rule: every resolved answer is global.
+fn only_public(addresses: &[IpAddr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|a| python_is_global(*a))
+}
+
 /// Retry/fallback policy for an HTTP error status: `(retryable,
 /// fallback_eligible, retry_after_seconds)`. A provider 429 is neither
 /// retried nor sent to another (possibly paid) provider.
@@ -396,7 +401,7 @@ impl Translator {
                     }
                 }
             };
-            if !addresses.is_empty() && addresses.iter().all(|a| python_is_global(*a)) {
+            if only_public(&addresses) {
                 warnings.push(format!(
                     "BT_LOCAL_URL host {} resolves only to public addresses; the reader still \
                      labels this provider local and uses it as a fallback without remote consent",
@@ -1922,8 +1927,8 @@ mod tests {
                     .to_owned()
             ]
         );
-        // Private, loopback (resolved locally) and an IPv6 literal LAN host stay quiet;
-        // a remote fallback is never resolved or reported.
+        // Private, loopback (resolved locally) and an IPv6 literal LAN host stay
+        // quiet; the remote fallback is not reported (see the role test below).
         for quiet in [
             "http://10.0.0.5:8000/v1/chat/completions",
             "http://localhost:8000/v1/chat/completions",
@@ -1931,5 +1936,85 @@ mod tests {
         ] {
             assert!(warnings(quiet, Some("openai")).await.is_empty(), "{quiet}");
         }
+        // Mixed private and public answers stay quiet; only all-public warns.
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert!(!only_public(&[ip("192.168.0.122"), ip("2a01:4f8::1")]));
+        assert!(only_public(&[ip("8.8.8.8"), ip("2a01:4f8::1")]));
+        assert!(!only_public(&[]));
+    }
+
+    fn locality_translator(pairs: &[(&str, &str)]) -> Translator {
+        let env: crate::config::Environment = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        Translator::new(
+            TranslatorSettings::parse(&env).unwrap(),
+            Providers::parse(&env).unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn locality_warning_covers_the_local_fallback_role_only() {
+        // A local fallback behind a remote primary is checked too.
+        let translator = locality_translator(&[
+            ("LLM_PROVIDER", "openai"),
+            ("LLM_API_KEY", "synthetic-key"),
+            ("LLM_MODEL", "synthetic-model"),
+            ("LLM_FALLBACK_PROVIDER", "local"),
+            ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
+            (
+                "BT_LOCAL_URL",
+                "http://[2606:4700:4700::1111]:8000/v1/chat/completions",
+            ),
+        ]);
+        assert_eq!(
+            translator.locality_warnings().await,
+            vec![
+                "BT_LOCAL_URL host 2606:4700:4700::1111 resolves only to public addresses; the \
+                 reader still labels this provider local and uses it as a fallback without remote \
+                 consent"
+                    .to_owned()
+            ]
+        );
+        // Remote roles are never resolved or reported, even at a public address.
+        let mut remote = locality_translator(&[
+            ("LLM_PROVIDER", "openai"),
+            ("LLM_API_KEY", "synthetic-key"),
+            ("LLM_MODEL", "synthetic-model"),
+            ("LLM_FALLBACK_PROVIDER", "local"),
+            ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
+            ("BT_LOCAL_URL", "http://10.0.0.5:8000/v1/chat/completions"),
+        ]);
+        remote.providers.primary.spec.endpoint = transport::Endpoint::new(
+            transport::Scheme::Https,
+            "8.8.8.8",
+            None,
+            "/v1/chat/completions",
+        );
+        assert!(remote.locality_warnings().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unresolvable_local_host_is_quiet_and_does_not_block_startup() {
+        let translator = locality_translator(&[
+            ("LLM_PROVIDER", "local"),
+            ("LLM_MODEL", "synthetic-model"),
+            (
+                "BT_LOCAL_URL",
+                "http://llm.example.test:8000/v1/chat/completions",
+            ),
+        ]);
+        // With both bounded resolver slots busy the lookup cannot complete.
+        let _held = translator
+            .custom_dns
+            .clone()
+            .acquire_many_owned(translator.custom_dns.available_permits() as u32)
+            .await
+            .unwrap();
+        assert_eq!(translator.custom_dns.available_permits(), 0);
+        let started = Instant::now();
+        assert!(translator.locality_warnings().await.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
