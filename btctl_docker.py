@@ -212,8 +212,46 @@ class DockerCommandError(RuntimeError):
     """Docker could not satisfy an operation; command output stays private."""
 
 
+ADMIN_COMMAND = "/app/bt-admin"
+ADMIN_ABI = "1"
+ENGINE_LABEL = "io.book-translator.engine"
+ADMIN_ABI_LABEL = "io.book-translator.admin-abi"
+_ENGINES = {"python", "rust"}
+
+
+def runtime_image_contract(labels: dict | None) -> tuple[str, tuple[str, ...]]:
+    """Return an image's (engine, admin ABI versions) from its labels (ADR-023).
+
+    Unlabeled images are legacy Python images without an admin ABI. One label
+    without the other, an unknown engine or a malformed ABI list is rejected.
+    """
+    labels = labels or {}
+    engine = labels.get(ENGINE_LABEL)
+    versions = labels.get(ADMIN_ABI_LABEL)
+    if engine is None and versions is None:
+        return "python", ()
+    if (
+        engine not in _ENGINES
+        or not isinstance(versions, str)
+        or not re.fullmatch(r"[1-9][0-9]*( [1-9][0-9]*)*", versions)
+    ):
+        raise ValueError("runtime image contract labels are invalid")
+    abis = tuple(versions.split(" "))
+    if len(set(abis)) != len(abis):
+        raise ValueError("runtime image contract labels are invalid")
+    return engine, abis
+
+
 class DockerCLI:
     _MIN_RAW_ENV_COMPOSE = (2, 30, 0)
+
+    def __init__(self) -> None:
+        # Exact image IDs (and the references and containers inspected to
+        # them) that declare admin ABI 1. Only these use bt-admin; anything
+        # else keeps the frozen legacy argv, which fails closed on an image
+        # without Python. One instance serves one operator operation.
+        self._admin_images: dict[str, str] = {}
+        self._admin_containers: set[str] = set()
 
     def _run(
         self,
@@ -277,7 +315,38 @@ class DockerCLI:
             raise DockerCommandError("Docker inspect returned invalid JSON") from exc
         if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
             raise DockerCommandError("Docker inspect returned an unexpected shape")
+        self._remember(kind, name, payload[0])
         return payload[0]
+
+    def _remember(self, kind: str, name: str, payload: dict) -> None:
+        identifier = payload.get("Id")
+        if kind == "image":
+            self._admin_images.pop(name, None)
+            try:
+                _engine, abis = runtime_image_contract(
+                    (payload.get("Config") or {}).get("Labels")
+                )
+            except ValueError:
+                abis = ()
+            if isinstance(identifier, str) and ADMIN_ABI in abis:
+                self._admin_images[name] = identifier
+                self._admin_images[identifier] = identifier
+            elif isinstance(identifier, str):
+                self._admin_images.pop(identifier, None)
+        elif kind == "container":
+            self._admin_containers.discard(name)
+            image = payload.get("Image")
+            if isinstance(image, str) and self._admin_images.get(image) == image:
+                self._admin_containers.add(name)
+
+    def _admin_image(self, image: str) -> str | None:
+        """The inspected immutable image ID when it declares admin ABI 1."""
+        return self._admin_images.get(image)
+
+    def _exec(self, container: str, legacy: list[str], operation: list[str]) -> list[str]:
+        if container in self._admin_containers:
+            return ["exec", container, ADMIN_COMMAND, ADMIN_ABI, *operation]
+        return ["exec", container, *legacy]
 
     def inspect_container(self, name: str) -> dict | None:
         return self._inspect("container", name)
@@ -355,6 +424,17 @@ class DockerCLI:
     def prepare_data_directory(self, image: str, path: Path) -> None:
         """Give uid 101 ownership while retaining private operator read access."""
         operator_gid = os.getgid()
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            self._run(
+                [
+                    "run", "--rm", "--user", "0:0", "--entrypoint", ADMIN_COMMAND,
+                    "--mount", f"type=bind,src={path},dst=/data", admin_image,
+                    ADMIN_ABI, "prepare-data", "/data", "101", str(operator_gid),
+                ],
+                timeout=60,
+            )
+            return
         self._run(
             [
                 "run",
@@ -386,6 +466,19 @@ class DockerCLI:
             reader not in {"cwa", "kavita"} for reader in readers
         ):
             raise DockerCommandError("hub data preparation readers are invalid")
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            self._run(
+                [
+                    "run", "--rm", "--network", "none", "--user", "0:0",
+                    "--entrypoint", ADMIN_COMMAND,
+                    "--mount", f"type=bind,src={path},dst=/data", admin_image,
+                    ADMIN_ABI, "prepare-hub-data", "/data", "101", str(os.getgid()),
+                    *readers,
+                ],
+                timeout=60,
+            )
+            return
         self._run(
             [
                 "run",
@@ -417,6 +510,19 @@ class DockerCLI:
             reader not in {"cwa", "kavita"} for reader in readers
         ):
             raise DockerCommandError("hub credential readers are invalid")
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            self._run(
+                [
+                    "run", "--rm", "--network", "none", "--user", "101:102",
+                    "--read-only", "--cap-drop", "ALL", "--security-opt",
+                    "no-new-privileges:true", "--entrypoint", ADMIN_COMMAND,
+                    "--mount", f"type=bind,src={path},dst=/data", admin_image,
+                    ADMIN_ABI, "remove-hub-keys", "/data", *readers,
+                ],
+                timeout=60,
+            )
+            return
         self._run(
             [
                 "run",
@@ -451,16 +557,24 @@ class DockerCLI:
             reader not in {"cwa", "kavita"} for reader in readers
         ):
             raise DockerCommandError("hub credential readers are invalid")
-        result = self._run(
-            [
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            arguments = [
+                "run", "--rm", "--network", "none", "--user", "101:102",
+                "--read-only", "--cap-drop", "ALL", "--security-opt",
+                "no-new-privileges:true", "--entrypoint", ADMIN_COMMAND, "--mount",
+                f"type=bind,src={path},dst=/data,readonly", admin_image,
+                ADMIN_ABI, "inspect-hub-keys", "/data", "101", *readers,
+            ]
+        else:
+            arguments = [
                 "run", "--rm", "--network", "none", "--user", "101:102",
                 "--read-only", "--cap-drop", "ALL", "--security-opt",
                 "no-new-privileges:true", "--entrypoint", "python", "--mount",
                 f"type=bind,src={path},dst=/data,readonly", image, "-c",
                 _INSPECT_HUB_KEYS_SCRIPT, "/data", "101", *readers,
-            ],
-            timeout=60,
-        )
+            ]
+        result = self._run(arguments, timeout=60)
         try:
             payload = json.loads(result.stdout)
         except json.JSONDecodeError as exc:
@@ -485,21 +599,42 @@ class DockerCLI:
             reader not in {"cwa", "kavita"} for reader in readers
         ):
             raise DockerCommandError("hub data verification readers are invalid")
-        self._run(
-            [
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            arguments = [
+                "run", "--rm", "--network", "none", "--user", "101:102",
+                "--read-only", "--cap-drop", "ALL", "--security-opt",
+                "no-new-privileges:true", "--entrypoint", ADMIN_COMMAND, "--mount",
+                f"type=bind,src={path},dst=/data,readonly", admin_image,
+                ADMIN_ABI, "verify-hub-data", "/data", *readers,
+            ]
+        else:
+            arguments = [
                 "run", "--rm", "--network", "none", "--user", "101:102",
                 "--read-only", "--cap-drop", "ALL", "--security-opt",
                 "no-new-privileges:true", "--entrypoint", "python", "--mount",
                 f"type=bind,src={path},dst=/data,readonly", image, "-c",
                 _VERIFY_HUB_DATA_SCRIPT, "/data", *readers,
-            ],
-            timeout=60,
-        )
+            ]
+        self._run(arguments, timeout=60)
 
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None:
         """Remove one exact API-owned credential from a retained data bind."""
         if filename != "reader_session_key":
             raise DockerCommandError("unsupported managed credential name")
+        admin_image = self._admin_image(image)
+        if admin_image is not None:
+            self._run(
+                [
+                    "run", "--rm", "--network", "none", "--user", "101:102",
+                    "--read-only", "--cap-drop", "ALL", "--security-opt",
+                    "no-new-privileges:true", "--entrypoint", ADMIN_COMMAND,
+                    "--mount", f"type=bind,src={path},dst=/data", admin_image,
+                    ADMIN_ABI, "remove-credential", "/data", filename,
+                ],
+                timeout=30,
+            )
+            return
         script = (
             "import os,stat,sys;"
             "d=os.open('/data',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW);"
@@ -573,7 +708,7 @@ class DockerCLI:
             "\nsys.exit(0 if 100 <= code < 500 else 3)"
         )
         self._run(
-            ["exec", container, "python", "-c", script, url],
+            self._exec(container, ["python", "-c", script, url], ["probe-http", url]),
             timeout=15,
         )
 
@@ -590,7 +725,7 @@ class DockerCLI:
             "\nsys.exit(0 if code in (401,403) or 300 <= code < 400 else 3)"
         )
         self._run(
-            ["exec", container, "python", "-c", script, url],
+            self._exec(container, ["python", "-c", script, url], ["probe-auth", url]),
             timeout=15,
         )
 
@@ -614,7 +749,11 @@ class DockerCLI:
             "sys.exit(0 if ok else 3)"
         )
         self._run(
-            ["exec", container, "python", "-c", script, reader, url],
+            self._exec(
+                container,
+                ["python", "-c", script, reader, url],
+                ["probe-reader-auth", reader, url],
+            ),
             timeout=15,
         )
 
@@ -625,6 +764,18 @@ class DockerCLI:
             "value=Path('/app/VERSION').read_text(encoding='utf-8').strip();"
             "sys.exit(0 if value == sys.argv[1] else 3)"
         )
+        admin_image = self._admin_image(image_id)
+        if admin_image is not None:
+            self._run(
+                [
+                    "run", "--rm", "--network", "none", "--read-only", "--cap-drop",
+                    "ALL", "--security-opt", "no-new-privileges:true",
+                    "--entrypoint", ADMIN_COMMAND, admin_image,
+                    ADMIN_ABI, "image-version", expected_version,
+                ],
+                timeout=30,
+            )
+            return
         self._run(
             [
                 "run",
@@ -658,7 +809,11 @@ class DockerCLI:
             "\nsys.exit(0 if row == ('ok',) else 3)"
         )
         self._run(
-            ["exec", container, "python", "-c", script, database_path],
+            self._exec(
+                container,
+                ["python", "-c", script, database_path],
+                ["probe-sqlite", database_path],
+            ),
             timeout=30,
         )
 
@@ -673,20 +828,18 @@ class DockerCLI:
             "sys.exit(0 if ok else 3)"
         )
         self._run(
-            ["exec", container, "python", "-c", script],
+            self._exec(container, ["python", "-c", script], ["probe-providers"]),
             timeout=120,
         )
 
     def probe_hub_providers(self, container: str) -> None:
         """Probe each reader-specific provider inside one universal hub."""
         self._run(
-            [
-                "exec",
+            self._exec(
                 container,
-                "python",
-                "/app/hub_runtime.py",
-                "--healthcheck-providers",
-            ],
+                ["python", "/app/hub_runtime.py", "--healthcheck-providers"],
+                ["probe-hub-providers"],
+            ),
             timeout=240,
         )
 

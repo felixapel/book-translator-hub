@@ -24,6 +24,7 @@ from btctl_compose import (
     _container_networks,
     _has_exact_reader_version,
     _install_attempt_payload,
+    _require_python_engine,
 )
 from btctl_core import (
     ConfigError,
@@ -695,6 +696,7 @@ class HubInstaller:
             or labels.get("io.book-translator.topology") != "hub"
         ):
             raise InstallError("built hub image identity does not match")
+        _require_python_engine(labels)
         return identifier
 
     def _probe(self, config: HubInstallConfig) -> None:

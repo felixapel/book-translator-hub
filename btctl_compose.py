@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 from btctl_auth import render_authentik_edge
+from btctl_docker import runtime_image_contract
 from btctl_core import (
     ConfigError,
     DeploymentPlan,
@@ -29,6 +30,16 @@ from btctl_core import (
 
 class InstallError(RuntimeError):
     """A live deployment precondition or postcondition was not satisfied."""
+
+
+def _require_python_engine(labels: dict) -> None:
+    """The v2 operator manages only Python-engine images (ADR-023)."""
+    try:
+        engine, _abis = runtime_image_contract(labels)
+    except ValueError as exc:
+        raise InstallError("local image runtime contract labels are invalid") from exc
+    if engine != "python":
+        raise InstallError("local image runtime engine is not supported by this operator")
 
 
 def _completed_uninstall_for_reinstall(
@@ -790,6 +801,7 @@ class ComposeInstaller:
             }
         if any(labels.get(key) != value for key, value in expected.items()):
             raise InstallError("local image identity labels do not match the checkout")
+        _require_python_engine(labels)
         return image["Id"]
 
     def _verify_container(
