@@ -819,8 +819,12 @@ mod tests {
         run(&[
             "x509", "-in", "leaf.pem", "-outform", "DER", "-out", "leaf.der",
         ]);
+        // `pkcs8 -topk8` writes PKCS#8 on every OpenSSL version; `pkey -outform DER`
+        // emits SEC1 on some 3.0 builds, which `PrivateKeyDer::Pkcs8` rejects.
         run(&[
-            "pkey",
+            "pkcs8",
+            "-topk8",
+            "-nocrypt",
             "-in",
             "leaf.key",
             "-outform",
