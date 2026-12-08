@@ -776,8 +776,9 @@ hub.
 
 [ADR-024](../decisions/ADR-024-python-free-runtime-image.md) defines a
 test-only `Dockerfile.rust` image. Its labels are `engine=rust` and
-`admin-abi=1`. The v2 operator refuses it, and no installer, release or
-Community Applications job builds it.
+`admin-abi=1`. The v2 operator refuses it outside a recorded engine switch
+(M6a below), and no installer, release or Community Applications job builds
+it.
 
 - **Production engine:** `BT_RUNTIME_ENGINE=rust` accepts the reference
   environment, ports and single data directory. It keeps every M2-M4 rule
@@ -823,6 +824,44 @@ Community Applications job builds it.
   - After three rapid worker failures, the supervisor stops with exit 78
     instead of respawning.
   - Both choices are owner decisions in ADR-024.
+
+### M6a rehearsed engine switch
+
+[ADR-025](../decisions/ADR-025-rehearsed-engine-switch.md) adds
+`btctl switch-engine --engine rust|python` and `btctl rollback-engine`.
+`--engine rust` also needs `--accept-candidate-engine`. Install and adopt
+stay Python-only. Doctor, uninstall and reconfigure follow the engine the
+journal records for the checkout's revision.
+
+- **Journal:** `<BT_BACKUP_DIR>/engine-switch/<install name>/journal.json`
+  records the prior and target images (by ID), the prior state and
+  artifacts, and each snapshot's manifests. The state directory keeps only
+  entries the v2.5.3 operator allows.
+- **Transitions:** stop, manifest, private snapshot, database checks on the
+  copy, target image, recreate, health, ownership recheck. A failure after
+  the old runtime is removed restarts the recorded prior image from its
+  recorded artifacts.
+- **Rollback:** keeps data written after the switch when the data root has
+  no unknown entries, the key files keep their bytes, modes and owners, and
+  every database passes integrity, `user_version` 2 and the table check.
+  Otherwise it stops before changing anything and offers
+  `--restore-snapshot`. It never rebuilds the prior image.
+- **Tests:** `tests/python/test_btctl_engine.py` covers split compose, split
+  Unraid and hub transactions, failure restarts, retention refusals, the
+  snapshot restore, the journal-backed policy and the CLI gates.
+- **Smokes:** in the `docker-smoke` job:
+  - `scripts/engine-switch-smoke.sh` (split) and
+    `scripts/hub-engine-switch-smoke.sh` (hub) install `v2.5.3` with that
+    revision's operator, switch to Rust, roll back, check the v2.5.3 doctor,
+    switch forward again and inject a health failure;
+  - `scripts/ca-digest-rollback-smoke.sh` moves one Community Applications
+    volume through v2 → Rust → v2 → Rust by image ID.
+- **Gate rows:** the pinned operator gates (`btctl-lifecycle-smoke.sh`,
+  `btctl-bootstrap-smoke.sh`, `hub-btctl-lifecycle-smoke.sh`, and the
+  Community Applications digest-rollback note on `ca-container-smoke.sh`)
+  stay retained on the v2 operator. The smokes above add the cross-revision
+  evidence. The bootstrap gate stays M6b, because the containerized fallback
+  refuses engine switches.
 
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the

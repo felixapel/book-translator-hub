@@ -68,8 +68,10 @@ again. That operator:
 
 ### 2. State stays v2-compatible; the engine record lives in a journal
 
-- **Journal location:** `<BT_BACKUP_DIR>/engine-switch/<install_id>/journal.json`
+- **Journal location:** `<BT_BACKUP_DIR>/engine-switch/<install name>/journal.json`
   (schema 1, private 0600 inside 0700 directories), next to the snapshots.
+  The install name is known before any state is read; the journal records
+  and checks the install ID.
   It is deliberately **not** in the state directory, because the v2.5.3
   allowlist would reject an unknown entry there and break that operator's
   uninstall after a rollback. The state directory stays byte-for-byte
@@ -83,8 +85,11 @@ again. That operator:
   - the ownership evidence.
 - **`state.json` keeps its exact schema-3 key set.** After a switch it holds
   the target version, revision and tag. After a rollback it holds the
-  recorded prior bytes, so the released v2 operator matches its own install
-  again.
+  recorded prior state, so the released v2 operator matches its own install
+  again. The only difference is the IDs of the recreated runtime objects
+  (`resources.{api,proxy,private_network}.id`, or `resources.hub.id`): the
+  v2.5.3 doctor compares them with the live containers, and every engine
+  change recreates the containers.
 - **Tags:** Rust images are tagged `…-{sha12}-rust`, so the two engines never
   share a tag. The image ID in the journal stays the identity of record
   (ADR-023).
@@ -98,14 +103,16 @@ again. That operator:
 Each switch and rollback runs the same sequence:
 
 1. **Quiesce:** stop the runtime containers.
-2. **Check:** run `wal_checkpoint(TRUNCATE)` and `integrity_check` on every
-   cache database.
-3. **Manifest:** record SHA-256, size, mode, uid, gid and link count for
-   every file under the data root. This is the ownership evidence.
-4. **Snapshot:** make a private, atomic copy into `BT_BACKUP_DIR` (fsync,
-   then rename), as the legacy migration already does.
-5. **Start the target:** build or verify the target image, then recreate the
-   containers on the same data.
+2. **Manifest:** record SHA-256, size, mode, uid, gid and link count for
+   every entry under the data root. This is the ownership evidence.
+3. **Snapshot:** make a private copy into `BT_BACKUP_DIR`, verify it against
+   the manifest, then fsync and publish it by rename, as the legacy migration
+   already does.
+4. **Check:** run `wal_checkpoint(TRUNCATE)`, `integrity_check`,
+   `user_version` and the table list on every cache database in the private
+   copy. The live data is never opened by the operator.
+5. **Start the target:** build or verify the target image, remove the old
+   runtime objects, then recreate the containers on the same data.
 6. **Verify:** check the image identity (label, engine, admin ABI) and health.
 7. **Recheck:** confirm ownership and modes are unchanged. Only the database
    contents may differ.
@@ -113,6 +120,14 @@ Each switch and rollback runs the same sequence:
 Any failure before step 5 leaves the old containers able to restart. A
 failure after it restarts the prior image on the same data and records
 `switch-failed`.
+
+- **Helper container:** the compose operator cannot read the 0600 key
+  files, so steps 2 and 3 run a short-lived container from an exact local
+  image ID, as root, with no network and only the chown, DAC-override and
+  fowner capabilities, and the data mounted read-only. It uses the image's
+  busybox `/bin/sh`, which both engines ship pinned, like the existing
+  `prepare_migration_source`. It is an operator helper, not part of the
+  admin ABI.
 
 ### 4. Rollback keeps data written after the switch (owner decision; recommended)
 
@@ -160,8 +175,9 @@ failure after it restarts the prior image on the same data and records
   style of the existing `test_btctl_lifecycle.py` migration tests.
 - **Ledger:** the 242 `M4.5/M6a/M6b` operator rows stay
   `retained-python-reference`. M6a adds the cross-revision lifecycle evidence
-  that their shared note calls for, and the four gate rows
-  (`reference-gates.json`) gain the new smokes.
+  that their shared note calls for. The four operator gate rows in the pinned
+  `reference-gates.json` stay unchanged; the parity guide and the evidence
+  pack map them to the new smokes.
 
 ### 7. Community Applications digest rollback (separate rehearsal)
 
@@ -174,6 +190,18 @@ failure after it restarts the prior image on the same data and records
   path. Until then, a Community Applications rollback stays "restore the
   previous template digest". This smoke is the evidence that doing so keeps
   the volume usable.
+
+### 8. Scope limits of the first implementation
+
+- **Host Python only:** like `migrate-topology`, the commands need host
+  Python 3.11+ and Git. The containerized stock-Unraid fallback refuses them.
+- **Installed state only:** an `adopted` install must be reinstalled first.
+- **Configuration unchanged:** the environment file must give the same
+  configuration fingerprint as the running install; only the revision and
+  engine change.
+- **One switch at a time:** a new switch needs the last one rolled back or
+  failed. A newer Rust revision is reached through rollback, then a new
+  switch.
 
 ## Goals, non-goals and anti-goals
 

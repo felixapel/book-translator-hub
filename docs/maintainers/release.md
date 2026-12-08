@@ -154,6 +154,42 @@ Stop and data-directory contents:
 Secrets/book content included: no
 ```
 
+## Rust engine switch stock-host rehearsal (test-only)
+
+[ADR-025](../decisions/ADR-025-rehearsed-engine-switch.md) needs owner
+evidence that a managed install moves to the Rust engine and back on the
+stock host. Run it on a scratch install with its own state, data and backup
+directories, never on the production install. The commands need host
+Python 3.11+ and Git. No tag, default or release changes.
+
+1. **Install v2.5.3** from a clean `v2.5.3` checkout with that checkout's
+   `btctl install`. Translate one non-sensitive DRM-free EPUB and add a
+   glossary entry.
+2. **Switch** from a clean checkout of the exact candidate commit:
+   `btctl switch-engine --env <env> --engine rust --accept-candidate-engine --yes`.
+   `btctl doctor` must pass. The reader session must survive, and the earlier
+   translation must come from the cache.
+3. **Use it:** translate another chapter under Rust.
+4. **Roll back** with `btctl rollback-engine --env <env> --yes`. The v2.5.3
+   checkout's `btctl doctor` must pass, and both translations must come from
+   the cache.
+5. **Switch again**, then roll back again.
+6. **Clean up** with the v2.5.3 `btctl uninstall`. Remove the
+   `<BT_BACKUP_DIR>/engine-switch/` directory and the scratch directories
+   only after recording the result.
+
+Record the result in the M6a pull request, without secrets or book content:
+
+```text
+Candidate commit and Rust image ID:
+v2.5.3 image ID:
+Unraid version, topology (split/hub) and profile:
+switch / doctor / session kept / cache kept:
+rollback / v2.5.3 doctor / Rust-written cache kept:
+forward again / second rollback:
+Secrets/book content included: no
+```
+
 ## Reader connector promotion sequence
 
 Keep audit hardening and a new reader compatibility claim independently
