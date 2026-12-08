@@ -114,6 +114,46 @@ this gate. When CWA and Kavita coexist, prove their names, ports, state, data,
 backups and lifecycle operations are isolated. Community Applications
 candidates require their separate digest-pinned CWA-only checklist.
 
+## Rust runtime image stock-host acceptance (test-only)
+
+[ADR-024](../decisions/ADR-024-python-free-runtime-image.md) needs owner
+evidence that the Python-free `Dockerfile.rust` image builds and serves on
+the stock Unraid host. The installer and releases never build this image, and
+this check changes no tag, default or managed install. Run it on a scratch
+data directory only. Never point it at an existing installation.
+
+1. **Build from the exact commit:**
+   - Export the commit with `git archive <commit>` into an empty directory.
+   - Run `docker build -f Dockerfile.rust --build-arg BUILD_REVISION=<commit> -t bt-rust-acceptance:<short-commit> .`
+     with a cold builder cache.
+   - Record the wall time (limit 1,800 s) and the image ID
+     (`docker image inspect --format '{{.Id}}'`).
+2. **Run each role** with `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true`
+   and a fresh scratch volume for `/app/data`:
+   - `BT_ROLE=api` with token auth: `GET /ping` must answer 200 within 120 s,
+     and the container must report healthy.
+   - `BT_ROLE=proxy` and `BT_ROLE=all` against the stock CWA container: the
+     reader page loads through port 8080 with the overlay.
+   - `BT_ROLE=hub` with the stock CWA and, if installed, Kavita readers.
+3. **Translate one non-sensitive DRM-free EPUB** through the public route,
+   using the LLM provider of the v2 acceptance.
+4. **Stop each container** with `docker stop`. It must exit within the grace
+   period, and the scratch data directory must hold only `translations.db*`,
+   `cleanup_token*` and the reader keys.
+5. **Remove** the containers, volumes and the image.
+
+Record the result in the M5 pull request, without secrets or book content:
+
+```text
+Commit and image ID:
+Unraid version and architecture:
+Cold build wall time:
+api / proxy / all / hub start and health:
+CWA (and Kavita) EPUB translation through the public route:
+Stop and data-directory contents:
+Secrets/book content included: no
+```
+
 ## Reader connector promotion sequence
 
 Keep audit hardening and a new reader compatibility claim independently

@@ -188,6 +188,25 @@ jobs:
         run: ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
       - name: Exercise legacy and bt-admin image commands
         run: ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
+      # ADR-024: the test-only Python-free Rust image. The v2 image above
+      # hosts the Python fixtures; the operator lifecycle smokes stay on v2
+      # because the v2 operator refuses the rust engine label.
+      - name: Build the Python-free Rust runtime image
+        run: docker build -f Dockerfile.rust --build-arg "BUILD_REVISION=$GITHUB_SHA" -t "$SMOKE_IMAGE-rust" .
+      - name: Check the Rust image inventory
+        run: ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
+      - name: Exercise the Rust image roles
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
+      - name: Exercise the Rust image exact-edge nginx and browser sessions
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE-rust"
+      - name: Exercise the Rust image Community Applications profile
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
+      - name: Exercise the Rust image universal hub
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
+      - name: Exercise the Rust image bt-admin commands
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+      - name: Remove the run-scoped Rust smoke image
+        run: docker image rm "$SMOKE_IMAGE-rust" || true
       - name: Remove the run-scoped smoke image
         # Self-hosted runners share one Docker daemon across runs. Workflows
         # avoid conditionals, so failed runs rely on host-side image pruning.
