@@ -112,13 +112,17 @@ def extraction_environment(directory, reference):
     }
 
 
-def run_extractor(module, *, prefix='bth-extract-', overrides=None):
-    """Keep harness code current but import runtime code from the archive."""
+def run_extractor(module, *, prefix='bth-extract-', overrides=None, timeout=30):
+    """Keep harness code current but import runtime code from the archive.
+
+    ``timeout`` only guards against a hung extractor; it is not a parity
+    assertion.
+    """
     with reference_source() as reference, tempfile.TemporaryDirectory(prefix=prefix) as directory:
         env = extraction_environment(directory, reference)
         if overrides:
             env.update(overrides(Path(directory)))
         return json.loads(subprocess.check_output(
             [sys.executable, '-m', module, '--extract'],
-            cwd=directory, env=env, timeout=30,
+            cwd=directory, env=env, timeout=timeout,
         ))

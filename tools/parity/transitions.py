@@ -14,7 +14,10 @@ from tools.parity.source import activate_reference, run_extractor
 
 
 def observe():
-    return run_extractor('tools.parity.transitions', prefix='bth-transition-shapes-')
+    # Runs three frozen fake-Docker test modules: about 12 s locally, 20 s on
+    # an idle CI runner and over 30 s on a loaded one (PR #113, runs 9055 and
+    # 9059), so its hang guard is wider than the default.
+    return run_extractor('tools.parity.transitions', prefix='bth-transition-shapes-', timeout=120)
 
 
 def extract():
