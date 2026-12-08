@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod persistence;
 pub mod private_artifacts;
 pub mod provider;
+pub mod proxy_config;
 pub mod reader_session;
 pub mod runtime;
 pub mod storage;

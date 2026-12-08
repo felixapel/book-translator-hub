@@ -573,6 +573,44 @@ rustls with the bundled webpki root set.
   public custom endpoints and TLS trust behavior are external gates and are
   not implied by the loopback corpus.
 
+### M4 proxy renderer candidate
+
+`bth_candidate::proxy_config` and the `bth-proxy-config` binary are a
+byte-exact port of `proxy/render_config.py` with `edge_trust.py` and
+`header_contract.py`. The binary has the reference CLI contract (usage exit
+64, `[proxy-config] ERROR:` exit 78, generic write-failure detail, warnings on
+stderr) and is independent of the candidate runtime: it does not parse
+`CandidateConfig`, does not refuse root and reads the process environment as
+Python's `os.environ` does (UTF-8 with `surrogateescape`). The library never
+reads the environment; it takes an environment map and the paths of
+`/etc/resolv.conf`, `/etc/hosts` and `/proc/net/route`.
+
+- [`reference-m4-proxy.json`](../../tests/parity/fixtures/reference-m4-proxy.json)
+  holds synthetic cases observed from the frozen reference `main()`
+  (environment, optional system files, template variant, pre-existing
+  outputs): exit status, exact stderr and every output file with its bytes and
+  mode. `python -m tools.parity.m4_proxy --check` re-observes the reference
+  (included in `scripts/ci-reference-parity.sh`) and also requires every test
+  in `tests/python/test_proxy_config.py` to be named by a case.
+  The reference binds the resolver and hosts paths as keyword defaults, so the
+  harness patches `_reader_upstream_routing.__kwdefaults__` as well as the
+  module constants.
+- `rust-runtime/crates/candidate/tests/proxy_contract.rs` replays every case
+  through the library entry point with the fixture system files in a
+  temporary directory, and the cases flagged `binary` through
+  `CARGO_BIN_EXE_bth-proxy-config`, plus CLI, environment-decoding and
+  Python-semantics tests.
+- `python3 -m tools.parity.m4_proxy --candidate rust-runtime/target/release/bth-proxy-config`
+  (run by `scripts/ci-rust-candidate-smoke.sh`) replays only the `binary`
+  cases: those whose reference result is identical with the case's own system
+  files, with none and with a probe set, so they cannot depend on the host's
+  files. The binary has no override for the fixed system paths; cases that
+  render a hostname upstream or exercise the default-gateway warning run only
+  in the library test. A case where the reference itself crashes (a template
+  that is not UTF-8, or an integer string over Python's 4300-digit limit)
+  compares the exit status 1 only.
+- Local replay assumes the host's default gateway is not 172.25.0.1.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.

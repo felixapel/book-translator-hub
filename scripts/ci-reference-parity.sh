@@ -50,3 +50,4 @@ fi
 "$python_bin" -B -m tools.parity.m3_scenarios --check
 "$python_bin" -B -m tools.parity.m4_vectors --check
 "$python_bin" -B -m tools.parity.m4_scenarios --check
+"$python_bin" -B -m tools.parity.m4_proxy --check
