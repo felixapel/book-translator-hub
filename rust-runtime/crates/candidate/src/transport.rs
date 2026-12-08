@@ -676,8 +676,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn untrusted_certificates_are_tls_failures() {
-        // A plaintext peer on an HTTPS endpoint fails the handshake as TLS.
+    async fn plaintext_peer_on_https_is_a_tls_failure() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let _server = tokio::spawn(async move {
@@ -706,6 +705,220 @@ mod tests {
             "{:?}",
             result.err()
         );
+    }
+
+    /// Throwaway synthetic CA and `provider.test` leaf, generated per run
+    /// with the openssl CLI (no key material is committed).
+    struct TestPki {
+        dir: std::path::PathBuf,
+        ca: rustls::pki_types::CertificateDer<'static>,
+        leaf: rustls::pki_types::CertificateDer<'static>,
+        key: Vec<u8>,
+    }
+    impl Drop for TestPki {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn test_pki() -> TestPki {
+        let dir = std::env::temp_dir().join(format!("bth-tls-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("openssl")
+                .args(args)
+                .current_dir(&dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .expect("openssl CLI is required for TLS tests");
+            assert!(status.success(), "openssl {args:?}");
+        };
+        let ec = [
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-nodes",
+        ];
+        run(&[
+            &["req", "-x509"][..],
+            &ec[..],
+            &[
+                "-days",
+                "1",
+                "-subj",
+                "/CN=synthetic-test-ca",
+                "-keyout",
+                "ca.key",
+                "-out",
+                "ca.pem",
+                "-addext",
+                "basicConstraints=critical,CA:TRUE",
+                "-addext",
+                "keyUsage=critical,keyCertSign",
+            ],
+        ]
+        .concat());
+        run(&[
+            &["req"][..],
+            &ec[..],
+            &[
+                "-subj",
+                "/CN=provider.test",
+                "-keyout",
+                "leaf.key",
+                "-out",
+                "leaf.csr",
+            ],
+        ]
+        .concat());
+        std::fs::write(
+            dir.join("leaf.ext"),
+            "subjectAltName=DNS:provider.test\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n",
+        )
+        .unwrap();
+        run(&[
+            "x509",
+            "-req",
+            "-in",
+            "leaf.csr",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            "ca.key",
+            "-CAcreateserial",
+            "-days",
+            "1",
+            "-extfile",
+            "leaf.ext",
+            "-out",
+            "leaf.pem",
+        ]);
+        run(&["x509", "-in", "ca.pem", "-outform", "DER", "-out", "ca.der"]);
+        run(&[
+            "x509", "-in", "leaf.pem", "-outform", "DER", "-out", "leaf.der",
+        ]);
+        run(&[
+            "pkey",
+            "-in",
+            "leaf.key",
+            "-outform",
+            "DER",
+            "-out",
+            "leaf.key.der",
+        ]);
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        TestPki {
+            ca: read("ca.der").into(),
+            leaf: read("leaf.der").into(),
+            key: read("leaf.key.der"),
+            dir,
+        }
+    }
+
+    /// One TLS connection on loopback; returns the SNI name and request head.
+    async fn serve_tls_once(pki: &TestPki) -> (u16, JoinHandle<Option<(String, String)>>) {
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(pki.key.clone().into());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![pki.leaf.clone()], key)
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut tls = acceptor.accept(socket).await.ok()?;
+            let sni = tls.get_ref().1.server_name().unwrap_or_default().to_owned();
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = tls.read(&mut buf).await.ok()?;
+                if n == 0 {
+                    return None;
+                }
+                seen.extend_from_slice(&buf[..n]);
+            }
+            let _ = tls
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await;
+            let _ = tls.flush().await;
+            Some((sni, String::from_utf8_lossy(&seen).into_owned()))
+        });
+        (port, task)
+    }
+
+    async fn tls_post(
+        host: &str,
+        port: u16,
+        roots: Option<&TestPki>,
+    ) -> Result<UpstreamResponse, TransportError> {
+        let endpoint = Endpoint::new(Scheme::Https, host, Some(port), "/v1/chat/completions");
+        let b = budget(Duration::from_secs(5));
+        let config = match roots {
+            Some(pki) => {
+                let mut store = rustls::RootCertStore::empty();
+                store.add(pki.ca.clone()).unwrap();
+                Arc::new(tls_config_with(store))
+            }
+            None => tls_config(),
+        };
+        // Pinned to loopback: the connection target is the vetted address,
+        // while certificate and SNI checks still use the endpoint host name.
+        post_with_tls(
+            PostRequest {
+                endpoint: &endpoint,
+                headers: &[],
+                body: Vec::new(),
+                timeout: Duration::from_secs(2),
+                budget: &b,
+                pinned: Some(&["127.0.0.1".parse().unwrap()]),
+            },
+            config,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn pinned_tls_verifies_the_endpoint_host_name() {
+        let pki = test_pki();
+        let (port, server) = serve_tls_once(&pki).await;
+        let response = tls_post("provider.test", port, Some(&pki)).await.unwrap();
+        assert_eq!(response.status, 200);
+        let (sni, head) = server.await.unwrap().expect("TLS request served");
+        assert_eq!(sni, "provider.test");
+        assert!(
+            head.to_ascii_lowercase()
+                .contains(&format!("\r\nhost: provider.test:{port}\r\n")),
+            "{head}"
+        );
+    }
+
+    #[tokio::test]
+    async fn host_name_mismatch_and_untrusted_roots_are_tls_failures() {
+        let pki = test_pki();
+        let (port, server) = serve_tls_once(&pki).await;
+        let mismatch = tls_post("other.test", port, Some(&pki)).await;
+        assert!(
+            matches!(mismatch, Err(TransportError::Tls)),
+            "{:?}",
+            mismatch.err()
+        );
+        assert!(server.await.unwrap().is_none());
+        // The bundled webpki roots do not trust the synthetic CA.
+        let (port, server) = serve_tls_once(&pki).await;
+        let untrusted = tls_post("provider.test", port, None).await;
+        assert!(
+            matches!(untrusted, Err(TransportError::Tls)),
+            "{:?}",
+            untrusted.err()
+        );
+        assert!(server.await.unwrap().is_none());
     }
 
     #[test]

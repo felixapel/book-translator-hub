@@ -1581,7 +1581,7 @@
     }
    ],
    "settings": {
-    "LLM_FALLBACK_API_KEY": "synthetic-not-a-key",
+    "LLM_FALLBACK_API_KEY": "synthetic\nnot-a-key",
     "LLM_FALLBACK_MODEL": "synthetic-remote",
     "LLM_FALLBACK_PROVIDER": "openai"
    },

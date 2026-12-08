@@ -239,3 +239,53 @@ fn m2_storage_is_explicit_and_reopens_only_its_private_marked_root() {
     assert!(CandidateConfig::parse(&env).is_err());
     fs::remove_file(root.0.join("candidate-m2.marker")).unwrap();
 }
+
+#[test]
+fn m3_translation_requires_explicit_opt_in_on_top_of_m2_storage() {
+    let root = Scratch::new();
+    let mut env = Environment::from([
+        ("BT_RUNTIME_ENGINE".into(), "rust-candidate".into()),
+        ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+        ("BT_CANDIDATE_PORT".into(), "19092".into()),
+        (
+            "BT_CANDIDATE_DATA_ROOT".into(),
+            root.0.to_str().unwrap().into(),
+        ),
+        ("LLM_PROVIDER".into(), "local".into()),
+        ("LLM_FALLBACK_PROVIDER".into(), "openai".into()),
+        (
+            "LLM_FALLBACK_API_KEY".into(),
+            "synthetic-fallback-secret".into(),
+        ),
+    ]);
+    // Provider settings are refused without the translation opt-in, and the
+    // opt-in is refused without isolated M2 storage or with another value.
+    assert!(CandidateConfig::parse(&env).is_err());
+    env.insert("BT_CANDIDATE_TRANSLATION".into(), "isolated-m3".into());
+    assert!(CandidateConfig::parse(&env).is_err());
+    env.insert("BT_CANDIDATE_STORAGE".into(), "isolated-m2".into());
+    env.insert("BT_CANDIDATE_TRANSLATION".into(), "isolated-m2".into());
+    assert!(CandidateConfig::parse(&env).is_err());
+    env.insert("BT_CANDIDATE_TRANSLATION".into(), "isolated-m3".into());
+    let candidate = CandidateConfig::parse(&env).unwrap();
+    let m3 = candidate.m3.as_ref().expect("M3 enabled");
+    assert_eq!(m3.providers.primary.name(), "local");
+    assert!(!format!("{candidate:?}").contains("synthetic-fallback-secret"));
+    // Invalid provider or translator settings fail startup rather than a request.
+    env.insert("BT_TIMEOUT".into(), "invalid".into());
+    assert!(CandidateConfig::parse(&env).is_err());
+    env.remove("BT_TIMEOUT");
+    env.insert("LLM_FALLBACK_API_KEY".into(), String::new());
+    assert!(CandidateConfig::parse(&env).is_err());
+    // M2 alone keeps translation disabled.
+    for name in [
+        "BT_CANDIDATE_TRANSLATION",
+        "LLM_PROVIDER",
+        "LLM_FALLBACK_PROVIDER",
+        "LLM_FALLBACK_API_KEY",
+    ] {
+        env.remove(name);
+    }
+    assert!(CandidateConfig::parse(&env).unwrap().m3.is_none());
+    fs::remove_file(root.0.join("candidate-m2.marker")).ok();
+}

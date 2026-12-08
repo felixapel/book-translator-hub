@@ -415,9 +415,12 @@ def _scenarios():
             {'when': {'contains': '<think>'}, 'responses': [{'content': '<think>kept</think> Hola.'}]},
             {'when': {'contains': 'unclosed'}, 'responses': [{'content': '<think>never closed'}]},
         ], 'steps': [T('A plain sentence.'), T('Source has <think> tag.'), T('An unclosed block.')]},
+        # The remote fallback must never be called here. Its key embeds a
+        # newline so both engines reject the header before DNS or connect:
+        # a consent regression fails locally instead of reaching the network.
         {'name': 'remote-fallback-requires-consent', 'settings': {
             'LLM_FALLBACK_PROVIDER': 'openai', 'LLM_FALLBACK_MODEL': 'synthetic-remote',
-            'LLM_FALLBACK_API_KEY': 'synthetic-not-a-key'}, 'rules': [
+            'LLM_FALLBACK_API_KEY': 'synthetic\nnot-a-key'}, 'rules': [
             {'when': {'contains': 'down'}, 'responses': [unavailable]},
             {'when': {'contains': 'limited'}, 'responses': [{'status': 429}]},
         ], 'steps': [

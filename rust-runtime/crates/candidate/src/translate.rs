@@ -1611,4 +1611,219 @@ mod tests {
         let budget = translator.budget();
         assert!(translator.acquire_upstream(&budget).await.is_ok());
     }
+
+    fn custom_translator(endpoint: &str, fallback_url: &str) -> Translator {
+        let env: crate::config::Environment = [
+            ("LLM_PROVIDER", "openai-compatible"),
+            ("LLM_MODEL", "synthetic-model"),
+            ("LLM_CUSTOM_API_KEY", "synthetic-custom-key"),
+            ("LLM_CUSTOM_ENDPOINT", endpoint),
+            ("LLM_FALLBACK_PROVIDER", "local"),
+            ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
+            ("BT_LOCAL_URL", fallback_url),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        Translator::new(
+            TranslatorSettings::parse(&env).unwrap(),
+            Providers::parse(&env).unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn custom_endpoints_must_vet_to_public_addresses() {
+        let local = "http://127.0.0.1:1/v1/chat/completions";
+        // Literal hosts are checked without DNS; `localhost` resolves locally.
+        for endpoint in [
+            "https://10.0.0.1/v1/chat/completions",
+            "https://[::1]:8443/v1/chat/completions",
+            "https://localhost/v1/chat/completions",
+        ] {
+            assert!(
+                custom_translator(endpoint, local)
+                    .vet_custom_endpoints()
+                    .await
+                    .is_err(),
+                "{endpoint}"
+            );
+        }
+        assert!(
+            custom_translator("https://8.8.8.8/v1/chat/completions", local)
+                .vet_custom_endpoints()
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn non_public_custom_resolution_is_fatal_and_skips_the_fallback() {
+        // The local fallback would be eligible without consent; a custom
+        // endpoint that vets to a private address must not fall through to it.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fallback = format!(
+            "http://127.0.0.1:{}/v1/chat/completions",
+            listener.local_addr().unwrap().port()
+        );
+        for endpoint in [
+            "https://10.0.0.1/v1/chat/completions",
+            "https://localhost/v1/chat/completions",
+        ] {
+            let translator = custom_translator(endpoint, &fallback);
+            let budget = translator.budget();
+            let result = translator
+                .complete(
+                    "Synthetic text.",
+                    "Synthetic system.",
+                    2,
+                    64,
+                    &budget,
+                    false,
+                )
+                .await;
+            assert!(
+                matches!(result, Err(TranslateError::Provider { .. })),
+                "{endpoint}"
+            );
+            // Reference order: the budget attempt is reserved before vetting,
+            // the provider-call attempt is only recorded after vetting passes.
+            assert_eq!(budget.snapshot().0, 1, "{endpoint}");
+            assert_eq!(translator.calls.snapshot()["attempts"], 0, "{endpoint}");
+        }
+        let accepted = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(accepted.is_err(), "fallback provider was contacted");
+    }
+
+    struct Collect(Vec<(String, String)>);
+    impl DeltaSink for Collect {
+        fn deliver<'a>(
+            &'a mut self,
+            delta: String,
+            backend: &'a str,
+        ) -> BoxFuture<'a, Result<(), SinkStop>> {
+            self.0.push((delta, backend.to_owned()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Loopback HTTP/1.1 server answering each request in order; returns
+    /// the raw request heads and bodies it saw.
+    async fn scripted(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (u16, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for (status, body) in responses {
+                let Ok(Ok((mut socket, _))) =
+                    tokio::time::timeout(Duration::from_millis(500), listener.accept()).await
+                else {
+                    break;
+                };
+                let mut request = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length: "))
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length || n == 0 {
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                seen.push(String::from_utf8_lossy(&request).into_owned());
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+            seen
+        });
+        (port, task)
+    }
+
+    fn anthropic_on_loopback(port: u16) -> Translator {
+        let env: crate::config::Environment = [
+            ("LLM_PROVIDER", "anthropic"),
+            ("LLM_MODEL", "synthetic-model"),
+            ("LLM_API_KEY", "synthetic-anthropic-key"),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        let mut providers = Providers::parse(&env).unwrap();
+        // Same adapter and protocol, redirected to a loopback test server.
+        providers.primary.spec.endpoint = transport::Endpoint::new(
+            transport::Scheme::Http,
+            "127.0.0.1",
+            Some(port),
+            "/v1/messages",
+        );
+        Translator::new(TranslatorSettings::parse(&env).unwrap(), providers)
+    }
+
+    #[tokio::test]
+    async fn anthropic_streams_as_one_whole_completion_without_retry() {
+        let (port, server) = scripted(vec![(
+            200,
+            r#"{"content":[{"text":"  Texto sint\u00e9tico.  ","type":"text"}],"stop_reason":"end_turn"}"#,
+        )])
+        .await;
+        let translator = anthropic_on_loopback(port);
+        let budget = translator.budget();
+        let mut sink = Collect(Vec::new());
+        translator
+            .translate_stream(
+                "Synthetic input.",
+                "English",
+                "Spanish",
+                &budget,
+                false,
+                &Vec::new(),
+                &mut sink,
+            )
+            .await
+            .unwrap();
+        let namespace = translator.providers.primary.spec.cache_namespace.clone();
+        assert_eq!(sink.0, vec![("Texto sintético.".to_owned(), namespace)]);
+        let seen = server.await.unwrap();
+        assert_eq!(seen.len(), 1);
+        let request = seen[0].to_ascii_lowercase();
+        assert!(request.starts_with("post /v1/messages http/1.1\r\n"));
+        assert!(request.contains("\r\nx-api-key: synthetic-anthropic-key\r\n"));
+        assert!(request.contains("\r\nanthropic-version: 2023-06-01\r\n"));
+        assert!(!request.contains("\"stream\""), "Anthropic is not streamed");
+
+        // A transient failure is not retried on the stream path (one attempt).
+        let (port, server) = scripted(vec![(503, "{}"), (503, "{}")]).await;
+        let translator = anthropic_on_loopback(port);
+        let budget = translator.budget();
+        let mut sink = Collect(Vec::new());
+        let result = translator
+            .translate_stream(
+                "Synthetic input.",
+                "English",
+                "Spanish",
+                &budget,
+                false,
+                &Vec::new(),
+                &mut sink,
+            )
+            .await;
+        assert!(matches!(result, Err(TranslateError::Provider { .. })));
+        assert!(sink.0.is_empty());
+        assert_eq!(server.await.unwrap().len(), 1);
+    }
 }
