@@ -828,6 +828,22 @@ fn logical_stats_excludes_expired_rows_without_pruning() {
         )
         .unwrap();
     let stats = store.stats(later).unwrap();
+    // Audit B1: the size counts the WAL and shared-memory files, so a WAL-only
+    // cache is never reported as empty, and it is never below the main file.
+    let size = |suffix: &str| {
+        fs::metadata(root.0.join(format!("translations.db{suffix}")))
+            .map(|m| m.len())
+            .unwrap_or(0)
+    };
+    let total = size("") + size("-wal") + size("-shm");
+    assert!(size("-wal") > 0 && stats.db_size_mb > 0.0);
+    assert!(stats.db_size_mb * 1048576.0 >= size("") as f64 - 1024.0);
+    assert_eq!(
+        stats.db_size_mb,
+        format!("{:.2}", total as f64 / 1048576.0)
+            .parse::<f64>()
+            .unwrap()
+    );
     assert_eq!(stats.total_entries, 1);
     assert_eq!(
         stats.language_pairs,

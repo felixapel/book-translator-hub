@@ -165,7 +165,13 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
             .map_err(|_| io::Error::other("candidate storage initialization failed"))?;
         let m3 = match config.m3 {
             Some(m3) => {
+                for warning in &m3.providers.startup_warnings {
+                    eprintln!("WARNING {warning}");
+                }
                 let translator = crate::translate::Translator::new(m3.settings, m3.providers);
+                for warning in translator.locality_warnings().await {
+                    eprintln!("WARNING {warning}");
+                }
                 translator
                     .vet_custom_endpoints()
                     .await

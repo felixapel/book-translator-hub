@@ -558,6 +558,14 @@ rustls with the bundled webpki root set.
   because public routes always carry a work budget; on a fatal batch error
   in-flight group tasks are detached, and a client disconnect aborts the
   provider read sooner.
+- Logging and fault handling are not at parity. The candidate writes only the
+  two reference startup provider warnings (reused fallback model; a local
+  endpoint resolving only to public addresses) to stderr, without the
+  reference log format, and has no per-request or per-provider-attempt log
+  lines. Both build profiles use `panic = "abort"`: an unexpected fault ends
+  the worker (the supervisor restarts it) instead of returning the reference's
+  sanitized 500 `translation_failed` response. Operator log format and fault
+  envelopes remain M4.5/M5 qualification items.
 - All provider evidence is offline and synthetic. Live remote providers,
   public custom endpoints and TLS trust behavior are external gates and are
   not implied by the loopback corpus.

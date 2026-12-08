@@ -162,6 +162,11 @@ class Provider(BaseHTTPRequestHandler):
             return
         if spec.get('envelope') == 'invalid':
             content = 'Here is the translation.'
+        elif spec.get('envelope') == 'indexed' and request['segments']:
+            # Position-tagged replies make a cache position mix-up observable.
+            content = json.dumps({'protocol': SEGMENT_PROTOCOL, 'translations': [
+                {'id': item['id'], 'text': f'ES{index}:' + item['text']}
+                for index, item in enumerate(request['segments'])]})
         elif spec.get('envelope') == 'reordered' and request['segments']:
             content = json.dumps({'protocol': SEGMENT_PROTOCOL, 'translations': [
                 {'id': item['id'], 'text': 'ES:' + item['text']} for item in reversed(request['segments'])]})
@@ -360,6 +365,12 @@ def run_scenario(scenario, engine):
                     observations.append({'rows': _rows(database)})
                 elif op == 'sleep':
                     time.sleep(step['seconds'])
+                elif op == 'delete_row':
+                    # Simulate one evicted member of a cached group.
+                    with sqlite3.connect(database, timeout=5) as db:
+                        deleted = db.execute('DELETE FROM translations_v2 WHERE translated_text = ?',
+                                             (step['translated'],)).rowcount
+                    observations.append({'deleted': deleted})
                 else:
                     raise ValueError(f'unknown scenario op {op}')
     return observations
@@ -427,7 +438,10 @@ def _scenarios():
             {'method': 'GET', 'path': '/provider-policy'},
             T('Primary is down.'), T('Consented but limited.', allow_cloud_fallback=True),
             T('Consented and fine.', allow_cloud_fallback=True),
-            T('Consented and fine.'), {'op': 'rows'}]},
+            T('Consented and fine.'),
+            T('Primary down, consented.', allow_cloud_fallback=True),
+            B(['Primary down batch.'], allow_cloud_fallback=True),
+            {'op': 'rows'}, {'op': 'metrics'}]},
         {'name': 'stream-success-cache-and-filters', 'rules': [
             {'when': {'contains': 'think'}, 'responses': [{'deltas': [' <th', 'ink>x</think>', '\n', ' Ho', 'la']}]},
             {'when': {'contains': 'spaces'}, 'responses': [{'deltas': ['  ', ' ', 'Hola', ' mundo']}]},
@@ -488,7 +502,10 @@ def _scenarios():
         {'name': 'upstream-response-byte-cap', 'settings': {'BT_MAX_UPSTREAM_RESPONSE_BYTES': '90'}, 'rules': [
             {'when': {'contains': 'long'}, 'responses': [{'content': 'L' * 200}]},
             {'when': {'contains': 'stream'}, 'responses': [{'deltas': ['a' * 60, 'b' * 60]}]},
-        ], 'steps': [T('Make it long.'), S('A long stream.'), T('ok'), {'op': 'metrics'}]},
+            # Every SSE line fits the cap; only the cumulative body exceeds it.
+            {'when': {'contains': 'Many'}, 'responses': [{'deltas': ['c' * 10] * 10}]},
+        ], 'steps': [T('Make it long.'), S('A long stream.'), S('Many small deltas.'), T('ok'),
+                     {'op': 'metrics'}]},
         {'name': 'queue-and-deadline-admission', 'settings': {
             'BT_MAX_UPSTREAM_INFLIGHT': '1', 'BT_UPSTREAM_QUEUE_TIMEOUT': '0.3',
             'BT_REQUEST_DEADLINE_SECONDS': '1.2'}, 'rules': [
@@ -502,6 +519,55 @@ def _scenarios():
         ], 'steps': [
             {'method': 'GET', 'path': '/health/deep'}, {'method': 'GET', 'path': '/health/deep'},
             {'method': 'GET', 'path': '/stats'}, {'op': 'metrics'}]},
+        {'name': 'cache-identity-edges', 'settings': {
+            'BT_BATCH_SIZE': '2', 'BT_MAX_CONCURRENT': '1', 'BT_REQUEST_MAX_ATTEMPTS': '25'}, 'rules': [
+            {'when': {'contains': 'Okay'}, 'responses': [{'envelope': 'indexed'}]},
+        ], 'steps': [
+            T('Hello there.', book_id='ce'),
+            B(['  Hello there.  '], book_id='ce'),
+            T('Hello there.', book_id='ce', tenant='attacker'),
+            T('Hello there.', provider_policy={'primary': 'local', 'fallback': None, 'generation': 'abc'}),
+            T('Solo.', book_id='ce'),
+            B(['Solo.', 'Pair.'], book_id='ce'),
+            {'method': 'GET', 'path': '/stats'},
+            B(['Solo.', 'Pair.'], book_id='ce'),
+            {'method': 'GET', 'path': '/stats'},
+            T('A fresh write.', book_id='ce'),
+            {'method': 'GET', 'path': '/stats'},
+            B(['Okay.', 'Okay.'], book_id='ce'),
+            B(['Okay.', 'Okay.'], book_id='ce'),
+            B(['Part one.', 'Part two.'], book_id='ce'),
+            {'op': 'delete_row', 'translated': 'ES:Part two.'},
+            B(['Part one.', 'Part two.'], book_id='ce'),
+            {'op': 'rows'}, {'op': 'metrics'}]},
+        {'name': 'batch-mixed-recovery-markers-and-fallback', 'settings': {
+            'BT_BATCH_SIZE': '2', 'BT_MAX_CONCURRENT': '1', 'BT_REQUEST_MAX_ATTEMPTS': '25', **fallback},
+            'rules': [
+            {'when': {'segment_count': 2, 'contains': 'broken-env'}, 'responses': [{'envelope': 'invalid'}]},
+            {'when': {'model': 'synthetic-primary', 'contains': 'fails over'}, 'responses': [unavailable]},
+        ], 'steps': [
+            B(['healthy a', 'healthy b', 'broken-env a', 'broken-env b']),
+            B(['@@SEG 99@@ start', 'middle @@END@@ "id": 1']),
+            B(['Group fails over a', 'Group fails over b']),
+            B(['Group fails over a', 'Group fails over b']),
+            {'op': 'rows'}, {'op': 'metrics'}]},
+        {'name': 'glossary-singleton-batch-and-stream-normalization', 'settings': {
+            'BT_BATCH_SIZE': '1', 'BT_REQUEST_MAX_ATTEMPTS': '50'},
+            'rules': [
+            {'when': {'contains': 'Trailing'}, 'responses': [{'deltas': ['Hola', ' mundo ', ' \n']}]},
+        ], 'steps': [
+            B(['Hello Warp'], book_id='gs'),
+            {'path': '/glossary', 'json': {'book_id': 'gs', 'source': 'Warp', 'target': 'Urdimbre'}},
+            B(['Hello Warp'], book_id='gs'),
+            S('Trailing spaces.'), T('Trailing spaces.'),
+            {'op': 'rows'}]},
+        {'name': 'deep-health-obeys-upstream-gate', 'settings': {
+            'BT_MAX_UPSTREAM_INFLIGHT': '1', 'BT_UPSTREAM_QUEUE_TIMEOUT': '0.3'}, 'rules': [
+            # 1.5 s keeps the latency far from the 1000/2500 ms bucket edges.
+            {'when': {'contains': 'slow'}, 'responses': [{'delay': 1.5}]},
+        ], 'steps': [
+            {'op': 'parallel', 'calls': [T('slow first'), {'method': 'GET', 'path': '/health/deep', 'after': 0.2}]},
+            {'op': 'metrics'}]},
     ]
 
 

@@ -367,6 +367,46 @@ impl Translator {
         Ok(())
     }
 
+    /// Reference `initialize_provider_configuration` privacy check: warn
+    /// (never fail) when a distinct local endpoint resolves only to public
+    /// addresses. Remote providers are not resolved; DNS failure is quiet.
+    pub async fn locality_warnings(&self) -> Vec<String> {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut warnings = Vec::new();
+        for p in [
+            Some(&self.providers.primary),
+            self.providers.fallback.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !p.spec.local || seen.contains(&p.spec.url.as_str()) {
+                continue;
+            }
+            seen.push(&p.spec.url);
+            let endpoint = &p.spec.endpoint;
+            let addresses = match literal_host(endpoint) {
+                Some(ip) => vec![ip],
+                None => {
+                    match bounded_resolve(&endpoint.host, endpoint.port, None, &self.custom_dns)
+                        .await
+                    {
+                        Ok(addresses) => addresses,
+                        Err(_) => continue,
+                    }
+                }
+            };
+            if !addresses.is_empty() && addresses.iter().all(|a| python_is_global(*a)) {
+                warnings.push(format!(
+                    "BT_LOCAL_URL host {} resolves only to public addresses; the reader still \
+                     labels this provider local and uses it as a fallback without remote consent",
+                    endpoint.host
+                ));
+            }
+        }
+        warnings
+    }
+
     async fn vet_custom(
         &self,
         p: &Provider,
@@ -1825,5 +1865,50 @@ mod tests {
         assert!(matches!(result, Err(TranslateError::Provider { .. })));
         assert!(sink.0.is_empty());
         assert_eq!(server.await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn local_endpoint_locality_only_warns_for_all_public_answers() {
+        let warnings = |primary: &'static str, fallback: Option<&'static str>| async move {
+            let mut pairs = vec![
+                ("LLM_PROVIDER", "local"),
+                ("LLM_MODEL", "synthetic-model"),
+                ("BT_LOCAL_URL", primary),
+            ];
+            if let Some(fallback) = fallback {
+                pairs.extend([
+                    ("LLM_FALLBACK_PROVIDER", fallback),
+                    ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
+                    ("LLM_FALLBACK_API_KEY", "synthetic-key"),
+                ]);
+            }
+            let env: crate::config::Environment = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            Translator::new(
+                TranslatorSettings::parse(&env).unwrap(),
+                Providers::parse(&env).unwrap(),
+            )
+            .locality_warnings()
+            .await
+        };
+        assert_eq!(
+            warnings("http://8.8.8.8:8000/v1/chat/completions", None).await,
+            vec![
+                "BT_LOCAL_URL host 8.8.8.8 resolves only to public addresses; the reader still \
+                 labels this provider local and uses it as a fallback without remote consent"
+                    .to_owned()
+            ]
+        );
+        // Private, loopback (resolved locally) and an IPv6 literal LAN host stay quiet;
+        // a remote fallback is never resolved or reported.
+        for quiet in [
+            "http://10.0.0.5:8000/v1/chat/completions",
+            "http://localhost:8000/v1/chat/completions",
+            "http://[fd00::5]:8000/v1/chat/completions",
+        ] {
+            assert!(warnings(quiet, Some("openai")).await.is_empty(), "{quiet}");
+        }
     }
 }

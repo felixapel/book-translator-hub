@@ -498,6 +498,8 @@ pub fn provider_from_config(
 pub struct Providers {
     pub primary: Provider,
     pub fallback: Option<Provider>,
+    /// Reference startup warnings raised while resolving the roles.
+    pub startup_warnings: Vec<String>,
 }
 
 impl Providers {
@@ -534,11 +536,18 @@ impl Providers {
             local_url,
         )?;
         let fallback_name = python_lower(get("LLM_FALLBACK_PROVIDER"));
+        let mut startup_warnings = Vec::new();
         let fallback = if fallback_name.is_empty() {
             None
         } else {
             let model = match get("LLM_FALLBACK_MODEL") {
-                "" => primary_model,
+                "" => {
+                    startup_warnings.push(format!(
+                        "LLM_FALLBACK_MODEL not set; reusing primary model '{primary_model}' for \
+                         fallback provider '{fallback_name}' (this may be invalid for that provider)."
+                    ));
+                    primary_model
+                }
                 model => model,
             };
             let fallback = provider_from_config(
@@ -558,7 +567,11 @@ impl Providers {
             }
             Some(fallback)
         };
-        Ok(Self { primary, fallback })
+        Ok(Self {
+            primary,
+            fallback,
+            startup_warnings,
+        })
     }
     pub fn eligible(&self, allow_cloud_fallback: bool) -> Vec<&Provider> {
         let mut providers = vec![&self.primary];
@@ -1094,6 +1107,15 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(both.fallback.as_ref().unwrap().model, "gemma4-12b");
+        assert_eq!(
+            both.startup_warnings,
+            vec![
+                "LLM_FALLBACK_MODEL not set; reusing primary model 'gemma4-12b' for fallback \
+                 provider 'openai' (this may be invalid for that provider)."
+                    .to_owned()
+            ]
+        );
+        assert!(default.startup_warnings.is_empty());
         assert_eq!(both.eligible(false).len(), 1);
         assert_eq!(both.eligible(true).len(), 2);
         assert!(parse(&[("LLM_PROVIDER", "unknown")]).is_err());
