@@ -341,6 +341,13 @@ class SplitEngineSwitchTests(unittest.TestCase):
         sidecar = dict(entries)
         sidecar["./translations.db-wal"] = replace(key, path="./translations.db-wal")
         self.assertEqual(ownership_problems(entries, sidecar), [])
+        lazy = dict(entries)
+        for name in ("./cleanup_token", "./cleanup_token.lock"):
+            lazy[name] = replace(key, path=name)
+        self.assertEqual(ownership_problems(entries, lazy), [])
+        unknown = dict(entries)
+        unknown["./cleanup_token.bak"] = replace(key, path="./cleanup_token.bak")
+        self.assertEqual(ownership_problems(entries, unknown), ["unknown data entry ./cleanup_token.bak"])
 
     def test_cli_requires_the_candidate_acknowledgement_and_confirmation(self):
         env = self.root / "split.env"

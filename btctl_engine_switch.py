@@ -67,6 +67,9 @@ from btctl_unraid import (
 
 
 KNOWN_TABLES = frozenset({"translations_v2", "glossary_v1", "feedback_v1"})
+# Both engines create the /cache/cleanup credential and its lock on first use,
+# so they may appear after a switch; once present they keep their bytes.
+_LAZY_ENTRIES = frozenset({"cleanup_token", "cleanup_token.lock"})
 _SIDECARS = ("-wal", "-shm", "-journal")
 _PATH_RE = re.compile(r"^\.(/[A-Za-z0-9._-]+)*$")
 _SPLIT_ARTIFACTS = (
@@ -148,7 +151,8 @@ def ownership_problems(before: dict[str, Entry], after: dict[str, Entry]) -> lis
             continue
         old, new = before.get(path), after.get(path)
         if old is None:
-            problems.append(f"unknown data entry {path}")
+            if path.rsplit("/", 1)[-1] not in _LAZY_ENTRIES:
+                problems.append(f"unknown data entry {path}")
             continue
         if new is None:
             problems.append(f"data entry {path} is missing")
