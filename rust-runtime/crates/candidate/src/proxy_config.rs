@@ -706,12 +706,8 @@ fn resolver_addresses(resolv_conf: &Path) -> Vec<String> {
         }
         match ip_address(&fields[1]) {
             Some((IpAddr::V6(_), true)) | None => {}
-            Some((address @ IpAddr::V6(v6), false)) => {
-                // Python 3.11.15 prints IPv4-mapped addresses in dotted form.
-                let text = v6
-                    .to_ipv4_mapped()
-                    .map_or_else(|| python_compressed(address), |v4| format!("::ffff:{v4}"));
-                addresses.push(format!("[{text}]"));
+            Some((address @ IpAddr::V6(_), false)) => {
+                addresses.push(format!("[{}]", python_compressed(address)));
             }
             Some((address, _)) => addresses.push(address.to_string()),
         }

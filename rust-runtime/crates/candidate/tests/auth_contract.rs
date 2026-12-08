@@ -98,3 +98,24 @@ fn cwa_cookie_user_matches_reference_decoding() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn compressed_address_text_matches_python_3_11_15() {
+    // Observed with the frozen reference interpreter (ipaddress .compressed).
+    for (input, expected) in [
+        ("::ffff:192.0.2.1", "::ffff:192.0.2.1"),
+        ("::ffff:c000:201", "::ffff:192.0.2.1"),
+        ("::192.0.2.1", "::c000:201"),
+        ("64:ff9b::192.0.2.1", "64:ff9b::c000:201"),
+        ("::ffff:0:192.0.2.1", "::ffff:0:c000:201"),
+        ("2001:db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"),
+        ("192.0.2.1", "192.0.2.1"),
+    ] {
+        let address: std::net::IpAddr = input.parse().unwrap();
+        assert_eq!(
+            bth_candidate::auth::python_compressed(address),
+            expected,
+            "{input}"
+        );
+    }
+}

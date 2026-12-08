@@ -187,11 +187,15 @@ pub fn python_ip_network(text: &str) -> Option<IpNet> {
     IpNet::new(address, prefix).ok().map(|net| net.trunc())
 }
 
-/// `ipaddress` `.compressed` text: IPv6 always in hextets (3.11).
+/// `ipaddress` `.compressed` text. Python 3.11.15 prints IPv4-mapped
+/// addresses in dotted form; every other IPv6 address in hextets.
 pub fn python_compressed(address: IpAddr) -> String {
     match address {
         IpAddr::V4(v4) => v4.to_string(),
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return format!("::ffff:{v4}");
+            }
             let groups = v6.segments();
             let (mut best, mut best_len, mut run, mut run_len) = (0, 0, 0, 0);
             for (i, group) in groups.iter().enumerate() {

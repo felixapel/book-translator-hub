@@ -573,6 +573,72 @@ rustls with the bundled webpki root set.
   public custom endpoints and TLS trust behavior are external gates and are
   not implied by the loopback corpus.
 
+### M4 authentication, session and proxy-trust candidate
+
+M4 requires `BT_CANDIDATE_AUTH=isolated-m4` on top of the isolated M2
+storage opt-in. Only then does the candidate accept the reference
+`BT_AUTH_MODE` values (`token`, `cwa_session`, `reader_session` for CWA and
+Kavita, `forwarded`, `disabled`), the `BT_CWA_*`, `BT_READER_*`,
+`BT_SESSION_*` and forwarded-identity settings, `BT_PUBLIC_ORIGIN`, and the
+proxy-trust settings (`BT_TRUST_PROXY`, `BT_TRUSTED_PROXIES`,
+`BT_TRUSTED_PROXY_HOST`, `BT_IDENTITY_TRUSTED_PROXIES`). It also serves the
+reader-session `/session` exchange. Without the opt-in, the M1 token-only
+parser, its messages and the proxy-trust rejection are unchanged. `DB_PATH`,
+`BT_CACHE_DIR`, `BT_DATA_DIR`, `BT_STATE_DIR` and `BT_SESSION_KEY_PATH`
+stay rejected. The CWA tenant key, the reader-session keys and the persisted
+cleanup/operator credential live in the private candidate data root.
+
+The request hook order follows the reference:
+
+1. exact-`Origin` CSRF check for unsafe methods in browser modes;
+2. authentication admission keyed by the trusted client address;
+3. the CWA binding and authentication;
+4. the authenticated rate key;
+5. API admission;
+6. credentialed CORS only in the two cookie modes.
+
+`/cache/cleanup` and `/health/deep` use `BT_API_TOKEN`, or else one persisted
+token created under an exclusive file lock. Browser-mode translation
+requests without a provider-policy binding are stale (409).
+
+- The [M4 vector corpus](../../tests/parity/fixtures/reference-m4-vectors.json)
+  records the frozen Python 3.11 `SimpleCookie` selection, the reader-session
+  cookie parser and the unverified CWA cookie payload decoder over
+  generated synthetic inputs. `rust-runtime/crates/candidate/tests/auth_contract.rs`
+  replays it; `python -m tools.parity.m4_vectors --check` re-observes the
+  reference.
+- The [M4 scenario corpus](../../tests/parity/fixtures/reference-m4-scenarios.json)
+  drives both engines against one scripted loopback authority with seeded
+  synthetic keys and source-bound loopback clients. It compares statuses,
+  bodies, selected headers, Set-Cookie shape, every authority probe's
+  forwarded headers, cache tenant hashes and admission outcomes. Coverage:
+  - token and disabled modes;
+  - forwarded identity, with exact peers and custom headers;
+  - CWA stable tenants, probe selection, authority failures, cache and proxy
+    binding;
+  - the reader-session CWA lifecycle and Kavita credentials;
+  - trusted-network, legacy and host-alias proxy trust;
+  - authentication in-flight admission.
+
+  The authority listens on fixed port 47391 because subjects include the
+  authority URL. Re-observe the reference with
+  `python -m tools.parity.m4_scenarios --check`, and replay the candidate with
+  `python3 -m tools.parity.m4_scenarios --candidate rust-runtime/target/release/bth-candidate`.
+  Both run in the CI scripts.
+- Documented adaptations:
+  - reader-session keys are created only after the configuration validates;
+  - authority URLs containing tab, CR or LF, non-ASCII or whitespace hosts,
+    or bracketed non-IPv6 hosts are rejected;
+  - non-finite numbers, excessive nesting and lone surrogates in authority
+    or cookie JSON are rejected;
+  - authority probes send no `Accept-Encoding` and no keep-alive;
+  - IP-literal authorities skip the resolver slots;
+  - candidate-root key and credential files are owner-only (0600); the
+    reference's operator-group mode is not supported.
+- Physical proxy, browser, reader-plugin and Unraid acceptance stay external
+  gates. The loopback corpora prove neither a deployed proxy topology nor a
+  real CWA or Kavita authority.
+
 ### M4 proxy renderer candidate
 
 `bth_candidate::proxy_config` and the `bth-proxy-config` binary are a
