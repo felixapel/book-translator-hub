@@ -7,6 +7,15 @@ cd "$(dirname "$0")/.."
 SMOKE_IMAGE="${1:?usage: admin-abi-smoke.sh IMAGE PREFIX}"
 SMOKE_PREFIX="${2:?usage: admin-abi-smoke.sh IMAGE PREFIX}"
 [[ "$SMOKE_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,48}$ ]] || exit 64
+# Only the runtime image is used here; FIXTURE_IMAGE is accepted for a uniform
+# CI call but no Python fixture is needed. ENGINE selects the legacy comparison.
+ENGINE="$(docker image inspect "$SMOKE_IMAGE" \
+    --format '{{with .Config.Labels}}{{index . "io.book-translator.engine"}}{{end}}')"
+ENGINE="${ENGINE:-python}"
+case "$ENGINE" in
+    python|rust) ;;
+    *) echo "unsupported runtime engine label: $ENGINE" >&2; exit 64 ;;
+esac
 
 CONTAINER="${SMOKE_PREFIX}-admin"
 WORK_DIR=""
@@ -35,7 +44,7 @@ docker run -d --name "$CONTAINER" --network none --read-only --tmpfs /tmp \
     -e BT_ROLE=api -e BT_AUTH_MODE=token -e BT_API_TOKEN=admin-abi-smoke-synthetic-token \
     "$SMOKE_IMAGE" >/dev/null
 
-python3 - "$SMOKE_IMAGE" "$CONTAINER" "$DATA_DIR" "$WORK_DIR/split" "$(cat VERSION)" <<'PY'
+python3 - "$SMOKE_IMAGE" "$CONTAINER" "$DATA_DIR" "$WORK_DIR/split" "$(cat VERSION)" "$ENGINE" <<'PY'
 import subprocess
 import sys
 import time
@@ -43,15 +52,20 @@ from pathlib import Path
 
 from btctl_docker import DockerCLI, DockerCommandError, runtime_image_contract
 
-image, container, data, split, version = sys.argv[1:]
+image, container, data, split, version, engine = sys.argv[1:]
 data, split = Path(data), Path(split)
 legacy = DockerCLI()
 admin = DockerCLI()
 inspected = admin.inspect_image(image)
-assert runtime_image_contract(inspected["Config"]["Labels"]) == ("python", ("1",))
+assert runtime_image_contract(inspected["Config"]["Labels"]) == (engine, ("1",))
 running = admin.inspect_container(container)
 assert running["Image"] == inspected["Id"]
 assert container in admin._admin_containers and admin._admin_image(image) == inspected["Id"]
+if engine == "rust":
+    # The frozen legacy argv runs Python inside the image; the rust image has
+    # none, so the legacy comparison is skipped and every call below goes
+    # through bt-admin ABI 1 (the label-selected path).
+    legacy = admin
 
 for docker in (legacy, admin):
     docker.probe_image_version(image, version)
@@ -111,5 +125,6 @@ for docker in (legacy, admin):
         pass
     else:
         raise SystemExit("a 200 response passed the auth probe")
-print("legacy and bt-admin ABI 1 commands agree on the built image")
+print("legacy and bt-admin ABI 1 commands agree on the built image"
+      if engine == "python" else "bt-admin ABI 1 commands pass on the rust image")
 PY

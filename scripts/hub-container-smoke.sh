@@ -6,6 +6,22 @@ SMOKE_IMAGE="${1:?usage: hub-container-smoke.sh IMAGE PREFIX}"
 SMOKE_PREFIX="${2:?usage: hub-container-smoke.sh IMAGE PREFIX}"
 [[ "$SMOKE_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,48}$ ]] || exit 64
 
+# FIXTURE_IMAGE hosts only Python fixtures and helpers (reader and provider
+# stubs, file-preparing one-shots); every role under test runs SMOKE_IMAGE.
+# ENGINE comes from the image label and selects the few engine-specific checks.
+FIXTURE_IMAGE="${FIXTURE_IMAGE:-$SMOKE_IMAGE}"
+ENGINE="$(docker image inspect "$SMOKE_IMAGE" \
+    --format '{{with .Config.Labels}}{{index . "io.book-translator.engine"}}{{end}}')"
+ENGINE="${ENGINE:-python}"
+case "$ENGINE" in
+    python|rust) ;;
+    *) echo "unsupported runtime engine label: $ENGINE" >&2; exit 64 ;;
+esac
+if [ "$ENGINE" = rust ] && [ "$FIXTURE_IMAGE" = "$SMOKE_IMAGE" ]; then
+    echo "FIXTURE_IMAGE must name a Python fixture image for the rust engine" >&2
+    exit 64
+fi
+
 HUB_CONTAINER="${SMOKE_PREFIX}-hub"
 CWA_CONTAINER="${SMOKE_PREFIX}-cwa"
 KAVITA_CONTAINER="${SMOKE_PREFIX}-kavita"
@@ -38,7 +54,7 @@ docker run --rm --user 0:0 --entrypoint /bin/sh \
     "$SMOKE_IMAGE" -c 'chown 101:102 /data && chmod 0700 /data'
 docker run --rm --network none --user 101:102 --entrypoint python \
     --mount "type=bind,src=${DATA_DIR},dst=/data" \
-    "$SMOKE_IMAGE" -c 'from pathlib import Path
+    "$FIXTURE_IMAGE" -c 'from pathlib import Path
 root=Path("/data")
 for name,byte in (("cwa",b"c"),("kavita",b"k")):
     directory=root/name;directory.mkdir(mode=0o700)
@@ -54,12 +70,12 @@ sandbox=(
 docker run -d --name "$CWA_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
     --mount "type=bind,src=$(pwd)/tests/python/test_cwa_strong_fixture.py,dst=/fixture.py,readonly" \
-    --entrypoint python "$SMOKE_IMAGE" /fixture.py >/dev/null
+    --entrypoint python "$FIXTURE_IMAGE" /fixture.py >/dev/null
 docker run -d --name "$KAVITA_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
     --mount "type=bind,src=$(pwd)/tests/python/test_kavita_auth_fixture.py,dst=/fixture.py,readonly" \
     -e KAVITA_FIXTURE_VERSION=0.9.1.4 \
-    --entrypoint python "$SMOKE_IMAGE" /fixture.py >/dev/null
+    --entrypoint python "$FIXTURE_IMAGE" /fixture.py >/dev/null
 
 docker run -d --name "$HUB_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
@@ -121,24 +137,36 @@ docker exec "$HUB_CONTAINER" test -f /app/data/cwa/reader_session_key
 docker exec "$HUB_CONTAINER" test -f /app/data/kavita/reader_session_key
 test "$(docker exec "$HUB_CONTAINER" stat -c %a /app/data/cwa/reader_session_key)" = 600
 test "$(docker exec "$HUB_CONTAINER" stat -c %a /app/data/kavita/reader_session_key)" = 600
-docker exec "$HUB_CONTAINER" python -c \
-    'from pathlib import Path
-assert Path("/app/data/cwa/reader_session_key").read_bytes()==b"c"*32
-assert Path("/app/data/kavita/reader_session_key").read_bytes()==b"k"*32'
+# The pre-seeded keys must be adopted byte-for-byte (host-side exact compare).
+docker exec "$HUB_CONTAINER" cat /app/data/cwa/reader_session_key \
+    | cmp -s - <(head -c 32 /dev/zero | tr '\0' c)
+docker exec "$HUB_CONTAINER" cat /app/data/kavita/reader_session_key \
+    | cmp -s - <(head -c 32 /dev/zero | tr '\0' k)
 docker exec "$HUB_CONTAINER" grep -q '\$bt_cwa_session_cookie' /tmp/nginx/proxy-cwa.conf
 docker exec "$HUB_CONTAINER" grep -q '\$bt_kavita_session_cookie' /tmp/nginx/proxy-kavita.conf
 
-docker exec "$HUB_CONTAINER" python -c \
-    'import os; p=[]
-for name in os.listdir("/proc"):
-    if name.isdecimal():
-        try:
-            cmd=open(f"/proc/{name}/cmdline","rb").read()
-            status=open(f"/proc/{name}/status",encoding="utf-8").read()
-        except OSError: continue
-        parent=next((line.split()[1] for line in status.splitlines() if line.startswith("PPid:")),"")
-        if b"127.0.0.1:8391" in cmd and parent=="1": p.append(int(name))
-assert len(p)==1; os.kill(p[0], 15)'
+# Fail-fast supervision: terminate the CWA reader API, a direct child of the
+# supervisor (PID 1); the whole container must then exit. Selection is without
+# Python in the runtime: the v2 reader is gunicorn bound to 127.0.0.1:8391, the
+# rust reader is `/app/bth-candidate serve` whose environment carries PORT=8391.
+docker exec "$HUB_CONTAINER" sh -c '
+engine=$1; found=""; count=0
+for dir in /proc/[0-9]*; do
+    pid=${dir#/proc/}
+    cmd=$(tr "\0" " " <"$dir/cmdline" 2>/dev/null) || continue
+    ppid=$(sed -n "s/^PPid:[[:space:]]*//p" "$dir/status" 2>/dev/null) || continue
+    [ "$ppid" = 1 ] || continue
+    if [ "$engine" = python ]; then
+        case "$cmd" in *127.0.0.1:8391*) ;; *) continue ;; esac
+    else
+        case "$cmd" in "/app/bth-candidate serve"*) ;; *) continue ;; esac
+        tr "\0" "\n" <"$dir/environ" 2>/dev/null | grep -qx PORT=8391 || continue
+    fi
+    found="$found $pid"
+    count=$((count + 1))
+done
+[ "$count" = 1 ] || exit 1
+kill -TERM $found' sh "$ENGINE"
 for _ in $(seq 1 20); do
     [ "$(docker inspect "$HUB_CONTAINER" --format '{{.State.Status}}')" = exited ] && break
     sleep 1
