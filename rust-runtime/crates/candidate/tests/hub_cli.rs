@@ -1,8 +1,11 @@
 //! The `bth-hub` binary's startup contract that needs no container paths.
-use std::process::{Command, Output};
+use std::process::Output;
+
+#[path = "support/unprivileged.rs"]
+mod unprivileged;
 
 fn hub(args: &[&str], environment: &[(&str, &str)]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_bth-hub"))
+    unprivileged::command(env!("CARGO_BIN_EXE_bth-hub"))
         .args(args)
         .env_clear()
         .envs(environment.iter().copied())

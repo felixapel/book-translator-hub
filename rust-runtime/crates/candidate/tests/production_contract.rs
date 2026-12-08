@@ -14,6 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/unprivileged.rs"]
+mod unprivileged;
+
 const BIN: &str = env!("CARGO_BIN_EXE_bth-candidate");
 const ADMIN: &str = env!("CARGO_BIN_EXE_bt-admin");
 const NETWORKS: &str = include_str!("../../../../tests/parity/fixtures/reference-m5-networks.json");
@@ -28,8 +31,11 @@ impl Scratch {
         ));
         fs::create_dir(&base).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        unprivileged::own(&base);
         let data = base.join("data");
         fs::create_dir(&data).unwrap();
+        unprivileged::own(&data);
+        // After the chown, which clears the setgid bit.
         fs::set_permissions(&data, fs::Permissions::from_mode(mode)).unwrap();
         Self(base)
     }
@@ -83,7 +89,7 @@ fn production_env(data: &Path, port: u16) -> Environment {
 }
 
 fn command(program: &str, env: &Environment) -> Command {
-    let mut command = Command::new(program);
+    let mut command = unprivileged::command(program);
     command
         .env_clear()
         .envs(env)
@@ -288,7 +294,7 @@ fn check_networks_matches_reference_ipaddress() {
     assert!(cases.len() >= 40);
     for case in cases {
         let value = case["value"].as_str().unwrap();
-        let out = Command::new(BIN)
+        let out = unprivileged::command(BIN)
             .env_clear()
             .args(["check-networks", value])
             .output()
@@ -338,7 +344,7 @@ fn http_server(status: u16, body: &'static str) -> u16 {
 }
 
 fn healthcheck(env: &[(&str, String)]) -> Option<i32> {
-    let mut command = Command::new(BIN);
+    let mut command = unprivileged::command(BIN);
     command.env_clear().arg("healthcheck");
     for (name, value) in env {
         command.env(name, value);
@@ -389,7 +395,7 @@ fn provider_env(port: u16) -> Vec<(&'static str, String)> {
 }
 
 fn probe_providers(program: &str, args: &[&str], env: &[(&str, String)]) -> Option<i32> {
-    let mut command = Command::new(program);
+    let mut command = unprivileged::command(program);
     command.env_clear().args(args);
     for (name, value) in env {
         command.env(name, value);
