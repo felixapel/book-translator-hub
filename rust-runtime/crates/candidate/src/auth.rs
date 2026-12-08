@@ -725,6 +725,16 @@ pub(crate) async fn read_bounded_json(
     limit: usize,
     deadline: Instant,
 ) -> Result<Value, BodyError> {
+    let payload = read_bounded_body(response, limit, deadline).await?;
+    serde_json::from_slice(&payload).map_err(|_| BodyError::NotJson)
+}
+
+/// The bounded body bytes of `_read_bounded_json`, before JSON decoding.
+pub(crate) async fn read_bounded_body(
+    response: &mut dyn AuthorityResponse,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Vec<u8>, BodyError> {
     if let Some(declared) = response.header("content-length") {
         let declared = python_strip(&declared);
         if !declared.is_empty() {
@@ -749,7 +759,7 @@ pub(crate) async fn read_bounded_json(
     if Instant::now() >= deadline {
         return Err(BodyError::Unavailable);
     }
-    serde_json::from_slice(&payload).map_err(|_| BodyError::NotJson)
+    Ok(payload)
 }
 
 pub(crate) fn json_media_type(response: &dyn AuthorityResponse) -> bool {

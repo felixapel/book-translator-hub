@@ -5966,12 +5966,10 @@ fn unsafe_tenant_key_fails_closed_without_rewriting_it() {
     assert_eq!(fs::read(&tenant_path).unwrap(), b"short");
 }
 
-/// Known parity gap, kept as an ignored test so it cannot be forgotten: the
-/// reference accepts any positive JSON integer (`isinstance(id, int)`),
-/// including ones beyond 64 bits; the shared `read_bounded_json` hands the
-/// broker a `serde_json::Value` that has already rounded those to a float.
+/// The reference accepts any positive JSON integer (`isinstance(id, int)`),
+/// including ones beyond 64 bits, and raises a plain `ValueError` (so the
+/// authority is unavailable) past its 4300-digit conversion limit.
 #[tokio::test]
-#[ignore = "gap: Kavita account ids above u64::MAX need raw digits from auth.rs read_bounded_json"]
 async fn kavita_account_id_beyond_u64_is_accepted_like_the_reference() {
     let rig = Rig::with(Base::Kavita, &[], |_, _| {
         Act::Respond(Fake::json(
@@ -5983,4 +5981,26 @@ async fn kavita_account_id_beyond_u64_is_accepted_like_the_reference() {
         rig.subject_of(&format!("__Host-bt-session={}", token_of(&issue))),
         "reader-session:kavita:b5b1d996cdb9030b0883480da82f481f081b7aec876e5f3c560418da36b94733"
     );
+}
+
+/// Documented adaptation: `serde_json` rejects numbers beyond the f64 range
+/// (about 309 digits) as malformed JSON, where Python accepts any integer up
+/// to its 4300-digit conversion limit.
+#[tokio::test]
+async fn kavita_account_ids_beyond_the_f64_range_are_rejected() {
+    for (digits, accepted) in [(300, true), (400, false)] {
+        let body = format!(
+            r#"{{"id":{},"kavitaVersion":"0.9.0.2"}}"#,
+            "1".repeat(digits)
+        );
+        let rig = Rig::with(Base::Kavita, &[], move |_, _| {
+            Act::Respond(Fake::json(&body))
+        });
+        let result = rig.bearer_result().await;
+        if accepted {
+            assert!(result.is_ok(), "{digits}");
+        } else {
+            assert!(matches!(result, Err(BrokerError::Rejected)), "{digits}");
+        }
+    }
 }

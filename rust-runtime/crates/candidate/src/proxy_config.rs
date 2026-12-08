@@ -213,7 +213,7 @@ struct Origin {
     port: Option<u32>,
 }
 
-fn check_bracketed_host(host: &str) -> Result<(), ()> {
+pub(crate) fn check_bracketed_host(host: &str) -> Result<(), ()> {
     if let Some(rest) = host.strip_prefix('v') {
         let hex = rest.chars().take_while(char::is_ascii_hexdigit).count();
         let tail = &rest[hex..];

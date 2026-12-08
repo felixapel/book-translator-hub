@@ -3,9 +3,8 @@
 //! opaque five-minute cookie whose record holds no upstream credential.
 use crate::{
     auth::{
-        AuthorityClient, Binding, BodyError, authority_endpoint, constant_eq, hmac_sha256,
-        json_media_type, positive_int, python_compressed, python_ip, read_bounded_json,
-        wsgi_header,
+        AuthorityClient, Binding, authority_endpoint, constant_eq, hmac_sha256, json_media_type,
+        positive_int, python_compressed, python_ip, read_bounded_body, wsgi_header,
     },
     config::{ConfigError, Environment},
     cookies::{cookie_name_ok, cwa_cookie_user, reader_cookie_header},
@@ -58,9 +57,6 @@ fn clean_origin(value: &str) -> Result<(String, bool), ConfigError> {
         return Err(ConfigError("BT_PUBLIC_ORIGIN must be one clean origin"));
     }
     let shape = ConfigError("BT_PUBLIC_ORIGIN must be one http(s) origin");
-    if !netloc_valid(value) {
-        return Err(shape);
-    }
     let parts = crate::provider::urlsplit(value).map_err(|_| shape.clone())?;
     let host = parts.hostname.clone().ok_or(shape.clone())?;
     if value.contains('[') && !matches!(python_ip(&host), Some(IpAddr::V6(_))) {
@@ -113,38 +109,13 @@ fn python_loopback(ip: IpAddr) -> bool {
     }
 }
 
-/// `ValueError` cases of Python 3.11.15 `urlsplit(...).port` that the shared
-/// URL parser accepts: data before `[` or between `]` and the port delimiter,
-/// an empty bracketed host, and an unbracketed port that is not all ASCII
-/// digits (so a second `:` is never folded into the host).
-fn netloc_valid(url: &str) -> bool {
-    let scheme_end = url.find(':').filter(|&i| {
-        url[..i]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic())
-            && url[..i]
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    });
-    let rest = scheme_end.map_or(url, |i| &url[i + 1..]);
-    let Some(after) = rest.strip_prefix("//") else {
-        return true;
-    };
-    let netloc = &after[..after.find(['/', '?', '#']).unwrap_or(after.len())];
-    let hostinfo = netloc.rsplit('@').next().unwrap_or("");
-    if netloc.contains('[') && netloc.contains(']') {
-        let Some((before, bracketed)) = hostinfo.split_once('[') else {
-            return true;
-        };
-        let (host, after_bracket) = bracketed.split_once(']').unwrap_or((bracketed, ""));
-        return before.is_empty()
-            && !host.is_empty()
-            && (after_bracket.is_empty() || after_bracket.starts_with(':'));
-    }
-    hostinfo
-        .split_once(':')
-        .is_none_or(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()))
+/// The raw `id` member of a JSON object when it is a positive integer
+/// literal beyond `u64`, which `serde_json` would round to a float.
+fn json_integer_text(body: &[u8]) -> Option<String> {
+    let members: std::collections::HashMap<String, Box<serde_json::value::RawValue>> =
+        serde_json::from_slice(body).ok()?;
+    let text = members.get("id")?.get();
+    (text.bytes().all(|b| b.is_ascii_digit()) && !text.starts_with('0')).then(|| text.to_owned())
 }
 
 /// `proxy.header_contract.session_cookie_name`.
@@ -226,25 +197,21 @@ impl BrokerSettings {
                 "BT_READER_AUTH_URL must target exact /ajax/emailstat",
             )
         };
-        let endpoint = (if netloc_valid(&auth_url) {
-            authority_endpoint(&auth_url, path)
-        } else {
-            Err(true)
-        })
-        .and_then(|e| {
-            if auth_url == python_strip(&auth_url) {
-                Ok(e)
-            } else {
-                Err(false)
-            }
-        })
-        .map_err(|raised| {
-            ConfigError(if raised {
-                "BT_READER_AUTH_URL is invalid"
-            } else {
-                message
+        let endpoint = authority_endpoint(&auth_url, path)
+            .and_then(|e| {
+                if auth_url == python_strip(&auth_url) {
+                    Ok(e)
+                } else {
+                    Err(false)
+                }
             })
-        })?;
+            .map_err(|raised| {
+                ConfigError(if raised {
+                    "BT_READER_AUTH_URL is invalid"
+                } else {
+                    message
+                })
+            })?;
         let (public_origin, secure_cookie) = clean_origin(&get("BT_PUBLIC_ORIGIN", ""))?;
         let cookie_name = session_cookie_name(&get("BT_SESSION_COOKIE_NAME", ""), secure_cookie)?;
         let max_entries = positive_int(
@@ -346,17 +313,6 @@ pub(crate) fn token_urlsafe32() -> String {
     out
 }
 
-/// `ipaddress` `.compressed` (Python 3.11.15): IPv6 in hextets, except that
-/// an IPv4-mapped address keeps a dotted-quad tail.
-fn compressed_address(ip: IpAddr) -> String {
-    match ip {
-        IpAddr::V6(v6) => v6
-            .to_ipv4_mapped()
-            .map_or_else(|| python_compressed(ip), |v4| format!("::ffff:{v4}")),
-        IpAddr::V4(_) => python_compressed(ip),
-    }
-}
-
 /// `_binding_parts`: compressed address bytes and tagged user agent.
 fn binding_parts(binding: &Binding) -> Result<(Vec<u8>, Vec<u8>), BrokerError> {
     let address = &binding.remote_addr;
@@ -368,7 +324,7 @@ fn binding_parts(binding: &Binding) -> Result<(Vec<u8>, Vec<u8>), BrokerError> {
         return Err(BrokerError::Rejected);
     }
     let ip = python_ip(address).ok_or(BrokerError::Rejected)?;
-    let address = compressed_address(ip).into_bytes();
+    let address = python_compressed(ip).into_bytes();
     let agent = match &binding.user_agent {
         None => vec![0],
         Some(agent) => {
@@ -577,16 +533,14 @@ impl Broker {
         if !json_media_type(response.as_ref()) {
             return Err(BrokerError::Rejected);
         }
-        let payload = match read_bounded_json(
-            response.as_mut(),
-            self.settings.max_response,
-            deadline,
-        )
-        .await
+        let body = match read_bounded_body(response.as_mut(), self.settings.max_response, deadline)
+            .await
         {
-            Ok(payload) => payload,
-            Err(BodyError::NotJson) => return Err(BrokerError::Rejected),
-            Err(BodyError::Unavailable) => return unavailable,
+            Ok(body) => body,
+            Err(_) => return unavailable,
+        };
+        let Ok(payload) = serde_json::from_slice::<Value>(&body) else {
+            return Err(BrokerError::Rejected);
         };
         if self.settings.reader_type == "cwa" {
             let Value::Array(items) = &payload else {
@@ -602,12 +556,12 @@ impl Broker {
             return Ok(crate::auth::opaque_sha256(&credential.1));
         }
         let object = payload.as_object().ok_or(BrokerError::Rejected)?;
-        // A positive JSON integer (never a bool or float).
-        let id = object
-            .get("id")
-            .and_then(Value::as_u64)
-            .filter(|id| *id > 0)
-            .map(|id| id.to_string());
+        // A positive JSON integer (never a bool or float), of any size.
+        let id = match object.get("id") {
+            Some(Value::Number(n)) if n.is_f64() => json_integer_text(&body),
+            Some(value) => value.as_u64().filter(|id| *id > 0).map(|id| id.to_string()),
+            None => None,
+        };
         let version_ok = object.get("kavitaVersion")
             == Some(&Value::String(self.settings.reader_version.clone()));
         match id {

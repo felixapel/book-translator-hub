@@ -191,14 +191,21 @@ pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
             }
             None => netloc,
         };
-        let (host, port_text) = if let Some(stripped) = hostinfo.strip_prefix('[') {
-            let (inside, after) = stripped.split_once(']').ok_or(())?;
-            (inside, after.strip_prefix(':'))
-        } else {
-            match hostinfo.rsplit_once(':') {
+        // `_check_bracketed_netloc` (3.11.15) then `_hostinfo`: the port is
+        // everything after the first colon, so `h:1:2` has no valid port.
+        let (host, port_text) = match hostinfo.split_once('[') {
+            Some((before, bracketed)) => {
+                let (inside, after) = bracketed.split_once(']').ok_or(())?;
+                if !before.is_empty() || !(after.is_empty() || after.starts_with(':')) {
+                    return Err(());
+                }
+                crate::proxy_config::check_bracketed_host(inside)?;
+                (inside, after.strip_prefix(':'))
+            }
+            None => match hostinfo.split_once(':') {
                 Some((h, p)) => (h, Some(p)),
                 None => (hostinfo, None),
-            }
+            },
         };
         if let Some(text) = port_text.filter(|p| !p.is_empty()) {
             if !text.bytes().all(|b| b.is_ascii_digit()) {
@@ -225,9 +232,10 @@ pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
     })
 }
 
-fn exact_endpoint(url: &str, schemes: &[&str]) -> Result<Endpoint, ()> {
-    let parts = urlsplit(url)?;
-    let host = parts.hostname.as_ref().ok_or(())?;
+/// `Err(true)`: `urlsplit`/`.port` raised `ValueError`; `Err(false)`: shape.
+fn exact_endpoint(url: &str, schemes: &[&str]) -> Result<Endpoint, bool> {
+    let parts = urlsplit(url).map_err(|()| true)?;
+    let host = parts.hostname.as_ref().ok_or(false)?;
     if !schemes.contains(&parts.scheme.as_str())
         || parts.has_userinfo
         || parts.has_query
@@ -235,7 +243,7 @@ fn exact_endpoint(url: &str, schemes: &[&str]) -> Result<Endpoint, ()> {
         || parts.path != "/v1/chat/completions"
         || parts.port == Some(0)
     {
-        return Err(());
+        return Err(false);
     }
     let scheme = if parts.scheme == "https" {
         Scheme::Https
@@ -313,11 +321,17 @@ pub fn python_is_global(address: IpAddr) -> bool {
 }
 
 /// Validate a custom endpoint's syntax; DNS vetting is performed per attempt.
-pub(crate) fn custom_endpoint_shape(endpoint: &str) -> Result<Endpoint, ()> {
+pub(crate) fn custom_endpoint_shape(endpoint: &str) -> Result<Endpoint, ProviderConfigError> {
     if endpoint != python_strip(endpoint) {
-        return Err(());
+        return Err(ProviderConfigError::CustomEndpointUnclean);
     }
-    exact_endpoint(endpoint, &["https"])
+    exact_endpoint(endpoint, &["https"]).map_err(|invalid| {
+        if invalid {
+            ProviderConfigError::CustomEndpointInvalid
+        } else {
+            ProviderConfigError::CustomEndpoint
+        }
+    })
 }
 
 /// IP-literal hosts are checked without DNS.
@@ -350,7 +364,10 @@ pub enum ProviderConfigError {
     LocalKey,
     MissingKey,
     LocalUrl,
+    LocalUrlInvalid,
     CustomEndpoint,
+    CustomEndpointUnclean,
+    CustomEndpointInvalid,
     Unknown,
     Duplicate,
 }
@@ -365,6 +382,13 @@ impl From<ProviderConfigError> for ConfigError {
             ProviderConfigError::LocalKey => "local provider forbids an API key",
             ProviderConfigError::MissingKey => "LLM provider requires an API key",
             ProviderConfigError::LocalUrl => "BT_LOCAL_URL must target exact /v1/chat/completions",
+            ProviderConfigError::LocalUrlInvalid => "BT_LOCAL_URL must be one valid URL",
+            ProviderConfigError::CustomEndpointUnclean => {
+                "LLM custom endpoint must be one clean URL"
+            }
+            ProviderConfigError::CustomEndpointInvalid => {
+                "LLM custom endpoint must be one valid URL"
+            }
             ProviderConfigError::CustomEndpoint => {
                 "LLM custom endpoint must be public HTTPS with exact /v1/chat/completions path"
             }
@@ -446,8 +470,7 @@ pub fn provider_from_config(
         if !api_key.is_empty() || custom_key.is_empty() {
             return Err(ProviderConfigError::CustomKey);
         }
-        let endpoint = custom_endpoint_shape(input.custom_endpoint)
-            .map_err(|_| ProviderConfigError::CustomEndpoint)?;
+        let endpoint = custom_endpoint_shape(input.custom_endpoint)?;
         let digest = sha256_hex(input.custom_endpoint.as_bytes());
         return Ok(Provider {
             spec: ProviderSpec {
@@ -469,7 +492,13 @@ pub fn provider_from_config(
         named_endpoint(input.name, local_url).ok_or(ProviderConfigError::Unknown)?;
     let local = input.name == "local";
     let endpoint = if local {
-        exact_endpoint(&url, &["http", "https"]).map_err(|_| ProviderConfigError::LocalUrl)?
+        exact_endpoint(&url, &["http", "https"]).map_err(|invalid| {
+            if invalid {
+                ProviderConfigError::LocalUrlInvalid
+            } else {
+                ProviderConfigError::LocalUrl
+            }
+        })?
     } else {
         fixed_endpoint(&url)
     };
@@ -980,6 +1009,71 @@ mod tests {
     }
 
     #[test]
+    fn url_value_errors_keep_the_reference_messages() {
+        // Observed from the frozen reference `_provider_spec('local')` and
+        // `_validate_custom_endpoint` (Python 3.11.15).
+        let local = |url: &str| {
+            exact_endpoint(url, &["http", "https"])
+                .map(|_| ())
+                .map_err(|invalid| {
+                    ConfigError::from(if invalid {
+                        ProviderConfigError::LocalUrlInvalid
+                    } else {
+                        ProviderConfigError::LocalUrl
+                    })
+                    .0
+                })
+        };
+        for (url, message) in [
+            (
+                "http://h:1:2/v1/chat/completions",
+                "BT_LOCAL_URL must be one valid URL",
+            ),
+            (
+                "http://h:70000/v1/chat/completions",
+                "BT_LOCAL_URL must be one valid URL",
+            ),
+            (
+                "http://[127.0.0.1]/v1/chat/completions",
+                "BT_LOCAL_URL must be one valid URL",
+            ),
+            (
+                "http://h:0/v1/chat/completions",
+                "BT_LOCAL_URL must target exact /v1/chat/completions",
+            ),
+            (
+                "http://h/v1/x",
+                "BT_LOCAL_URL must target exact /v1/chat/completions",
+            ),
+        ] {
+            assert_eq!(local(url), Err(message), "{url}");
+        }
+        for (url, message) in [
+            (
+                " https://h/v1/chat/completions",
+                "LLM custom endpoint must be one clean URL",
+            ),
+            (
+                "https://h:1:2/v1/chat/completions",
+                "LLM custom endpoint must be one valid URL",
+            ),
+            (
+                "https://[]/v1/chat/completions",
+                "LLM custom endpoint must be one valid URL",
+            ),
+            (
+                "https://h/v1/x",
+                "LLM custom endpoint must be public HTTPS with exact /v1/chat/completions path",
+            ),
+        ] {
+            let error = custom_endpoint_shape(url)
+                .map(|_| ())
+                .map_err(|e| ConfigError::from(e).0);
+            assert_eq!(error, Err(message), "{url}");
+        }
+    }
+
+    #[test]
     fn urlsplit_and_exact_endpoint_rules() {
         assert!(
             exact_endpoint(
@@ -1003,6 +1097,13 @@ mod tests {
             "ftp://127.0.0.1/v1/chat/completions",
             "http:///v1/chat/completions",
             "http://[::1/v1/chat/completions",
+            "http://h:1:2/v1/chat/completions",
+            "http://h::1/v1/chat/completions",
+            "http://h:8080:/v1/chat/completions",
+            "http://[::1]x/v1/chat/completions",
+            "http://a[::1]/v1/chat/completions",
+            "http://[]/v1/chat/completions",
+            "http://[127.0.0.1]/v1/chat/completions",
         ] {
             assert!(exact_endpoint(bad, &["http", "https"]).is_err(), "{bad}");
         }

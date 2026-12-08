@@ -629,8 +629,13 @@ requests without a provider-policy binding are stale (409).
   - reader-session keys are created only after the configuration validates;
   - authority URLs containing tab, CR or LF, non-ASCII or whitespace hosts,
     or bracketed non-IPv6 hosts are rejected;
-  - non-finite numbers, excessive nesting and lone surrogates in authority
-    or cookie JSON are rejected;
+  - non-finite numbers, numbers beyond the f64 range, excessive nesting and
+    lone surrogates in authority or cookie JSON are rejected;
+  - scope-ID and IPvFuture bracketed hosts in `BT_PUBLIC_ORIGIN` and the
+    reader or CWA authority URL are rejected, and a leading tab or trailing
+    newline on the reader authority URL gets a different startup message;
+  - a failed directory fsync after writing a new key fails startup closed
+    instead of being ignored;
   - authority probes send no `Accept-Encoding` and no keep-alive;
   - IP-literal authorities skip the resolver slots;
   - candidate-root key and credential files are owner-only (0600); the
