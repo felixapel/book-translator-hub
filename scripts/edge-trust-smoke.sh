@@ -13,8 +13,8 @@ ENGINE="$(docker image inspect "$SMOKE_IMAGE" \
     --format '{{with .Config.Labels}}{{index . "io.book-translator.engine"}}{{end}}')"
 ENGINE="${ENGINE:-python}"
 if [ "$ENGINE" != python ]; then
-    echo "edge-trust smoke skipped: python-engine-only (engine=${ENGINE})" >&2
-    exit 0
+    echo "edge-trust smoke is python-engine-only (engine=${ENGINE})" >&2
+    exit 64
 fi
 docker run --rm --network none --read-only \
     --tmpfs /tmp:rw,noexec,nosuid,size=128m,uid=101,gid=102,mode=700 \

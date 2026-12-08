@@ -772,6 +772,58 @@ hub.
     system library; the candidate uses rusqlite's bundled build. Both fail
     closed, so the corpus leaves page-level corruption out.
 
+### M5 Python-free runtime image
+
+[ADR-024](../decisions/ADR-024-python-free-runtime-image.md) defines a
+test-only `Dockerfile.rust` image. Its labels are `engine=rust` and
+`admin-abi=1`. The v2 operator refuses it, and no installer, release or
+Community Applications job builds it.
+
+- **Production engine:** `BT_RUNTIME_ENGINE=rust` accepts the reference
+  environment, ports and single data directory. It keeps every M2-M4 rule
+  and writes no marker. The isolated `rust-candidate` mode keeps every gate.
+  `rust-runtime/crates/candidate/tests/production_contract.rs` covers:
+  - the layout, flag and port rules;
+  - `init-storage` file modes;
+  - a served API on the reference layout;
+  - `check-networks`, `healthcheck`, both provider probes and
+    `serve --timeout`.
+- **Entrypoint:** `docker-entrypoint.rust.sh` is derived mechanically from
+  the v2 entrypoint by `tests/python/test_rust_entrypoint.py`.
+- **Network lists:**
+  - [`reference-m5-networks.json`](../../tests/parity/fixtures/reference-m5-networks.json)
+    records the frozen entrypoint's `python3 -c` network-list check over
+    synthetic values (`python -m tools.parity.m5_networks --check`).
+  - `check-networks` must give the same exit status for every value.
+  - The reference accepts IPv6 scope IDs, and so does `check-networks`. The
+    candidate's trust parser then refuses such a list at startup, which is
+    stricter than the reference.
+- **Image inventory:** in the `docker-smoke` job,
+  `scripts/rust-image-inventory.sh` requires the image to hold no Python
+  artifacts and only an allowlisted `/app` tree. The role, Community
+  Applications, hub and bt-admin smokes then run against the Rust image,
+  with the v2 image hosting their Python fixtures. `edge-trust-smoke.sh` and
+  `proxy_transport_smoke.py` stay v2-only: they run the v2 API and renderer
+  inside one Python process. The nginx package is the same, and the M4 proxy
+  corpus covers the rendered configuration.
+- **Adaptations:**
+  - **Data layout:** split `DB_PATH`, `BT_CACHE_DIR` or
+    `BT_SESSION_KEY_PATH` spellings are refused.
+  - **Data roots:** roots that are not private are refused unless
+    `BT_CACHE_HARDEN_EXISTING_DIR` is true, which is the image default.
+  - **Cache flags:** cache-flag spellings that the reference reads two ways
+    are refused.
+  - **Safety envelope:** the candidate's numeric safety envelope stays.
+  - **Healthchecks:** they do not follow redirects.
+  - **Provider probe:** it vets custom endpoints before probing.
+  - **Packages:** the image carries newer pinned CA-bundle and tzdata
+    packages than the v2 Python base layer.
+- **Supervision:**
+  - A stalled worker gets SIGKILL.
+  - After three rapid worker failures, the supervisor stops with exit 78
+    instead of respawning.
+  - Both choices are owner decisions in ADR-024.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.

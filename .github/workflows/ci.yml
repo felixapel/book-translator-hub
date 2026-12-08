@@ -197,8 +197,6 @@ jobs:
         run: ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
       - name: Exercise the Rust image roles
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
-      - name: Exercise the Rust image exact-edge nginx and browser sessions
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE-rust"
       - name: Exercise the Rust image Community Applications profile
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
       - name: Exercise the Rust image universal hub

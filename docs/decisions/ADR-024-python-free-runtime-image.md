@@ -179,8 +179,13 @@ reference shell. The hub keeps `_worker_timeout`: "150.25" gives 181.
   fixture host (CWA, Kavita, provider and identity-edge stubs,
   `proxy_transport_smoke.py`, `edge_trust_smoke.py`).
 - **Role smokes against the Rust image:** new candidate steps run the
-  container, hub, CA, edge-trust and admin-ABI smokes, with the
-  Python-internal checks replaced:
+  container, hub, Community Applications and admin-ABI smokes, with the
+  Python-internal checks replaced. The exact-edge `edge-trust-smoke.sh` and
+  the in-container `proxy_transport_smoke.py` drive the v2 API and renderer
+  from inside one Python process, so they stay v2-only (the edge script
+  refuses another engine). The Rust image keeps the same nginx package, M4
+  covers its rendered configuration, and `container-smoke.sh` still runs the
+  forwarded-identity edge against the Rust API:
   - hub fail-fast finds the reader supervisor by its listener argument,
     without Python;
   - SQLite and key checks use `bt-admin`.
