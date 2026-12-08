@@ -297,6 +297,67 @@ class UnraidInstaller:
         )
         return previous_state
 
+    def _create_runtime(
+        self,
+        config: InstallConfig,
+        plan: DeploymentPlan,
+        install_id: str,
+        api_env: Path,
+        proxy_env: Path,
+        attempted_roles: list[tuple[str, str]],
+    ) -> None:
+        """Create and start the private network and both roles, API first."""
+        private_name = str(plan.resources["private_network"]["name"])
+        self.docker.create_network(
+            private_name,
+            _labels(config, "private-network", install_id),
+            internal=True,
+        )
+        api_name = str(plan.resources["api"]["name"])
+        attempted_roles.append(("api", api_name))
+        self.docker.create_container(
+            ContainerSpec(
+                role="api",
+                name=api_name,
+                image=config.image,
+                env_file=api_env,
+                labels=_unraid_labels(config, "api", install_id),
+                primary_network=private_name,
+                network_alias="translator-api",
+                data_dir=Path(config.data_dir),
+                publish_port=None,
+            )
+        )
+        api_external = (
+            config.reader_network
+            if config.uses_reader_session
+            else config.edge_network
+        )
+        self.docker.connect_network(api_external, api_name)
+        self.docker.start_container(api_name)
+        self.docker.wait_healthy([api_name], self.health_timeout_seconds)
+
+        proxy_name = str(plan.resources["proxy"]["name"])
+        attempted_roles.append(("proxy", proxy_name))
+        self.docker.create_container(
+            ContainerSpec(
+                role="proxy",
+                name=proxy_name,
+                image=config.image,
+                env_file=proxy_env,
+                labels=_unraid_labels(config, "proxy", install_id),
+                primary_network=private_name,
+                network_alias="translator-proxy",
+                data_dir=None,
+                publish_port=config.proxy_port,
+            )
+        )
+        self.docker.connect_network(config.reader_network, proxy_name)
+        if config.edge_network:
+            self.docker.connect_network(config.edge_network, proxy_name)
+        self.docker.start_container(proxy_name)
+        self.docker.wait_healthy([proxy_name], self.health_timeout_seconds)
+
     def install(
         self,
         config: InstallConfig,
@@ -435,55 +496,9 @@ class UnraidInstaller:
             attempt["status"] = "starting"
             attempt_store.save(attempt)
             network_attempted = True
-            self.docker.create_network(
-                private_name,
-                _labels(config, "private-network", install_id),
-                internal=True,
+            self._create_runtime(
+                config, plan, install_id, api_env, proxy_env, attempted_roles
             )
-            api_name = str(plan.resources["api"]["name"])
-            attempted_roles.append(("api", api_name))
-            self.docker.create_container(
-                ContainerSpec(
-                    role="api",
-                    name=api_name,
-                    image=config.image,
-                    env_file=api_env,
-                    labels=_unraid_labels(config, "api", install_id),
-                    primary_network=private_name,
-                    network_alias="translator-api",
-                    data_dir=Path(config.data_dir),
-                    publish_port=None,
-                )
-            )
-            api_external = (
-                config.reader_network
-                if config.uses_reader_session
-                else config.edge_network
-            )
-            self.docker.connect_network(api_external, api_name)
-            self.docker.start_container(api_name)
-            self.docker.wait_healthy([api_name], self.health_timeout_seconds)
-
-            proxy_name = str(plan.resources["proxy"]["name"])
-            attempted_roles.append(("proxy", proxy_name))
-            self.docker.create_container(
-                ContainerSpec(
-                    role="proxy",
-                    name=proxy_name,
-                    image=config.image,
-                    env_file=proxy_env,
-                    labels=_unraid_labels(config, "proxy", install_id),
-                    primary_network=private_name,
-                    network_alias="translator-proxy",
-                    data_dir=None,
-                    publish_port=config.proxy_port,
-                )
-            )
-            self.docker.connect_network(config.reader_network, proxy_name)
-            if config.edge_network:
-                self.docker.connect_network(config.edge_network, proxy_name)
-            self.docker.start_container(proxy_name)
-            self.docker.wait_healthy([proxy_name], self.health_timeout_seconds)
             _probe_runtime_dependencies(self.docker, config, plan)
 
             resources = copy.deepcopy(plan.resources)

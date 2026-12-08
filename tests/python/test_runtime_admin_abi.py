@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from btctl_compose import ComposeInstaller, InstallError, _require_python_engine
+from btctl_compose import ComposeInstaller, InstallError, _require_runtime_engine
 from btctl_docker import DockerCLI, runtime_image_contract
 from btctl_hub import HubInstaller
 from btctl_reconfigure import ProviderReconfigurer
@@ -283,7 +283,9 @@ class EngineGateTests(unittest.TestCase):
 
     def test_the_gate_helper_reports_no_label_values(self):
         with self.assertRaises(InstallError) as caught:
-            _require_python_engine({"io.book-translator.engine": "secret-value"})
+            _require_runtime_engine(
+                SimpleNamespace(), {"io.book-translator.engine": "secret-value"}, IMAGE_ID
+            )
         self.assertNotIn("secret-value", str(caught.exception))
 
 

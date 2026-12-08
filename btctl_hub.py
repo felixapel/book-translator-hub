@@ -24,7 +24,7 @@ from btctl_compose import (
     _container_networks,
     _has_exact_reader_version,
     _install_attempt_payload,
-    _require_python_engine,
+    _require_runtime_engine,
 )
 from btctl_core import (
     ConfigError,
@@ -144,10 +144,15 @@ class HubInstallConfig:
     reader_networks: dict[str, str]
     reader_image_ids: dict[str, str]
     environment: dict[str, str] = field(repr=False)
+    # Operator-side runtime engine (ADR-025); see InstallConfig.engine.
+    engine: str = "python"
 
     @property
     def image(self) -> str:
-        return f"local/book-translator-hub:{self.identity.version}-{self.identity.sha[:12]}"
+        return (
+            f"local/book-translator-hub:{self.identity.version}-{self.identity.sha[:12]}"
+            f"{'-rust' if self.engine == 'rust' else ''}"
+        )
 
     @classmethod
     def from_mapping(
@@ -696,7 +701,7 @@ class HubInstaller:
             or labels.get("io.book-translator.topology") != "hub"
         ):
             raise InstallError("built hub image identity does not match")
-        _require_python_engine(labels)
+        _require_runtime_engine(config, labels, identifier)
         return identifier
 
     def _probe(self, config: HubInstallConfig) -> None:
@@ -778,6 +783,38 @@ class HubInstaller:
             raise InstallError(
                 "reader session credential cleanup did not complete"
             )
+
+    def _create_runtime(
+        self,
+        config: HubInstallConfig,
+        install_id: str,
+        compose_path: Path,
+        environment_path: Path,
+    ) -> None:
+        """Start the hub from its written Compose document or Unraid spec."""
+        if config.install_profile == "compose-existing":
+            self.docker.compose_up(compose_path, config.install_name)
+            return
+        first = config.runtime.readers[0]
+        self.docker.create_hub_container(
+            HubContainerSpec(
+                name=config.install_name,
+                image=config.image,
+                env_file=environment_path,
+                labels=_labels(config, install_id),
+                primary_network=config.reader_networks[first.name],
+                data_dir=Path(config.data_dir),
+                ports=tuple(
+                    (reader.published_port, reader.proxy_port)
+                    for reader in config.runtime.readers
+                ),
+            )
+        )
+        for reader in config.runtime.readers[1:]:
+            network = config.reader_networks[reader.name]
+            if network != config.reader_networks[first.name]:
+                self.docker.connect_network(network, config.install_name)
+        self.docker.start_container(config.install_name)
 
     def install(
         self,
@@ -875,30 +912,11 @@ class HubInstaller:
                 )
                 self.docker.compose_validate(compose_path, config.install_name)
                 started = True
-                self.docker.compose_up(compose_path, config.install_name)
+                self._create_runtime(config, install_id, compose_path, environment_path)
             else:
                 _write_private_environment(environment_path, config.environment)
-                first = config.runtime.readers[0]
                 started = True
-                self.docker.create_hub_container(
-                    HubContainerSpec(
-                        name=config.install_name,
-                        image=config.image,
-                        env_file=environment_path,
-                        labels=_labels(config, install_id),
-                        primary_network=config.reader_networks[first.name],
-                        data_dir=data_dir,
-                        ports=tuple(
-                            (reader.published_port, reader.proxy_port)
-                            for reader in config.runtime.readers
-                        ),
-                    )
-                )
-                for reader in config.runtime.readers[1:]:
-                    network = config.reader_networks[reader.name]
-                    if network != config.reader_networks[first.name]:
-                        self.docker.connect_network(network, config.install_name)
-                self.docker.start_container(config.install_name)
+                self._create_runtime(config, install_id, compose_path, environment_path)
             self.docker.wait_healthy(
                 [config.install_name], self.health_timeout_seconds
             )
