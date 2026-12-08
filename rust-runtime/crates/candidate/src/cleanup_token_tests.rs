@@ -146,7 +146,11 @@ fn persistence_failure_is_fail_closed_and_never_cached() {
     let token = credential.get().unwrap();
     assert!(urlsafe(&token));
     assert_eq!(credential.get().unwrap(), token, "cached after success");
-    // A read-only volume fails closed too (no token file is invented).
+    // A read-only volume fails closed too (no token file is invented). Root
+    // bypasses directory permissions, so CI's root job cannot simulate it.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
     let readonly = Root::new();
     fs::set_permissions(&readonly.0, fs::Permissions::from_mode(0o500)).unwrap();
     assert_eq!(readonly.credential().get(), Err(CredentialUnavailable));
