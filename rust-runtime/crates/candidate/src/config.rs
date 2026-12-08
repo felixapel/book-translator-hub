@@ -3,12 +3,11 @@ use crate::{
     epub::ExportLimits,
     storage::{MetadataLimits, StoreOptions},
 };
-use ipnet::IpNet;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{Ipv4Addr, SocketAddr},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -208,7 +207,9 @@ fn proxy_networks(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
         .map(py_trim)
         .filter(|x| !x.is_empty())
         .map(|item| {
-            if item.parse::<IpNet>().is_err() && item.parse::<IpAddr>().is_err() {
+            // `ipaddress.ip_network(item, strict=False)`: also dotted net and
+            // host masks and prefixes written with leading zeros.
+            if crate::auth::python_ip_network(item).is_none() {
                 return Err(ConfigError("BT_TRUSTED_PROXIES"));
             }
             Ok(item.to_owned())

@@ -532,3 +532,7 @@ async fn serve_http(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "runtime_m4_tests.rs"]
+mod m4_tests;

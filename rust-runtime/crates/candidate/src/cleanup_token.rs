@@ -128,3 +128,7 @@ fn persist(root: &Path) -> io::Result<(String, bool)> {
     }
     result.map(|()| (token, true))
 }
+
+#[cfg(test)]
+#[path = "cleanup_token_tests.rs"]
+mod tests;

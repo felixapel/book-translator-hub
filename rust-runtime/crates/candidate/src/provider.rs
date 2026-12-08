@@ -202,10 +202,18 @@ pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
                 crate::proxy_config::check_bracketed_host(inside)?;
                 (inside, after.strip_prefix(':'))
             }
-            None => match hostinfo.split_once(':') {
-                Some((h, p)) => (h, Some(p)),
-                None => (hostinfo, None),
-            },
+            None => {
+                let (host, port) = match hostinfo.split_once(':') {
+                    Some((h, p)) => (h, Some(p)),
+                    None => (hostinfo, None),
+                };
+                // Brackets only in the userinfo: the plain host must still
+                // pass `_check_bracketed_host`.
+                if netloc.contains('[') {
+                    crate::proxy_config::check_bracketed_host(host)?;
+                }
+                (host, port)
+            }
         };
         if let Some(text) = port_text.filter(|p| !p.is_empty()) {
             if !text.bytes().all(|b| b.is_ascii_digit()) {
@@ -1104,6 +1112,7 @@ mod tests {
             "http://a[::1]/v1/chat/completions",
             "http://[]/v1/chat/completions",
             "http://[127.0.0.1]/v1/chat/completions",
+            "http://[::1]@h/v1/chat/completions",
         ] {
             assert!(exact_endpoint(bad, &["http", "https"]).is_err(), "{bad}");
         }

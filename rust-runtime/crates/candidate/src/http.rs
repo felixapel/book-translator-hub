@@ -996,3 +996,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "http_m4_tests.rs"]
+mod m4_tests;

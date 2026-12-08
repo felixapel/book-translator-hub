@@ -187,8 +187,11 @@ pub fn python_ip_network(text: &str) -> Option<IpNet> {
     IpNet::new(address, prefix).ok().map(|net| net.trunc())
 }
 
-/// `ipaddress` `.compressed` text. Python 3.11.15 prints IPv4-mapped
-/// addresses in dotted form; every other IPv6 address in hextets.
+/// `ipaddress` `.compressed` text. The frozen reference interpreter
+/// (CPython 3.11.15) writes an IPv4-mapped address with a dotted tail
+/// (`::ffff:1.2.3.4`); every other IPv6 address is hextets with the longest
+/// zero run collapsed. The text reaches the wire as the reader probe's
+/// `X-Forwarded-For`.
 pub fn python_compressed(address: IpAddr) -> String {
     match address {
         IpAddr::V4(v4) => v4.to_string(),
@@ -1206,3 +1209,7 @@ pub(crate) fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 pub(crate) fn opaque_sha256(text: &str) -> String {
     sha256_hex(text.as_bytes())
 }
+
+#[cfg(test)]
+#[path = "auth_tests.rs"]
+mod tests;
