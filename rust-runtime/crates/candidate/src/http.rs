@@ -1,10 +1,15 @@
-//! Candidate-only HTTP shell. M2 storage and M3 translation are explicit
-//! synthetic opt-ins; live reader authorities remain unavailable.
+//! Candidate-only HTTP shell. M2 storage, M3 translation and M4 reader
+//! authentication are explicit synthetic opt-ins.
 use crate::{
-    admission::{Admission, LocalPrincipal},
+    admission::Admission,
+    auth::{
+        AuthError, AuthKeys, Authenticator, HttpAuthority, Identity, Mode, ProxyTrust, wsgi_header,
+    },
+    cleanup_token::CleanupCredential,
     config::{Config, M2Policy, py_trim},
     m3_http::{self, M3State},
     metrics::Metrics,
+    persistence::Subject,
     runtime::Peer,
     storage_worker::StorageHandle,
 };
@@ -30,6 +35,9 @@ pub const CANDIDATE_VERSION: &str = concat!("rust-candidate-", env!("CARGO_PKG_V
 
 struct AppState {
     config: Config,
+    auth: Authenticator,
+    proxy: ProxyTrust,
+    cleanup: CleanupCredential,
     admission: Admission,
     handlers: Arc<Semaphore>,
     m2: Option<(M2Policy, StorageHandle)>,
@@ -37,10 +45,13 @@ struct AppState {
     m3: Option<Arc<M3State>>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 struct RequestContext {
     id: Uuid,
-    principal: Option<LocalPrincipal>,
+    /// The authenticated, opaque tenant (absent only for public routes,
+    /// preflight and the reader-session exchange).
+    subject: Option<Subject>,
+    peer: Option<String>,
 }
 
 pub(crate) fn json_error(
@@ -82,7 +93,12 @@ fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a H
     }
 }
 
-fn common_headers(response: &mut Response, id: Uuid, allowed_origin: Option<HeaderValue>) {
+fn common_headers(
+    response: &mut Response,
+    id: Uuid,
+    allowed_origin: Option<HeaderValue>,
+    credentials: bool,
+) {
     let headers = response.headers_mut();
     headers.insert(
         "X-Request-ID",
@@ -103,6 +119,12 @@ fn common_headers(response: &mut Response, id: Uuid, allowed_origin: Option<Head
             HeaderValue::from_static("X-Request-ID, Retry-After"),
         );
         headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        if credentials {
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+                HeaderValue::from_static("true"),
+            );
+        }
     }
 }
 
@@ -118,6 +140,7 @@ async fn middleware_entry(
                 .is_ok_and(|text| state.config.allowed_origins.contains(text))
         })
         .cloned();
+    let credentials = state.auth.mode.cookie_session();
     // Bounded active handlers. Wait for a slot rather than adding a
     // candidate-specific admission status or exempting health.
     let Ok(permit) = state.handlers.clone().acquire_owned().await else {
@@ -126,82 +149,116 @@ async fn middleware_entry(
             "internal_error",
             Some(id),
         );
-        common_headers(&mut response, id, origin);
+        common_headers(&mut response, id, origin, credentials);
         return response;
     };
-    let path = request.uri().path();
-    let preflight = request.method() == Method::OPTIONS;
-    let (principal, mut rejection) = if !preflight && !public(path) {
-        let peer = request
-            .extensions()
-            .get::<ConnectInfo<Peer>>()
-            .map(|x| x.0.0.ip());
-        match peer {
-            None => (
-                None,
-                Some(json_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    Some(id),
-                )),
-            ),
-            Some(peer) => match state.admission.auth_slot(peer) {
-                None => {
-                    state.metrics.outcome("auth_rate_limited");
-                    (
-                        None,
-                        Some(limited("auth_admission", state.config.retry_after, id)),
-                    )
-                }
-                Some(reservation) => {
-                    let authenticated = single_header(request.headers(), "x-bt-token")
-                        .is_some_and(|token| state.config.authenticate(token.as_bytes()));
-                    drop(reservation);
-                    if !authenticated {
-                        state.metrics.outcome("auth_rejected");
-                        (
-                            None,
-                            Some(json_error(
-                                StatusCode::UNAUTHORIZED,
-                                "unauthorized",
-                                Some(id),
-                            )),
-                        )
-                    } else {
-                        (Some(LocalPrincipal), None)
+    let path = request.uri().path().to_owned();
+    let method = request.method().clone();
+    let preflight = method == Method::OPTIONS;
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<Peer>>()
+        .map(|x| x.0.0.ip().to_string());
+    let mode = state.auth.mode;
+    let internal = || {
+        json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            Some(id),
+        )
+    };
+    let mut rejection = None;
+    // Cookie-backed browser modes require the exact configured public
+    // Origin before any unsafe operation reaches an authority or a tenant.
+    if matches!(
+        method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    ) && mode.browser()
+        && wsgi_header(request.headers(), "origin").unwrap_or_default()
+            != state.config.auth.public_origin
+    {
+        state.metrics.outcome("csrf_rejected");
+        rejection = Some(json_error(StatusCode::FORBIDDEN, "forbidden", Some(id)));
+    }
+    let session_exchange =
+        mode == Mode::ReaderSession && path == "/session" && method == Method::POST;
+    let protected = !preflight && !public(&path) && !session_exchange;
+    let mut subject = None;
+    let mut rate_key = None;
+    if rejection.is_none() && protected {
+        match &peer {
+            None => rejection = Some(internal()),
+            Some(peer) => {
+                // Admit by the spoof-resistant observed client before any
+                // external authority sees the credential.
+                let client = state.proxy.client_ip(peer, request.headers()).await;
+                match state.admission.auth_slot(&client) {
+                    None => {
+                        state.metrics.outcome("auth_rate_limited");
+                        rejection = Some(limited("auth_admission", state.config.retry_after, id));
+                    }
+                    Some(reservation) => {
+                        let outcome = authenticate_request(&state, peer, request.headers()).await;
+                        drop(reservation);
+                        match outcome {
+                            Ok(identity) => {
+                                rate_key =
+                                    Some(if identity.subject == Subject::legacy_anonymous() {
+                                        format!(
+                                            "authenticated:legacy-anonymous:{}",
+                                            state.proxy.client_ip(peer, request.headers()).await
+                                        )
+                                    } else {
+                                        format!("authenticated:{}", identity.subject.as_str())
+                                    });
+                                subject = Some(identity.subject);
+                            }
+                            Err(AuthError::Rejected) => {
+                                state.metrics.outcome("auth_rejected");
+                                rejection = Some(json_error(
+                                    StatusCode::UNAUTHORIZED,
+                                    "unauthorized",
+                                    Some(id),
+                                ));
+                            }
+                            Err(AuthError::Unavailable) => {
+                                state.metrics.outcome("auth_unavailable");
+                                rejection = Some(json_error(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "authentication_unavailable",
+                                    Some(id),
+                                ));
+                            }
+                        }
                     }
                 }
-            },
+            }
         }
-    } else {
-        (None, None)
-    };
-
-    // Token mode has no cookie-origin authorization. CORS remains exact
-    // grant-only, not an alternative to credential authentication.
-    if rejection.is_none() && !preflight && !api_exempt(path) {
-        rejection = match principal {
-            Some(p) if state.admission.api_slot(p) => None,
+    }
+    if rejection.is_none() && !preflight && !api_exempt(&path) {
+        let key = match (rate_key, &peer) {
+            (Some(key), _) => Some(key),
+            (None, Some(peer)) => Some(state.proxy.client_ip(peer, request.headers()).await),
+            (None, None) => None,
+        };
+        rejection = match key {
+            Some(key) if state.admission.api_slot(&key) => None,
             Some(_) => {
                 state.metrics.outcome("api_rate_limited");
                 Some(limited("api_admission", state.config.retry_after, id))
             }
-            None => Some(json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
-                Some(id),
-            )),
+            None => Some(internal()),
         };
     }
-    let head = request.method() == Method::HEAD;
+    let head = method == Method::HEAD;
     request
         .extensions_mut()
-        .insert(RequestContext { id, principal });
+        .insert(RequestContext { id, subject, peer });
     let mut response = match rejection {
         Some(response) => response,
         None => next.run(request).await,
     };
-    common_headers(&mut response, id, origin);
+    common_headers(&mut response, id, origin, credentials);
     state.metrics.http_response(response.status().as_u16());
     if head {
         *response.body_mut() = Body::empty();
@@ -220,6 +277,137 @@ async fn middleware_entry(
         *response.body_mut() = Body::from_stream(stream);
     }
     response
+}
+
+/// The CWA-style binding (cookie modes), then the selected authority.
+async fn authenticate_request(
+    state: &AppState,
+    peer: &str,
+    headers: &HeaderMap,
+) -> Result<Identity, AuthError> {
+    let binding = if state.auth.mode.cookie_session() {
+        Some(state.proxy.binding(peer, headers).await?)
+    } else {
+        None
+    };
+    state
+        .auth
+        .authenticate(headers, peer, binding.as_ref())
+        .await
+}
+
+/// `_token_matches` against the operator credential (`BT_API_TOKEN`, else
+/// the persisted cleanup token).
+fn operator_credential(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Uuid,
+    unavailable: &'static str,
+) -> Result<(), Response> {
+    let expected = state
+        .cleanup
+        .get()
+        .map_err(|_| json_error(StatusCode::SERVICE_UNAVAILABLE, unavailable, Some(id)))?;
+    let provided = wsgi_header(headers, "x-bt-token").unwrap_or_default();
+    let matches = !provided.is_empty()
+        && !expected.is_empty()
+        && provided.chars().count() <= 4096
+        && expected.chars().count() <= 4096
+        && provided.is_ascii()
+        && crate::auth::constant_eq(provided.as_bytes(), expected.as_bytes());
+    if matches {
+        Ok(())
+    } else {
+        Err(json_error(
+            StatusCode::UNAUTHORIZED,
+            "Unauthorized",
+            Some(id),
+        ))
+    }
+}
+
+/// `POST, DELETE /session` (reader_session mode).
+async fn session(
+    state: &AppState,
+    broker: &crate::reader_session::Broker,
+    request: Request,
+    context: &RequestContext,
+) -> Response {
+    let id = context.id;
+    let Some(peer) = context.peer.clone() else {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            Some(id),
+        );
+    };
+    let headers = request.headers().clone();
+    let unauthorized = || json_error(StatusCode::UNAUTHORIZED, "unauthorized", Some(id));
+    let Ok(binding) = state.proxy.binding(&peer, &headers).await else {
+        return unauthorized();
+    };
+    let no_store = |mut response: Response, cookie: &str| {
+        let headers = response.headers_mut();
+        if let Ok(value) = HeaderValue::from_str(cookie) {
+            headers.insert(header::SET_COOKIE, value);
+        }
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    };
+    if request.method() == Method::DELETE {
+        return match broker.revoke(&headers, &binding) {
+            Err(_) => unauthorized(),
+            Ok(()) => no_store(
+                Json(json!({"status": "revoked", "request_id": id.to_string()})).into_response(),
+                &broker.clear_cookie(),
+            ),
+        };
+    }
+    // The credential travels in Authorization or Cookie; a body would only
+    // widen the sensitive parser surface.
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    if declared.is_some_and(|n| n != 0) {
+        return json_error(StatusCode::BAD_REQUEST, "bad_request", Some(id));
+    }
+    match to_bytes(request.into_body(), state.config.max_content_length).await {
+        Ok(body) if body.is_empty() => {}
+        Ok(_) => return json_error(StatusCode::BAD_REQUEST, "bad_request", Some(id)),
+        Err(_) => return body_limit(&state.config, id),
+    }
+    let client = state.proxy.client_ip(&peer, &headers).await;
+    let Some(reservation) = state.admission.auth_slot(&client) else {
+        return limited("auth_admission", state.config.retry_after, id);
+    };
+    let result = broker.exchange(&headers, &binding).await;
+    drop(reservation);
+    match result {
+        Err(crate::reader_session::BrokerError::Rejected) => unauthorized(),
+        Err(crate::reader_session::BrokerError::Unavailable) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "authentication_unavailable",
+            Some(id),
+        ),
+        Ok(issue) => {
+            let mut response = no_store(
+                Json(json!({
+                    "status": "ok",
+                    "expires_in": issue.expires_in,
+                    "reader_type": broker.settings.reader_type,
+                    "reader_version": broker.settings.reader_version,
+                    "request_id": id.to_string(),
+                }))
+                .into_response(),
+                &issue.set_cookie,
+            );
+            response
+                .headers_mut()
+                .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+            response
+        }
+    }
 }
 
 fn route_methods(path: &str) -> Option<&'static [&'static str]> {
@@ -253,7 +441,7 @@ fn unavailable(id: Uuid) -> Response {
 }
 
 async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
-    let Some(context) = request.extensions().get::<RequestContext>().copied() else {
+    let Some(context) = request.extensions().get::<RequestContext>().cloned() else {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", None);
     };
     let path = request.uri().path().to_owned();
@@ -282,13 +470,17 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
     if public(path) {
         return health(path, context.id);
     }
-    if context.principal.is_none() {
-        return json_error(StatusCode::UNAUTHORIZED, "unauthorized", Some(context.id));
-    }
     if path == "/session" {
-        // The selected token mode has no reader-session broker.
-        return json_error(StatusCode::NOT_FOUND, "not_found", Some(context.id));
+        return match &state.auth.broker {
+            Some(broker) => session(&state, broker, request, &context).await,
+            // Only reader_session mode has a session broker.
+            None => json_error(StatusCode::NOT_FOUND, "not_found", Some(context.id)),
+        };
     }
+    let Some(subject) = context.subject.clone() else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized", Some(context.id));
+    };
+    let tenant = subject.as_str();
     if matches!(
         path,
         "/translate" | "/translate/batch" | "/translate/stream"
@@ -311,6 +503,7 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
             metrics: &state.metrics,
             config: &state.config,
             id: context.id,
+            tenant,
         };
         return match path {
             "/translate" => m3_http::translate(ctx, data).await,
@@ -324,12 +517,23 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
             "/provider-policy" | "/health/deep" | "/stats" | "/metrics"
         )
     {
+        if path == "/health/deep"
+            && let Err(response) = operator_credential(
+                &state,
+                request.headers(),
+                context.id,
+                "operator_credential_unavailable",
+            )
+        {
+            return response;
+        }
         let ctx = m3_http::Context {
             m3,
             storage,
             metrics: &state.metrics,
             config: &state.config,
             id: context.id,
+            tenant,
         };
         return match path {
             "/provider-policy" => m3_http::provider_policy(&ctx),
@@ -344,8 +548,25 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
             "/export/epub" | "/glossary" | "/feedback" | "/feedback/summary" | "/cache/cleanup"
         )
     {
-        return crate::m2_http::dispatch(request, &state.config, *policy, storage, context.id)
-            .await;
+        if path == "/cache/cleanup"
+            && let Err(response) = operator_credential(
+                &state,
+                request.headers(),
+                context.id,
+                "cleanup_credential_unavailable",
+            )
+        {
+            return response;
+        }
+        return crate::m2_http::dispatch(
+            request,
+            &state.config,
+            *policy,
+            storage,
+            context.id,
+            tenant,
+        )
+        .await;
     }
     unavailable(context.id)
 }
@@ -621,6 +842,14 @@ async fn validate_translation(
                 Some(id),
             ));
         }
+    } else if config.auth.mode.browser() {
+        // Managed browser modes fail closed without a policy binding, so an
+        // already-open old reader cannot bypass a policy generation change.
+        return Err(json_error(
+            StatusCode::CONFLICT,
+            "provider_policy_changed",
+            Some(id),
+        ));
     }
     if let Err(error) = validate_scope(&data, config.scope_max_chars) {
         return Err(json_error(StatusCode::BAD_REQUEST, error, None));
@@ -629,15 +858,7 @@ async fn validate_translation(
 }
 
 pub fn router(config: Config) -> Router {
-    let state = Arc::new(AppState {
-        admission: Admission::new(&config),
-        config,
-        handlers: Arc::new(Semaphore::new(8)),
-        m2: None,
-        metrics: Arc::default(),
-        m3: None,
-    });
-    router_with_state(state)
+    router_with_auth(config, None, None, AuthKeys::default(), None)
 }
 
 pub fn router_with_m2(config: Config, policy: M2Policy, storage: StorageHandle) -> Router {
@@ -650,14 +871,49 @@ pub fn router_with_m3(
     storage: StorageHandle,
     m3: Option<Arc<M3State>>,
 ) -> Router {
-    router_with_state(Arc::new(AppState {
+    router_with_auth(
+        config,
+        Some((policy, storage)),
+        m3,
+        AuthKeys::default(),
+        None,
+    )
+}
+
+/// The worker's router: authentication keys were loaded from the private
+/// data root, which also holds a generated operator credential if needed.
+pub fn router_with_auth(
+    config: Config,
+    m2: Option<(M2Policy, StorageHandle)>,
+    m3: Option<Arc<M3State>>,
+    keys: AuthKeys,
+    data_root: Option<std::path::PathBuf>,
+) -> Router {
+    router_with_state(Arc::new(app_state(config, m2, m3, keys, data_root)))
+}
+
+fn app_state(
+    config: Config,
+    m2: Option<(M2Policy, StorageHandle)>,
+    m3: Option<Arc<M3State>>,
+    keys: AuthKeys,
+    data_root: Option<std::path::PathBuf>,
+) -> AppState {
+    let auth = Authenticator::new(&config.auth, keys, Arc::new(HttpAuthority));
+    let proxies: Vec<String> = config.trusted_proxies.iter().cloned().collect();
+    let proxy = ProxyTrust::new(&proxies, &config.trusted_proxy_host, config.trust_proxy);
+    let cleanup = CleanupCredential::new(config.auth.api_token().map(str::to_owned), data_root);
+    AppState {
         admission: Admission::new(&config),
+        auth,
+        proxy,
+        cleanup,
         config,
         handlers: Arc::new(Semaphore::new(8)),
-        m2: Some((policy, storage)),
+        m2,
         metrics: Arc::default(),
         m3,
-    }))
+    }
 }
 
 fn router_with_state(state: Arc<AppState>) -> Router {
@@ -683,15 +939,13 @@ mod tests {
 
     #[tokio::test]
     async fn public_health_waits_for_the_same_handler_capacity() {
-        let config = test_config();
-        let state = Arc::new(AppState {
-            admission: Admission::new(&config),
-            config,
-            handlers: Arc::new(Semaphore::new(8)),
-            m2: None,
-            metrics: Arc::default(),
-            m3: None,
-        });
+        let state = Arc::new(app_state(
+            test_config(),
+            None,
+            None,
+            AuthKeys::default(),
+            None,
+        ));
         let occupied = state.handlers.clone().acquire_many_owned(8).await.unwrap();
         let app = router_with_state(state);
         let future = app.oneshot(Request::builder().uri("/ping").body(Body::empty()).unwrap());

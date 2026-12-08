@@ -224,10 +224,11 @@ pub(crate) async fn dispatch(
     policy: M2Policy,
     storage: &StorageHandle,
     id: Uuid,
+    tenant: &str,
 ) -> Response {
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
-    let tenant = config.persisted_subject().as_str().to_owned();
+    let tenant = tenant.to_owned();
     let data = if method == Method::GET || method == Method::HEAD {
         query(&request)
     } else {

@@ -21,7 +21,7 @@ impl std::error::Error for PersistenceError {}
 pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         write!(&mut out, "{byte:02x}").expect("writing to String cannot fail");

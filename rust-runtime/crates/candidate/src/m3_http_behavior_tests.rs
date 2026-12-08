@@ -276,12 +276,14 @@ impl Fixture {
         model: &str,
     ) -> Option<String> {
         let metrics = Arc::new(Metrics::default());
+        let tenant = crate::persistence::Subject::token(TOKEN);
         let ctx = Context {
             m3: &self.m3,
             storage: &self.storage,
             metrics: &metrics,
             config: &self.config,
             id: Uuid::nil(),
+            tenant: tenant.as_str(),
         };
         let scope = scope(
             &ctx, "unscoped", "unscoped", contract, context, provider, model,

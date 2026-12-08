@@ -8,7 +8,7 @@ use crate::budget::{BudgetExceeded, WorkBudget};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::{
-    HeaderMap, Request,
+    HeaderMap, Method, Request,
     body::Incoming,
     header::{CONTENT_LENGTH, HOST, HeaderName, HeaderValue},
 };
@@ -444,6 +444,99 @@ async fn post_with_tls(
         budget,
         pinned,
     } = request;
+    let defaults = [
+        (
+            "user-agent",
+            concat!("book-translator-rust-candidate/", env!("CARGO_PKG_VERSION")).to_owned(),
+        ),
+        ("accept", "*/*".to_owned()),
+    ];
+    exchange(
+        Exchange {
+            method: Method::POST,
+            endpoint,
+            leading: &defaults,
+            headers,
+            body: Some(body),
+            timeout,
+            budget,
+            pinned,
+            resolver: provider_resolver_slots(),
+        },
+        tls,
+    )
+    .await
+}
+
+/// One authority GET (reader/CWA identity probe): exactly the caller's
+/// headers, no body and no implicit User-Agent, on the separate eight-slot
+/// authority resolver pool of the reference.
+pub struct GetRequest<'a> {
+    pub endpoint: &'a Endpoint,
+    /// Lowercase names; latin-1 text values, already validated by the caller.
+    pub headers: &'a [(&'static str, String)],
+    pub timeout: Duration,
+    pub budget: &'a WorkBudget,
+}
+
+pub async fn get(request: GetRequest<'_>) -> Result<UpstreamResponse, TransportError> {
+    get_with_tls(request, tls_config()).await
+}
+
+pub(crate) async fn get_with_tls(
+    request: GetRequest<'_>,
+    tls: Arc<rustls::ClientConfig>,
+) -> Result<UpstreamResponse, TransportError> {
+    exchange(
+        Exchange {
+            method: Method::GET,
+            endpoint: request.endpoint,
+            leading: &[],
+            headers: request.headers,
+            body: None,
+            timeout: request.timeout,
+            budget: request.budget,
+            pinned: None,
+            resolver: authority_resolver_slots(),
+        },
+        tls,
+    )
+    .await
+}
+
+fn authority_resolver_slots() -> &'static Arc<Semaphore> {
+    static SLOTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SLOTS.get_or_init(|| Arc::new(Semaphore::new(8)))
+}
+
+struct Exchange<'a> {
+    method: Method,
+    endpoint: &'a Endpoint,
+    /// Written before Content-Length, preserving the provider request order.
+    leading: &'a [(&'static str, String)],
+    headers: &'a [(&'static str, String)],
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+    budget: &'a WorkBudget,
+    pinned: Option<&'a [IpAddr]>,
+    resolver: &'a Arc<Semaphore>,
+}
+
+async fn exchange(
+    request: Exchange<'_>,
+    tls: Arc<rustls::ClientConfig>,
+) -> Result<UpstreamResponse, TransportError> {
+    let Exchange {
+        method,
+        endpoint,
+        leading,
+        headers,
+        body,
+        timeout,
+        budget,
+        pinned,
+        resolver,
+    } = request;
     budget.ensure_active().map_err(TransportError::Budget)?;
     let resolved;
     let addresses: &[IpAddr] = match pinned {
@@ -451,17 +544,12 @@ async fn post_with_tls(
         None => {
             resolved = match endpoint.host.parse::<IpAddr>() {
                 Ok(ip) => vec![ip],
-                Err(_) => bounded_resolve(
-                    &endpoint.host,
-                    endpoint.port,
-                    Some(budget),
-                    provider_resolver_slots(),
-                )
-                .await
-                .map_err(|e| match e {
-                    ResolveError::Budget(b) => TransportError::Budget(b),
-                    ResolveError::Failed => TransportError::Connect,
-                })?,
+                Err(_) => bounded_resolve(&endpoint.host, endpoint.port, Some(budget), resolver)
+                    .await
+                    .map_err(|e| match e {
+                        ResolveError::Budget(b) => TransportError::Budget(b),
+                        ResolveError::Failed => TransportError::Connect,
+                    })?,
             };
             &dedupe(&resolved)
         }
@@ -486,14 +574,16 @@ async fn post_with_tls(
     let connection = tokio::spawn(async move {
         let _ = connection.await;
     });
-    let mut builder = Request::post(endpoint.path.as_str())
-        .header(HOST, endpoint.authority.as_str())
-        .header(
-            "User-Agent",
-            concat!("book-translator-rust-candidate/", env!("CARGO_PKG_VERSION")),
-        )
-        .header("Accept", "*/*")
-        .header(CONTENT_LENGTH, body.len());
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(endpoint.path.as_str())
+        .header(HOST, endpoint.authority.as_str());
+    for (name, value) in leading {
+        builder = builder.header(HeaderName::from_static(name), value.as_str());
+    }
+    if let Some(body) = &body {
+        builder = builder.header(CONTENT_LENGTH, body.len());
+    }
     for (name, value) in headers {
         // Values were checked by the caller; latin-1 is the reference encoding.
         let bytes: Vec<u8> = value.chars().map(|c| c as u32 as u8).collect();
@@ -501,7 +591,7 @@ async fn post_with_tls(
         builder = builder.header(HeaderName::from_static(name), value);
     }
     let request = builder
-        .body(Full::new(Bytes::from(body)))
+        .body(Full::new(Bytes::from(body.unwrap_or_default())))
         .map_err(|_| TransportError::Connect)?;
     let response = match sender.send_request(request).await {
         Ok(response) => response,

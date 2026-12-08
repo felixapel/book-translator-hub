@@ -1,9 +1,9 @@
-//! Bounded reader-local request admission. No forwarded identity trust.
+//! Bounded reader-local request admission keyed like the reference: the
+//! observed client string for authentication, then the authenticated key.
 use crate::config::Config;
 use std::{
     collections::{HashMap, VecDeque},
     hash::Hash,
-    net::IpAddr,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -53,7 +53,7 @@ impl<K: Eq + Hash + Clone> Window<K> {
 
 #[derive(Clone)]
 pub struct ReservationPool {
-    inner: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    inner: Arc<Mutex<HashMap<String, usize>>>,
     per_client: usize,
     capacity: usize,
 }
@@ -67,23 +67,23 @@ impl ReservationPool {
         }
     }
 
-    pub fn reserve(&self, client: IpAddr) -> Option<Reservation> {
+    pub fn reserve(&self, client: &str) -> Option<Reservation> {
         let mut entries = lock(&self.inner);
-        let current = entries.get(&client).copied().unwrap_or(0);
+        let current = entries.get(client).copied().unwrap_or(0);
         if current >= self.per_client || (current == 0 && entries.len() >= self.capacity) {
             return None;
         }
-        entries.insert(client, current + 1);
+        entries.insert(client.to_owned(), current + 1);
         Some(Reservation {
             pool: self.clone(),
-            client,
+            client: client.to_owned(),
         })
     }
 }
 
 pub struct Reservation {
     pool: ReservationPool,
-    client: IpAddr,
+    client: String,
 }
 impl Drop for Reservation {
     fn drop(&mut self) {
@@ -98,14 +98,9 @@ impl Drop for Reservation {
     }
 }
 
-/// A single configured token is one opaque, reader-local principal. This is
-/// not the durable subject/key contract of M2.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct LocalPrincipal;
-
 pub(crate) struct Admission {
-    auth: Mutex<Window<IpAddr>>,
-    api: Mutex<Window<LocalPrincipal>>,
+    auth: Mutex<Window<String>>,
+    api: Mutex<Window<String>>,
     reservations: ReservationPool,
 }
 
@@ -118,15 +113,18 @@ impl Admission {
         }
     }
 
-    pub(crate) fn auth_slot(&self, client: IpAddr) -> Option<Reservation> {
-        if !lock(&self.auth).take(client, Instant::now()) {
+    /// `_check_auth_rate_limit` then `_acquire_auth_inflight` for one
+    /// observed client key.
+    pub(crate) fn auth_slot(&self, client: &str) -> Option<Reservation> {
+        if !lock(&self.auth).take(client.to_owned(), Instant::now()) {
             return None;
         }
         self.reservations.reserve(client)
     }
 
-    pub(crate) fn api_slot(&self, principal: LocalPrincipal) -> bool {
-        lock(&self.api).take(principal, Instant::now())
+    /// `_check_rate_limit` for the authenticated (or observed) key.
+    pub(crate) fn api_slot(&self, key: &str) -> bool {
+        lock(&self.api).take(key.to_owned(), Instant::now())
     }
 }
 
@@ -152,9 +150,7 @@ mod tests {
         .unwrap();
         let expected = &expected["auth_reservation"];
         let pool = ReservationPool::new(2, 2);
-        let a = "192.0.2.1".parse().unwrap();
-        let b = "192.0.2.2".parse().unwrap();
-        let c = "192.0.2.3".parse().unwrap();
+        let (a, b, c) = ("192.0.2.1", "192.0.2.2", "192.0.2.3");
         let first = pool.reserve(a);
         let second = pool.reserve(a);
         let third = pool.reserve(a);

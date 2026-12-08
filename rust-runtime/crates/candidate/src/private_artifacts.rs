@@ -180,7 +180,17 @@ pub fn validate_m2_root(root: &Path) -> io::Result<()> {
         let name = entry.file_name();
         if !matches!(
             name.to_str(),
-            Some(M2_MARKER | "translations.db" | "translations.db-wal" | "translations.db-shm")
+            Some(
+                M2_MARKER
+                    | "translations.db"
+                    | "translations.db-wal"
+                    | "translations.db-shm"
+                    | "reader_session_key"
+                    | "tenant_key"
+                    | "cwa_tenant_key"
+                    | "cleanup_token"
+                    | "cleanup_token.lock"
+            )
         ) {
             return Err(invalid());
         }

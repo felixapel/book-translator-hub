@@ -71,6 +71,8 @@ pub struct Context<'a> {
     pub metrics: &'a Arc<Metrics>,
     pub config: &'a Config,
     pub id: Uuid,
+    /// The authenticated opaque tenant of this request.
+    pub tenant: &'a str,
 }
 
 fn elapsed_ms(start: Instant) -> u64 {
@@ -109,7 +111,7 @@ fn scope(
     model: &str,
 ) -> Option<CacheScope> {
     CacheScope::try_from(ScopeInput {
-        tenant: ctx.config.persisted_subject().as_str().to_owned(),
+        tenant: ctx.tenant.to_owned(),
         book_id: book.to_owned(),
         chapter_id: chapter.to_owned(),
         context_hash,
@@ -150,7 +152,7 @@ fn fields(data: &Map<String, Value>) -> Request {
 
 /// `_request_glossary`: stored terms, non-fatal on storage failure.
 async fn request_glossary(ctx: &Context<'_>, book: &str) -> Glossary {
-    let tenant = ctx.config.persisted_subject().as_str().to_owned();
+    let tenant = ctx.tenant.to_owned();
     let book = book.to_owned();
     ctx.storage
         .call(move |s| s.list_glossary(&tenant, &book))
@@ -436,15 +438,17 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
         ctx.storage.clone(),
         ctx.metrics.clone(),
         ctx.config.clone(),
+        ctx.tenant.to_owned(),
     );
     let task = tokio::spawn(async move {
-        let (m3, storage, metrics, config) = task_ctx;
+        let (m3, storage, metrics, config, tenant) = task_ctx;
         let ctx = Context {
             m3: &m3,
             storage: &storage,
             metrics: &metrics,
             config: &config,
             id: Uuid::parse_str(&id).expect("own request id"),
+            tenant: &tenant,
         };
         let settings = &m3.translator.settings;
         let mut sink = StreamSink {

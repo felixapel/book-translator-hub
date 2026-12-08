@@ -2,7 +2,7 @@
 //! candidate process is started; no operator or production integration.
 use crate::{
     config::{CandidateConfig, Environment, worker_environment},
-    http::{CANDIDATE_VERSION, router, router_with_m3},
+    http::{CANDIDATE_VERSION, router, router_with_auth},
     storage_worker::StorageWorker,
 };
 use axum::{
@@ -148,6 +148,27 @@ pub fn ensure_nonroot() -> io::Result<()> {
     Ok(())
 }
 
+/// Durable reader keys, created only after the configuration validated
+/// (the reference creates reader keys before validating the broker).
+fn load_auth_keys(config: &CandidateConfig) -> io::Result<crate::auth::AuthKeys> {
+    use crate::{
+        auth::Mode,
+        private_artifacts::{KeyKind, load_or_create_key, load_reader_keys},
+    };
+    let root = &config.data_root;
+    Ok(match config.policy.auth.mode {
+        Mode::CwaSession => crate::auth::AuthKeys {
+            cwa_tenant: Some(load_or_create_key(root, KeyKind::CwaTenant, false)?),
+            reader: None,
+        },
+        Mode::ReaderSession => crate::auth::AuthKeys {
+            cwa_tenant: None,
+            reader: Some(load_reader_keys(root, false)?),
+        },
+        _ => crate::auth::AuthKeys::default(),
+    })
+}
+
 pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> {
     ensure_nonroot()?;
     // Install the parent-death rule before checking identity, closing the
@@ -163,6 +184,8 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
         let worker = StorageWorker::start(config.data_root.clone(), policy.store)
             .await
             .map_err(|_| io::Error::other("candidate storage initialization failed"))?;
+        let keys = load_auth_keys(&config)
+            .map_err(|_| io::Error::other("candidate authentication key initialization failed"))?;
         let m3 = match config.m3 {
             Some(m3) => {
                 for warning in &m3.providers.startup_warnings {
@@ -182,7 +205,13 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
             }
             None => None,
         };
-        let app = router_with_m3(config.policy, policy, worker.handle(), m3);
+        let app = router_with_auth(
+            config.policy,
+            Some((policy, worker.handle())),
+            m3,
+            keys,
+            Some(config.data_root.clone()),
+        );
         storage = Some(worker);
         app
     } else {

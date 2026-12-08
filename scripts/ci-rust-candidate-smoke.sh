@@ -14,10 +14,11 @@ chmod 0755 "$work/tools" "$work/tools/parity" "$work/tests" "$work/tests/parity"
 install -m 0755 "$binary" "$work/bin/bth-candidate"
 install -m 0644 tools/__init__.py "$work/tools/"
 install -m 0644 tools/parity/__init__.py tools/parity/candidate_smoke.py tools/parity/m2_candidate.py \
-    tools/parity/m3_scenarios.py tools/parity/reference.py tools/parity/source.py "$work/tools/parity/"
+    tools/parity/m3_scenarios.py tools/parity/m4_scenarios.py tools/parity/reference.py tools/parity/source.py "$work/tools/parity/"
 install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/reference-m1-shell.json \
     tests/parity/fixtures/reference-configuration.json tests/parity/fixtures/reference-validation.json \
     tests/parity/fixtures/reference-m2-export.json tests/parity/fixtures/reference-m3-scenarios.json \
+    tests/parity/fixtures/reference-m4-scenarios.json \
     "$work/tests/parity/fixtures/"
 if [ "$(id -u)" -eq 0 ]; then
     command -v setpriv >/dev/null
@@ -40,4 +41,13 @@ if [ "$(id -u)" -eq 0 ]; then
         python3 -B -m tools.parity.m3_scenarios --candidate "$work/bin/bth-candidate")
 else
     (cd "$work" && python3 -B -m tools.parity.m3_scenarios --candidate "$work/bin/bth-candidate")
+fi
+
+# Shared M4 auth/session/proxy scenarios: one scripted loopback authority,
+# synthetic credentials and keys only.
+if [ "$(id -u)" -eq 0 ]; then
+    (cd "$work" && setpriv --reuid=101 --regid=102 --clear-groups --no-new-privs \
+        python3 -B -m tools.parity.m4_scenarios --candidate "$work/bin/bth-candidate")
+else
+    (cd "$work" && python3 -B -m tools.parity.m4_scenarios --candidate "$work/bin/bth-candidate")
 fi

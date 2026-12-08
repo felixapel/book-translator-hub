@@ -1,7 +1,6 @@
 //! Reference-compatible token-mode parser and a separate fail-closed local launch gate.
 use crate::{
     epub::ExportLimits,
-    persistence::Subject,
     storage::{MetadataLimits, StoreOptions},
 };
 use ipnet::IpNet;
@@ -13,12 +12,11 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
-use subtle::ConstantTimeEq;
 
 pub type Environment = BTreeMap<String, String>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigError(&'static str);
+pub struct ConfigError(pub(crate) &'static str);
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -152,31 +150,57 @@ fn origins(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
     if raw.is_empty() {
         return Ok(BTreeSet::new());
     }
-    raw.split(',')
-        .map(|origin| {
-            let err = ConfigError("BT_ALLOWED_ORIGINS");
-            if origin.is_empty()
-                || origin != py_trim(origin)
-                || origin.chars().any(char::is_whitespace)
-                || origin.chars().any(|c| c.is_control())
-            {
-                return Err(err);
-            }
-            let (scheme, authority) = origin.split_once("://").ok_or_else(|| err.clone())?;
-            if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-                || authority.is_empty()
-                || authority.contains(['/', '?', '#', '@', '\\'])
-            {
-                return Err(err);
-            }
-            let parsed = url::Url::parse(origin).map_err(|_| err.clone())?;
-            if parsed.host().is_none() || parsed.username() != "" || parsed.password().is_some() {
-                return Err(err);
-            }
-            // Preserve configured spelling. Never normalize the match value.
-            Ok(origin.to_owned())
+    raw.split(',').map(cors_origin).collect()
+}
+
+/// `_validate_cors_origin` for one exact origin (no normalization).
+pub(crate) fn cors_origin(origin: &str) -> Result<String, ConfigError> {
+    let err = ConfigError("BT_ALLOWED_ORIGINS");
+    if origin.is_empty()
+        || origin != py_trim(origin)
+        || origin.chars().any(char::is_whitespace)
+        || origin.chars().any(|c| c.is_control())
+    {
+        return Err(err);
+    }
+    let (scheme, authority) = origin.split_once("://").ok_or_else(|| err.clone())?;
+    if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+        || authority.is_empty()
+        || authority.contains(['/', '?', '#', '@', '\\'])
+    {
+        return Err(err);
+    }
+    let parsed = url::Url::parse(origin).map_err(|_| err.clone())?;
+    if parsed.host().is_none() || parsed.username() != "" || parsed.password().is_some() {
+        return Err(err);
+    }
+    // Preserve configured spelling. Never normalize the match value.
+    Ok(origin.to_owned())
+}
+
+/// Python `int(text, 10)` of an environment string, saturating.
+pub(crate) fn python_int(raw: &str) -> Option<i128> {
+    let normalized = normalize_number(raw)?;
+    let (negative, digits) = match normalized.as_bytes().first() {
+        Some(b'-') => (true, &normalized[1..]),
+        Some(b'+') => (false, &normalized[1..]),
+        _ => (false, normalized.as_str()),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let magnitude = digits
+        .bytes()
+        .try_fold(0i128, |n, d| {
+            n.checked_mul(10)?.checked_add(i128::from(d - b'0'))
         })
-        .collect()
+        .unwrap_or(i128::MAX);
+    Some(if negative { -magnitude } else { magnitude })
+}
+
+/// Python `float(text)` of an environment string.
+pub(crate) fn python_float(raw: &str) -> Option<f64> {
+    normalize_number(raw)?.parse::<f64>().ok()
 }
 
 fn proxy_networks(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
@@ -208,17 +232,10 @@ fn proxy_hostname(raw: &str) -> Result<String, ConfigError> {
     Ok(host.to_owned())
 }
 
-#[derive(Clone)]
-struct Token(String);
-impl fmt::Debug for Token {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Config {
-    token: Token,
+    /// Authentication mode and settings; secrets are never serialized.
+    pub auth: crate::auth::AuthSettings,
     pub api_port: u16,
     pub max_content_length: usize,
     pub max_paragraph_chars: usize,
@@ -242,16 +259,21 @@ pub struct Config {
 
 impl Config {
     pub fn parse(env: &Environment) -> Result<Self, ConfigError> {
-        let mode = py_trim(value(env, "BT_AUTH_MODE", "token")).to_ascii_lowercase();
-        if mode != "token" {
-            return Err(ConfigError(
-                "BT_AUTH_MODE: candidate supports token mode only",
-            ));
-        }
-        let token = value(env, "BT_API_TOKEN", "");
-        if token.is_empty() || token.len() > 4096 || !token.bytes().all(|b| (33..=126).contains(&b))
-        {
-            return Err(ConfigError("BT_API_TOKEN"));
+        // Without the explicit M4 opt-in only the M1 token profile exists.
+        if value(env, "BT_CANDIDATE_AUTH", "") != "isolated-m4" {
+            let mode = py_trim(value(env, "BT_AUTH_MODE", "token")).to_ascii_lowercase();
+            if mode != "token" {
+                return Err(ConfigError(
+                    "BT_AUTH_MODE: candidate supports token mode only",
+                ));
+            }
+            let token = value(env, "BT_API_TOKEN", "");
+            if token.is_empty()
+                || token.len() > 4096
+                || !token.bytes().all(|b| (33..=126).contains(&b))
+            {
+                return Err(ConfigError("BT_API_TOKEN"));
+            }
         }
         let max_batch_paragraphs = integer(env, "BT_MAX_BATCH_PARAGRAPHS", 50)?;
         let batch_size = integer(env, "BT_BATCH_SIZE", 5)?;
@@ -265,8 +287,9 @@ impl Config {
         if request_max_attempts < max_batch_paragraphs.div_ceil(batch_size) {
             return Err(ConfigError("BT_REQUEST_MAX_ATTEMPTS"));
         }
+        let auth = crate::auth::AuthSettings::parse(env)?;
         Ok(Self {
-            token: Token(token.to_owned()),
+            auth,
             api_port: api_port(env)?,
             max_content_length: integer(env, "BT_MAX_CONTENT_LENGTH", 2 * 1024 * 1024)?,
             max_paragraph_chars: integer(env, "BT_MAX_PARAGRAPH_CHARS", 8000)?,
@@ -294,13 +317,6 @@ impl Config {
         })
     }
 
-    pub(crate) fn authenticate(&self, presented: &[u8]) -> bool {
-        self.token.0.as_bytes().ct_eq(presented).into()
-    }
-    pub(crate) fn persisted_subject(&self) -> Subject {
-        Subject::token(&self.token.0)
-    }
-
     /// Stable projection of the implemented reference settings; never serialize the token.
     pub fn reference_projection(&self) -> Value {
         json!({
@@ -320,7 +336,7 @@ impl Config {
                 "BT_UPSTREAM_QUEUE_TIMEOUT": self.queue_timeout,
                 "BT_REQUEST_DEADLINE_SECONDS": self.request_deadline
             },
-            "auth_mode": "token", "public_origin": "",
+            "auth_mode": self.auth.mode.name(), "public_origin": self.auth.public_origin,
             "allowed_origins": self.allowed_origins,
             "trust_proxy": self.trust_proxy, "trusted_proxies": self.trusted_proxies,
             "trusted_proxy_host": self.trusted_proxy_host,
@@ -400,23 +416,31 @@ impl CandidateConfig {
                 "BT_RUNTIME_ENGINE: explicit rust-candidate selection required",
             ));
         }
+        let m4 = match value(env, "BT_CANDIDATE_AUTH", "") {
+            "" => false,
+            "isolated-m4" => true,
+            _ => return Err(ConfigError("BT_CANDIDATE_AUTH: expected isolated-m4")),
+        };
         let policy = Config::parse(env)?;
-        // Forwarded authorities and legacy insecure trust are not qualified in
-        // this local slice. Parse reference settings, but never use them in a
-        // running candidate until the dedicated trust boundary is implemented.
-        if policy.trust_proxy
-            || !policy.trusted_proxies.is_empty()
-            || !policy.trusted_proxy_host.is_empty()
+        // Proxy and identity-edge trust exist only with the explicit M4
+        // authentication opt-in, which implements their reference rules.
+        if !m4
+            && (policy.trust_proxy
+                || !policy.trusted_proxies.is_empty()
+                || !policy.trusted_proxy_host.is_empty()
+                || env
+                    .get("BT_IDENTITY_TRUSTED_PROXIES")
+                    .is_some_and(|s| !s.is_empty()))
         {
             return Err(ConfigError("candidate does not support proxy trust"));
         }
+        // Key and credential paths are owned by the candidate data root.
         for name in [
             "DB_PATH",
             "BT_CACHE_DIR",
             "BT_DATA_DIR",
             "BT_STATE_DIR",
             "BT_SESSION_KEY_PATH",
-            "BT_IDENTITY_TRUSTED_PROXIES",
         ] {
             if env.get(name).is_some_and(|s| !s.is_empty()) {
                 return Err(ConfigError(
@@ -477,6 +501,11 @@ impl CandidateConfig {
                 ));
             }
         };
+        if m4 && m2.is_none() {
+            return Err(ConfigError(
+                "BT_CANDIDATE_AUTH: isolated-m4 requires isolated-m2 storage",
+            ));
+        }
         // Safety envelope for this experimental shell only. The reference
         // parser above still records the wider accepted numeric grammar.
         if policy.max_content_length > 64 * 1024 * 1024
@@ -537,6 +566,28 @@ pub(crate) fn worker_environment(env: &Environment) -> Environment {
         "BT_CANDIDATE_DATA_ROOT",
         "BT_CANDIDATE_STORAGE",
         "BT_CANDIDATE_TRANSLATION",
+        "BT_CANDIDATE_AUTH",
+        "BT_ALLOW_INSECURE_AUTH",
+        "BT_CWA_AUTH_URL",
+        "BT_CWA_AUTH_COOKIE_NAMES",
+        "BT_CWA_AUTH_TIMEOUT_SECONDS",
+        "BT_CWA_AUTH_CACHE_TTL_SECONDS",
+        "BT_CWA_AUTH_CACHE_MAX_ENTRIES",
+        "BT_CWA_AUTH_MAX_INFLIGHT",
+        "BT_CWA_AUTH_MAX_RESPONSE_BYTES",
+        "BT_IDENTITY_TRUSTED_PROXIES",
+        "BT_FORWARDED_SUBJECT_HEADER",
+        "BT_FORWARDED_ROLES_HEADER",
+        "BT_PUBLIC_ORIGIN",
+        "BT_READER_TYPE",
+        "BT_READER_AUTH_URL",
+        "BT_READER_VERSION",
+        "BT_READER_CONNECTOR_ID",
+        "BT_SESSION_COOKIE_NAME",
+        "BT_SESSION_TTL_SECONDS",
+        "BT_SESSION_MAX_ENTRIES",
+        "BT_READER_AUTH_TIMEOUT_SECONDS",
+        "BT_READER_AUTH_MAX_RESPONSE_BYTES",
         "LLM_PROVIDER",
         "LLM_API_KEY",
         "LLM_MODEL",
