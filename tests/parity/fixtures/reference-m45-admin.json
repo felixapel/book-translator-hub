@@ -582,6 +582,88 @@
   {
    "expect": [
     {
+     "exit": 1,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "755",
+       "owner": [
+        0,
+        0
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "out",
+       "target": "../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "644",
+       "nlink": 1,
+       "owner": [
+        0,
+        0
+       ],
+       "path": "x",
+       "size": 8,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "prepare-data-link-outside-bind",
+   "operation": "prepare-data",
+   "sentinel": true,
+   "steps": [
+    {}
+   ],
+   "tree": [
+    {
+     "mode": 493,
+     "owner": [
+      0,
+      0
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 420,
+     "owner": [
+      0,
+      0
+     ],
+     "path": "x",
+     "size": 8,
+     "type": "file"
+    },
+    {
+     "path": "out",
+     "target": "../sentinel",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
      "exit": 0,
      "stdout": "",
      "tree": [
@@ -1832,6 +1914,192 @@
     {
      "path": "cwa/dl",
      "target": "sub",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "777",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "mode": "755",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "cwa/out",
+       "target": "../../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "644",
+       "nlink": 1,
+       "owner": [
+        0,
+        0
+       ],
+       "path": "cwa/reader_session_key",
+       "size": 32,
+       "type": "file"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/translations.db",
+       "size": 64,
+       "type": "file"
+      },
+      {
+       "mode": "755",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita",
+       "type": "dir"
+      },
+      {
+       "mode": "644",
+       "nlink": 1,
+       "owner": [
+        0,
+        0
+       ],
+       "path": "kavita/reader_session_key",
+       "size": 32,
+       "type": "file"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita/translations.db",
+       "size": 64,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "prepare-hub-data-link-outside-bind",
+   "operation": "prepare-hub-data",
+   "sentinel": true,
+   "steps": [
+    {
+     "readers": [
+      "cwa",
+      "kavita"
+     ]
+    }
+   ],
+   "tree": [
+    {
+     "mode": 511,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 493,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa",
+     "type": "dir"
+    },
+    {
+     "mode": 420,
+     "owner": [
+      0,
+      0
+     ],
+     "path": "cwa/reader_session_key",
+     "size": 32,
+     "type": "file"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "mode": 493,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita",
+     "type": "dir"
+    },
+    {
+     "mode": 420,
+     "owner": [
+      0,
+      0
+     ],
+     "path": "kavita/reader_session_key",
+     "size": 32,
+     "type": "file"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "path": "cwa/out",
+     "target": "../../sentinel",
      "type": "symlink"
     }
    ]
@@ -3449,6 +3717,501 @@
     {
      "path": "kavita/reader_session_key",
      "target": "../cwa/reader_session_key",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "2750",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa",
+       "type": "dir"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/reader_session_key",
+       "size": 32,
+       "type": "file"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/translations.db",
+       "size": 64,
+       "type": "file"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "kavita/reader_session_key",
+       "target": "../../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita/translations.db",
+       "size": 64,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "remove-hub-keys-key-links-outside-bind",
+   "operation": "remove-hub-keys",
+   "sentinel": true,
+   "steps": [
+    {
+     "readers": [
+      "cwa",
+      "kavita"
+     ]
+    }
+   ],
+   "tree": [
+    {
+     "mode": 1512,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/reader_session_key",
+     "size": 32,
+     "type": "file"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "path": "kavita/reader_session_key",
+     "target": "../../sentinel",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "2750",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa",
+       "type": "dir"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/reader_session_key",
+       "size": 32,
+       "type": "file"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/translations.db",
+       "size": 64,
+       "type": "file"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "kavita/reader_session_key",
+       "target": "../../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita/translations.db",
+       "size": 64,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "inspect-hub-keys-key-links-outside-bind",
+   "operation": "inspect-hub-keys",
+   "sentinel": true,
+   "steps": [
+    {
+     "readers": [
+      "cwa",
+      "kavita"
+     ]
+    }
+   ],
+   "tree": [
+    {
+     "mode": 1512,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/reader_session_key",
+     "size": 32,
+     "type": "file"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "path": "kavita/reader_session_key",
+     "target": "../../sentinel",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "2750",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa",
+       "type": "dir"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/reader_session_key",
+       "size": 32,
+       "type": "file"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "cwa/translations.db",
+       "size": 64,
+       "type": "file"
+      },
+      {
+       "mode": "700",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "kavita/reader_session_key",
+       "target": "../../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "kavita/translations.db",
+       "size": 64,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "verify-hub-data-key-links-outside-bind",
+   "operation": "verify-hub-data",
+   "sentinel": true,
+   "steps": [
+    {
+     "readers": [
+      "cwa",
+      "kavita"
+     ]
+    }
+   ],
+   "tree": [
+    {
+     "mode": 1512,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/reader_session_key",
+     "size": 32,
+     "type": "file"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "cwa/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "mode": 448,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "kavita/translations.db",
+     "size": 64,
+     "type": "file"
+    },
+    {
+     "path": "kavita/reader_session_key",
+     "target": "../../sentinel",
      "type": "symlink"
     }
    ]
@@ -6633,6 +7396,88 @@
   {
    "expect": [
     {
+     "exit": 3,
+     "sentinel": {
+      "mode": "600",
+      "nlink": 1,
+      "owner": [
+       101,
+       102
+      ],
+      "path": "sentinel",
+      "size": 32,
+      "type": "file"
+     },
+     "stdout": "",
+     "tree": [
+      {
+       "mode": "2750",
+       "owner": [
+        101,
+        102
+       ],
+       "path": "",
+       "type": "dir"
+      },
+      {
+       "owner": [
+        0,
+        0
+       ],
+       "path": "reader_session_key",
+       "target": "../sentinel",
+       "type": "symlink"
+      },
+      {
+       "mode": "600",
+       "nlink": 1,
+       "owner": [
+        101,
+        102
+       ],
+       "path": "translations.db",
+       "size": 8,
+       "type": "file"
+      }
+     ]
+    }
+   ],
+   "name": "remove-credential-links-outside-bind-rejected",
+   "operation": "remove-credential",
+   "sentinel": true,
+   "steps": [
+    {}
+   ],
+   "tree": [
+    {
+     "mode": 1512,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "",
+     "type": "dir"
+    },
+    {
+     "mode": 384,
+     "owner": [
+      101,
+      102
+     ],
+     "path": "translations.db",
+     "size": 8,
+     "type": "file"
+    },
+    {
+     "path": "reader_session_key",
+     "target": "../sentinel",
+     "type": "symlink"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
      "exit": 0,
      "stdout": "",
      "tree": null
@@ -7861,6 +8706,134 @@
    "name": "probe-reader-auth-kavita-503",
    "operation": "probe-reader-auth",
    "route": "503",
+   "steps": [
+    {
+     "reader": "kavita"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 0,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-http-short-200",
+   "operation": "probe-http",
+   "route": "short-200",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-auth-short-200",
+   "operation": "probe-auth",
+   "route": "short-200",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 0,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-cwa-short-200",
+   "operation": "probe-reader-auth",
+   "route": "short-200",
+   "steps": [
+    {
+     "reader": "cwa"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-kavita-short-200",
+   "operation": "probe-reader-auth",
+   "route": "short-200",
+   "steps": [
+    {
+     "reader": "kavita"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 0,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-http-reset-200",
+   "operation": "probe-http",
+   "route": "reset-200",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-auth-reset-200",
+   "operation": "probe-auth",
+   "route": "reset-200",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 2,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-cwa-reset-200",
+   "operation": "probe-reader-auth",
+   "route": "reset-200",
+   "steps": [
+    {
+     "reader": "cwa"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 2,
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-kavita-reset-200",
+   "operation": "probe-reader-auth",
+   "route": "reset-200",
    "steps": [
     {
      "reader": "kavita"

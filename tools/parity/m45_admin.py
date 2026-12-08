@@ -34,8 +34,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import sqlite3
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -137,8 +139,9 @@ def runtime_tree(*, root_mode=0o2750, reader_mode=0o700, key_mode=0o600, key_siz
 def build_cases():
     cases = []
 
-    def fs(name, operation, tree, steps):
-        cases.append({'name': name, 'operation': operation, 'tree': tree, 'steps': steps})
+    def fs(name, operation, tree, steps, sentinel=False):
+        cases.append({'name': name, 'operation': operation, 'tree': tree, 'steps': steps,
+                      **({'sentinel': True} if sentinel else {})})
 
     readers = ['cwa', 'kavita']
     # prepare_data_directory: root, -xdev find/chown/chmod shell.
@@ -150,6 +153,8 @@ def build_cases():
     fs('prepare-data-symlink-rejected', 'prepare-data', mixed + [link('a/l', 'x')], [{}])
     fs('prepare-data-dangling-symlink-rejected', 'prepare-data', [d(''), link('l', 'missing')], [{}])
     fs('prepare-data-fifo-rejected', 'prepare-data', [d(''), f('x'), fifo('p')], [{}])
+    fs('prepare-data-link-outside-bind', 'prepare-data', [d(''), f('x'), link('out', '../sentinel')],
+       [{}], sentinel=True)
     # prepare_hub_data_directory: root, inline Python.
     prepared = runtime_tree()
     loose = runtime_tree(root_mode=0o777, reader_mode=0o755, key_mode=0o644, key_owner=(0, 0))
@@ -167,6 +172,8 @@ def build_cases():
        [{'readers': readers}])
     fs('prepare-hub-data-nested-dir-symlink', 'prepare-hub-data',
        loose + [d('cwa/sub'), link('cwa/dl', 'sub')], [{'readers': readers}])
+    fs('prepare-hub-data-link-outside-bind', 'prepare-hub-data',
+       loose + [link('cwa/out', '../../sentinel')], [{'readers': readers}], sentinel=True)
     fs('prepare-hub-data-hardlink-rejected', 'prepare-hub-data',
        loose + [hard('cwa/copy', 'cwa/translations.db')], [{'readers': readers}])
     fs('prepare-hub-data-fifo-rejected', 'prepare-hub-data', loose + [fifo('kavita/p')],
@@ -185,6 +192,14 @@ def build_cases():
                         ('symlinked', [e for e in prepared if e['path'] != f'kavita/{KEY}']
                          + [link(f'kavita/{KEY}', f'../cwa/{KEY}')])):
         fs(f'remove-hub-keys-{label}-rejected', 'remove-hub-keys', tree, [{'readers': readers}])
+    outside_key = [e for e in prepared if e['path'] != f'kavita/{KEY}'] + [
+        link(f'kavita/{KEY}', '../../sentinel')]
+    fs('remove-hub-keys-key-links-outside-bind', 'remove-hub-keys', outside_key,
+       [{'readers': readers}], sentinel=True)
+    fs('inspect-hub-keys-key-links-outside-bind', 'inspect-hub-keys', outside_key,
+       [{'readers': readers}], sentinel=True)
+    fs('verify-hub-data-key-links-outside-bind', 'verify-hub-data', outside_key,
+       [{'readers': readers}], sentinel=True)
     fs('remove-hub-keys-missing-reader-dir', 'remove-hub-keys', runtime_tree(readers=('cwa',)),
        [{'readers': readers}])
     fs('remove-hub-keys-reader-dir-symlink', 'remove-hub-keys',
@@ -222,8 +237,10 @@ def build_cases():
                         ('wrong-size', [single[0], f(KEY, 0o600, RUNTIME, 16), single[2]]),
                         ('wrong-owner', [single[0], f(KEY, 0o600, (0, 0), 32), single[2]]),
                         ('symlink', [single[0], single[2], link(KEY, 'translations.db')]),
-                        ('directory', [single[0], d(KEY, 0o700, RUNTIME)])):
-        fs(f'remove-credential-{label}-rejected', 'remove-credential', tree, [{}])
+                        ('directory', [single[0], d(KEY, 0o700, RUNTIME)]),
+                        ('links-outside-bind', [single[0], single[2], link(KEY, '../sentinel')])):
+        fs(f'remove-credential-{label}-rejected', 'remove-credential', tree, [{}],
+           sentinel=label == 'links-outside-bind')
     # probe_image_version: the image's default user, no network.
     for label, content, expected in (('match', '2.5.3\n', '2.5.3'), ('padded', ' 2.5.3 \n\n', '2.5.3'),
                                      ('mismatch', '2.5.3\n', '2.5.4'), ('prefix', '2.5.3\n', '2.5'),
@@ -233,7 +250,7 @@ def build_cases():
     # Container probes: the image's default user.
     for route in ('200-html', '200-html-upper', '200-json', '200-none', '200-malformed', '204',
                   '301', '302', '304', '307', '399', '401', '403', '404', '418', '499',
-                  '500', '503', 'refused'):
+                  '500', '503', 'short-200', 'reset-200', 'refused'):
         for operation in ('probe-http', 'probe-auth'):
             cases.append({'name': f'{operation}-{route}', 'operation': operation, 'route': route,
                           'steps': [{}]})
@@ -265,7 +282,22 @@ class Authority(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
     def do_GET(self):  # noqa: N802 - stdlib hook
-        code, kind = ROUTES[self.path.strip('/')]
+        route = self.path.strip('/')
+        if route in ('short-200', 'reset-200'):
+            # A declared 10000-byte body cut after 100 bytes, by a clean close
+            # or by a reset (SO_LINGER 0) that the client sees after the data.
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Content-Length', '10000')
+            self.end_headers()
+            self.wfile.write(b'x' * 100)
+            self.wfile.flush()
+            if route == 'reset-200':
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                self.connection.close()
+            return
+        code, kind = ROUTES[route]
         body = b'' if code in (204, 304) else b'<p>authority</p>' * 600
         self.send_response(code)
         if kind is not None:
@@ -362,6 +394,15 @@ def run_case(case, command_for, port):
         data = base / 'data'
         environment = {'base': base, 'data': data}
         operation = case['operation']
+        sentinel = base / 'sentinel'
+        if case.get('sentinel'):
+            # Outside the /data bind: symlinks in the tree point here, and no
+            # operation may change it.
+            # It looks like a valid session key, so following a link to it
+            # would pass every key check.
+            sentinel.write_bytes(b'k' * 32)
+            os.chown(sentinel, *RUNTIME)
+            sentinel.chmod(0o600)
         if 'tree' in case:
             materialize(data, case['tree'])
         if operation == 'image-version':
@@ -384,8 +425,11 @@ def run_case(case, command_for, port):
         for step in case['steps']:
             identity, argv = command_for(operation, step, environment)
             code, stdout = execute(identity, argv, base)
-            observations.append({'exit': code, 'stdout': stdout,
-                                 'tree': snapshot(data) if 'tree' in case else None})
+            observation = {'exit': code, 'stdout': stdout,
+                           'tree': snapshot(data) if 'tree' in case else None}
+            if case.get('sentinel'):
+                observation['sentinel'] = describe(base, sentinel)
+            observations.append(observation)
     return observations
 
 
@@ -486,7 +530,7 @@ def candidate_argv(operation, step, environment):
 
 
 def conforms(expected, observed):
-    if observed['stdout'] != expected['stdout'] or observed['tree'] != expected['tree']:
+    if any(observed.get(key) != expected.get(key) for key in ('stdout', 'tree', 'sentinel')):
         return False
     if expected['exit'] in (0, 2, 3):
         return observed['exit'] == expected['exit']

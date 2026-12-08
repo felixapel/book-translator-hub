@@ -9,6 +9,7 @@ from unittest import mock
 from btctl_compose import ComposeInstaller, InstallError, _require_python_engine
 from btctl_docker import DockerCLI, runtime_image_contract
 from btctl_hub import HubInstaller
+from btctl_reconfigure import ProviderReconfigurer
 
 IMAGE = "local/book-translator-hub:2.5.3-abcdef012345"
 IMAGE_ID = "sha256:" + "a" * 64
@@ -188,6 +189,26 @@ class AdminPathSelectionTests(unittest.TestCase):
             self.run_operations(DockerCLI()),
         )
 
+    def test_missing_or_rebuilt_objects_must_be_inspected_again(self):
+        legacy = self.run_operations(DockerCLI())
+        docker = self.docker_with(LABELS, container=IMAGE_ID)
+        missing = mock.Mock(
+            returncode=1, stdout="", stderr="Error: No such container: book-translator-hub\n"
+        )
+        with mock.patch("subprocess.run", return_value=missing):
+            self.assertIsNone(docker.inspect_container("book-translator-hub"))
+        exec_calls = [a for a, _ in self.run_operations(docker) if a[1] == "exec"]
+        self.assertEqual(exec_calls, [a for a, _ in legacy if a[1] == "exec"])
+
+        rebuilt = self.docker_with(LABELS)
+        archive = mock.Mock(returncode=0, stdout=b"tar", stderr=b"")
+        with mock.patch("subprocess.run", side_effect=[archive, completed()]):
+            rebuilt.build_image(
+                Path("/srv/checkout"), IMAGE, {"io.book-translator.revision": "f" * 40}
+            )
+        run_calls = [a for a, _ in self.run_operations(rebuilt) if a[1] == "run"]
+        self.assertEqual(run_calls, [a for a, _ in legacy if a[1] == "run"])
+
     def test_failure_on_the_admin_path_never_retries_the_legacy_argv(self):
         docker = self.docker_with(LABELS)
         failed = mock.Mock(returncode=3, stdout="", stderr="")
@@ -246,6 +267,19 @@ class EngineGateTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(InstallError, "engine is not supported"):
                         installer._verify_image(config)
+
+    def test_reconfigure_refuses_a_non_python_engine(self):
+        rust = {"io.book-translator.engine": "rust", "io.book-translator.admin-abi": "1"}
+        reconfigurer = ProviderReconfigurer(
+            SimpleNamespace(inspect_image=lambda _name: image_payload(rust))
+        )
+        container = {"Image": IMAGE_ID, "Config": {"Labels": {}}}
+        with mock.patch("btctl_reconfigure._labels", return_value={}):
+            with self.assertRaisesRegex(InstallError, "engine is not supported"):
+                reconfigurer._verify_api(
+                    SimpleNamespace(image=IMAGE), None,
+                    SimpleNamespace(install_id="install"), container, {},
+                )
 
     def test_the_gate_helper_reports_no_label_values(self):
         with self.assertRaises(InstallError) as caught:

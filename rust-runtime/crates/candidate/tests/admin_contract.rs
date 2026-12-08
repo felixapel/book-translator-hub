@@ -87,7 +87,9 @@ fn snapshot(root: &Path) -> Snapshot {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        out.insert(name, (letter, meta.mode() & 0o7777, meta.nlink()));
+        // Directory link counts depend on the filesystem (btrfs reports 1).
+        let links = if ty.is_dir() { 0 } else { meta.nlink() };
+        out.insert(name, (letter, meta.mode() & 0o7777, links));
         if ty.is_dir() {
             for entry in fs::read_dir(path).unwrap() {
                 visit(root, &entry.unwrap().path(), out);
@@ -149,8 +151,8 @@ fn prepare_data_owns_and_modes_the_tree_even_through_hard_links() {
         (0, String::new(), String::new())
     );
     let snap = snapshot(&tree.path("r"));
-    assert_eq!(snap[""], ('d', 0o2750, 3));
-    assert_eq!(snap["a"], ('d', 0o2750, 2));
+    assert_eq!(snap[""], ('d', 0o2750, 0));
+    assert_eq!(snap["a"], ('d', 0o2750, 0));
     assert_eq!(snap["a/f"], ('f', 0o640, 1));
     assert_eq!(snap["g"], ('f', 0o640, 2));
     assert_eq!(snap["h"], ('f', 0o640, 2));
@@ -219,7 +221,7 @@ fn prepare_hub_data_privatizes_a_reader_tree() {
         (0, String::new(), String::new())
     );
     let snap = snapshot(&root);
-    assert_eq!(snap[""], ('d', 0o2750, 4));
+    assert_eq!(snap[""], ('d', 0o2750, 0));
     for dir in ["cwa", "kavita", "cwa/x", "cwa/x/y"] {
         assert_eq!(snap[dir].1, 0o700, "{dir}");
     }

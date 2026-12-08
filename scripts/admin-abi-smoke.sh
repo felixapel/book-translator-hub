@@ -10,28 +10,24 @@ SMOKE_PREFIX="${2:?usage: admin-abi-smoke.sh IMAGE PREFIX}"
 
 CONTAINER="${SMOKE_PREFIX}-admin"
 WORK_DIR=""
-DATA_DIR=""
 
 cleanup() {
     docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
-    if [ -n "$DATA_DIR" ]; then
-        docker run --rm --user 0:0 --entrypoint /bin/sh \
-            --mount "type=bind,src=${DATA_DIR},dst=/data" \
-            "$SMOKE_IMAGE" -c 'rm -rf /data/* /data/.[!.]* /data/..?*' \
-            >/dev/null 2>&1 || true
-        rmdir "$DATA_DIR" >/dev/null 2>&1 || true
-    fi
     if [ -n "$WORK_DIR" ]; then
+        docker run --rm --user 0:0 --entrypoint /bin/sh \
+            --mount "type=bind,src=${WORK_DIR},dst=/work" \
+            "$SMOKE_IMAGE" -c 'rm -rf /work/* /work/.[!.]* /work/..?*' \
+            >/dev/null 2>&1 || true
         rmdir "$WORK_DIR" >/dev/null 2>&1 || true
     fi
 }
 trap cleanup EXIT
 cleanup
 
-# The runner owns the parent, so cleanup can remove the 101-owned data tree.
+# The runner owns the parent, so cleanup can remove the 101-owned trees.
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bt-admin-smoke.XXXXXX")"
-DATA_DIR="$WORK_DIR/data"
-mkdir -p "$DATA_DIR/cwa" "$DATA_DIR/kavita"
+DATA_DIR="$WORK_DIR/hub"
+mkdir -p "$DATA_DIR/cwa" "$DATA_DIR/kavita" "$WORK_DIR/split"
 head -c 32 /dev/urandom > "$DATA_DIR/cwa/reader_session_key"
 head -c 32 /dev/urandom > "$DATA_DIR/kavita/reader_session_key"
 docker run -d --name "$CONTAINER" --network none --read-only --tmpfs /tmp \
@@ -39,15 +35,16 @@ docker run -d --name "$CONTAINER" --network none --read-only --tmpfs /tmp \
     -e BT_ROLE=api -e BT_AUTH_MODE=token -e BT_API_TOKEN=admin-abi-smoke-synthetic-token \
     "$SMOKE_IMAGE" >/dev/null
 
-python3 - "$SMOKE_IMAGE" "$CONTAINER" "$DATA_DIR" "$(cat VERSION)" <<'PY'
+python3 - "$SMOKE_IMAGE" "$CONTAINER" "$DATA_DIR" "$WORK_DIR/split" "$(cat VERSION)" <<'PY'
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 from btctl_docker import DockerCLI, DockerCommandError, runtime_image_contract
 
-image, container, data, version = sys.argv[1:]
-data = Path(data)
+image, container, data, split, version = sys.argv[1:]
+data, split = Path(data), Path(split)
 legacy = DockerCLI()
 admin = DockerCLI()
 inspected = admin.inspect_image(image)
@@ -71,6 +68,25 @@ for writer, reader in ((legacy, admin), (admin, legacy)):
     writer.prepare_hub_data_directory(image, data, readers)
     reader.verify_hub_data_directory(image, data, readers)
     assert reader.inspect_hub_data_credentials(image, data, readers) == {"cwa": True, "kavita": True}
+
+# Split data: one path prepares the bind, the other removes the API-owned key.
+def install_runtime_key():
+    """Write a 101-owned 0600 key as the runtime would (prepare-data leaves 0640)."""
+    subprocess.run(
+        ["docker", "run", "--rm", "--user", "0:0", "--entrypoint", "/bin/sh",
+         "--mount", f"type=bind,src={split},dst=/data", image, "-ec",
+         "head -c 32 /dev/urandom > /data/reader_session_key; "
+         "chown 101 /data/reader_session_key; chmod 0600 /data/reader_session_key"],
+        check=True, capture_output=True, timeout=60,
+    )
+
+for writer, remover in ((legacy, admin), (admin, legacy)):
+    install_runtime_key()
+    writer.prepare_data_directory(image, split)
+    assert split.stat().st_mode & 0o7777 == 0o2750 and split.stat().st_uid == 101
+    install_runtime_key()
+    remover.remove_data_credential(image, split, "reader_session_key")
+    assert not (split / "reader_session_key").exists()
 
 admin.remove_hub_data_credentials(image, data, ("cwa",))
 assert legacy.inspect_hub_data_credentials(image, data, readers) == {"cwa": False, "kavita": True}

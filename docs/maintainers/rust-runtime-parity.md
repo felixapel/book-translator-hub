@@ -739,12 +739,24 @@ hub.
 - **Interpreter access:** uid 101 must be able to execute the reference
   interpreter. Locally, a uv-managed interpreter under a private home
   directory needs a world-readable copy, for example under `/tmp`.
+- **Also in the corpus:**
+  - symlinks that point outside the bind at a sentinel. The sentinel looks
+    like a valid key, and its state is recorded;
+  - HTTP bodies cut short by a clean close and by a reset.
 - **Not covered by the corpus:**
-  - the `-xdev` mount-point boundary, which needs a mount namespace;
-  - Docker's own sandbox, which `scripts/admin-abi-smoke.sh` covers in the
-    `docker-smoke` job. It runs both the frozen argv and ABI 1 against the
-    built image, crosses their results (one path prepares a tree, the other
-    verifies it, and the reverse), and probes a running API container.
+  - **`-xdev` boundary:** the mount-point boundary needs a mount namespace.
+    The Rust contract test covers it on a tmpfs when one can be mounted.
+  - **stderr:** never compared. Both implementations print one fixed line.
+  - **Real versus effective UID:** `setpriv` sets them together, so the
+    corpus cannot tell them apart.
+  - **Protocol variants:** no HTTPS, chunked or 1xx responses.
+  - **Provider probes:** the two provider-probe operations.
+  - **Docker's own sandbox:** `scripts/admin-abi-smoke.sh` covers it in the
+    `docker-smoke` job.
+    - It runs both the frozen argv and ABI 1 against the built image.
+    - It crosses their results: one path prepares a split or hub tree and
+      the other verifies it or removes its keys, then the reverse.
+    - It probes a running API container.
 - **Stricter than the reference:**
   - `prepare-data` fails on a chown or chmod error, where the reference
     `find -exec` ignored it;

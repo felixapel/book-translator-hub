@@ -307,6 +307,7 @@ class DockerCLI:
                 line.strip().endswith(missing_suffixes)
                 for line in detail.splitlines()
             ):
+                self._forget(kind, name)
                 return None
             raise DockerCommandError(f"Docker {kind} inspect failed")
         try:
@@ -339,6 +340,13 @@ class DockerCLI:
             if isinstance(image, str) and self._admin_images.get(image) == image:
                 self._admin_containers.add(name)
 
+    def _forget(self, kind: str, name: str) -> None:
+        """A missing or rebuilt object must be inspected again before reuse."""
+        if kind == "image":
+            self._admin_images.pop(name, None)
+        elif kind == "container":
+            self._admin_containers.discard(name)
+
     def _admin_image(self, image: str) -> str | None:
         """The inspected immutable image ID when it declares admin ABI 1."""
         return self._admin_images.get(image)
@@ -360,6 +368,7 @@ class DockerCLI:
     def build_image(
         self, repository: Path, image: str, labels: dict[str, str]
     ) -> None:
+        self._forget("image", image)
         revision_labels = tuple(
             labels[key]
             for key in (

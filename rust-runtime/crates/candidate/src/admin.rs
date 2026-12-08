@@ -33,6 +33,7 @@ use std::{
     io::Write,
     net::{IpAddr, SocketAddr},
     os::fd::{AsFd, AsRawFd, OwnedFd},
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -297,12 +298,29 @@ fn prepare_hub_data(root: &str, uid: u32, gid: u32, readers: &[String]) -> Outco
         vec![root.to_path_buf()],
     );
     while let Some(current) = pending.pop() {
-        // os.walk ignores directories it cannot list; keep that behaviour.
-        let Ok(entries) = fs::read_dir(&current) else {
+        // List through a descriptor opened without following symlinks, so a
+        // directory swapped for a symlink after its lstat is rejected (the
+        // reference re-checks each listed directory with lstat) instead of
+        // walked. os.walk ignores other listing errors; keep that behaviour.
+        let directory = match rustix::fs::openat(
+            CWD,
+            current.as_path(),
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(directory) => directory,
+            Err(Errno::LOOP | Errno::NOTDIR) => return Ok(3),
+            Err(_) => continue,
+        };
+        let Ok(entries) = rustix::fs::Dir::read_from(&directory) else {
             continue;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
+            let name = entry.file_name().to_bytes();
+            if name == b"." || name == b".." {
+                continue;
+            }
+            let path = current.join(std::ffi::OsStr::from_bytes(name));
             let stat = lstat(&path)?;
             match kind(&stat) {
                 FileType::Directory => {
@@ -589,10 +607,11 @@ where
                 let frame = timeout(PROBE_TIMEOUT, body.frame()).await.map_err(|_| ())?;
                 match frame {
                     None => break,
-                    // http.client's read(amt) returns a short Content-Length
-                    // body without raising; only chunked framing errors raise.
-                    Some(Err(_)) if chunked => return Err(()),
-                    Some(Err(_)) => break,
+                    // http.client's read(amt) returns a Content-Length body
+                    // cut short by a clean close without raising. A reset or
+                    // any other error raises, as do chunked framing errors.
+                    Some(Err(error)) if !chunked && closed_early(&error) => break,
+                    Some(Err(_)) => return Err(()),
                     Some(Ok(frame)) => read += frame.data_ref().map_or(0, Bytes::len),
                 }
             }
@@ -602,6 +621,22 @@ where
     .await;
     driver.abort();
     result
+}
+
+/// A Content-Length body ended by a clean close, as opposed to a reset or
+/// any other transport error.
+fn closed_early(error: &hyper::Error) -> bool {
+    if error.is_incomplete_message() {
+        return true;
+    }
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            return io.kind() == std::io::ErrorKind::UnexpectedEof;
+        }
+        source = cause.source();
+    }
+    false
 }
 
 fn probe_sqlite(path: &str) -> u8 {
