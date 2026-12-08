@@ -61,22 +61,26 @@ jobs:
   reference-parity:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The fixtures record the production interpreter (Python 3.11.15, the
+    # reference Dockerfile base). A distribution 3.11 patch release differs,
+    # e.g. in IPv4-mapped address text, so pin the exact upstream release.
+    container:
+      image: python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3
     steps:
+      - name: Prepare reference CI tools
+        # The Gitea runner executes JS actions using node inside the job
+        # container. These are ephemeral CI tools, not runtime image inputs.
+        run: |
+          set -e
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git nodejs
+          node --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Prepare reference Python
-        # Debian runners may need venv support. Hosted runners can use
-        # their preinstalled Python 3.11 tool cache instead.
-        run: |
-          set -e
-          if ! command -v python3 >/dev/null 2>&1; then
-            apt-get update && apt-get install -y --no-install-recommends python3 python3-venv
-          elif python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 11))' && ! python3 -c 'import ensurepip' 2>/dev/null; then
-            apt-get update && apt-get install -y --no-install-recommends python3-venv
-          fi
       - name: Check immutable reference corpus and case inventory
+        env:
+          PYTHON: /usr/local/bin/python3.11
         run: sh scripts/ci-reference-parity.sh
 
   # Candidate-only source gate; does not build or publish a runtime image.

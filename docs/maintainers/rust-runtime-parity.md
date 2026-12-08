@@ -62,7 +62,11 @@ The Gitea and GitHub `reference-parity` CI jobs fetch full Git history and
 run `scripts/ci-reference-parity.sh`, installing the frozen revision's
 hashed runtime lock into a disposable environment. The interpreter must be
 Python 3.11 with Unicode 14.0.0; an incompatible runner fails rather than
-skipping the suite. For a local environment with the exact lock already
+skipping the suite. The fixtures record the production interpreter, Python
+3.11.15, and the jobs pin it with a digest-pinned `python:3.11.15-slim-bookworm`
+container. Other 3.11 patch releases differ, for example Debian's 3.11.2
+renders IPv4-mapped addresses in hex, so record and check fixtures only on
+3.11.15. For a local environment with the exact lock already
 installed, use `PYTHON=/path/to/python3.11 sh scripts/ci-reference-parity.sh --installed`.
 
 The [source manifest](../../tests/parity/fixtures/reference-source.json) pins the
