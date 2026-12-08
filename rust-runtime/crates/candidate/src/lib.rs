@@ -9,6 +9,7 @@ pub mod config;
 pub mod cookies;
 pub mod epub;
 pub mod http;
+pub mod hub;
 mod m2_http;
 pub mod m3_http;
 pub mod metrics;

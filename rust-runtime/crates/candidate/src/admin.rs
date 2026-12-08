@@ -576,7 +576,7 @@ fn http_status(url: &str, read_body: bool) -> Result<(u16, String), ()> {
     runtime.block_on(fetch(url, read_body))
 }
 
-async fn fetch(url: &str, read_body: bool) -> Result<(u16, String), ()> {
+pub(crate) async fn fetch(url: &str, read_body: bool) -> Result<(u16, String), ()> {
     let url = Url::parse(url).map_err(|_| ())?;
     let tls = match url.scheme() {
         "http" => false,

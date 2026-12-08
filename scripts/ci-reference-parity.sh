@@ -64,3 +64,7 @@ reference_interpreter="$("$python_bin" -c 'import sys; print(sys._base_executabl
 $as_root "$python_bin" -B -m tools.parity.m45_admin --check
 $as_root "$python_bin" -B -m tools.parity.m45_admin --candidate bt_admin.py --interpreter "$reference_interpreter"
 "$python_bin" -B -m tools.parity.m5_networks --check
+
+# Hub supervisor (ADR-024): re-record the frozen hub configuration projection
+# (environment validation, allocations, per-reader and nginx environments).
+"$python_bin" -B -m tools.parity.m5_hub --check
