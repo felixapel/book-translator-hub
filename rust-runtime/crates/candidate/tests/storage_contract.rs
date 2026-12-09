@@ -1337,3 +1337,80 @@ fn cache_limit_boundaries_match_reference_init_db() {
     assert_eq!(store.stats(stamp()).unwrap().total_hits, 3);
     store.close(stamp()).unwrap();
 }
+
+#[test]
+fn retention_cutoff_follows_reference_clock_and_ordering() {
+    use bth_candidate::storage::StoreError;
+    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope =
+        CacheScope::try_from(serde_json::from_value::<ScopeInput>(f["scope"].clone()).unwrap())
+            .unwrap();
+    let entry = |text, translation| CacheEntry {
+        text,
+        source: "English",
+        target: "Spanish",
+        translation,
+        scope: &scope,
+    };
+    let invalid = |r: Result<_, StoreError>| matches!(r, Err(StoreError::Validation(ref msg)) if msg == "invalid retention days");
+    let open = |root: &Scratch, ttl_days, hit_flush_threshold, now| {
+        Store::open(
+            &root.0,
+            StoreOptions {
+                ttl_days,
+                hit_flush_threshold,
+                ..StoreOptions::default()
+            },
+            now,
+        )
+    };
+
+    // `_utc_now()` converts to UTC before subtracting (ddcaa33 cache.py),
+    // so the year-1 boundary is a UTC date boundary. Outcomes recorded from
+    // the frozen reference on Python 3.11.15.
+    let east = OffsetDateTime::parse("2026-12-09T01:00:00+14:00", &Rfc3339).unwrap();
+    assert!(invalid(
+        open(&Scratch::new(), 739_958, 100, east).map(|_| ())
+    ));
+    let west = OffsetDateTime::parse("2026-12-09T23:00:00-14:00", &Rfc3339).unwrap();
+    assert!(open(&Scratch::new(), 739_959, 100, west).is_ok());
+
+    let year_one = time::Date::from_calendar_date(1, time::Month::January, 1)
+        .unwrap()
+        .with_hms(3, 4, 5)
+        .unwrap()
+        .assume_utc();
+    let max_ttl = (stamp() - year_one).whole_days();
+    let earlier = stamp() - TimeDelta::days(1);
+
+    // `get` computes the cutoff before the lookup, so a miss raises too.
+    let root = Scratch::new();
+    let mut store = open(&root, max_ttl, 100, stamp()).unwrap();
+    assert!(invalid(
+        store
+            .get("absent", "English", "Spanish", &scope, false, earlier)
+            .map(|_| ())
+    ));
+    // `put_many` computes the cutoff only when retention is due.
+    store.put_many(&[entry("hello", "hola")], earlier).unwrap();
+    store.close(stamp()).unwrap();
+
+    // `cleanup` flushes pending hits before computing the cutoff, so the
+    // hit is persisted even though the cutoff then fails.
+    let root = Scratch::new();
+    let mut store = open(&root, 30, u64::MAX, stamp()).unwrap();
+    store.put_many(&[entry("hello", "hola")], stamp()).unwrap();
+    assert!(
+        store
+            .get("hello", "English", "Spanish", &scope, true, stamp())
+            .unwrap()
+            .is_some()
+    );
+    assert!(invalid(store.cleanup(max_ttl + 1, stamp()).map(|_| ())));
+    let hits: i64 = rusqlite::Connection::open(root.0.join("translations.db"))
+        .unwrap()
+        .query_row("SELECT hit_count FROM translations_v2", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(hits, 1);
+    store.close(stamp()).unwrap();
+}

@@ -296,6 +296,9 @@ fn secure_files(root: &Path, group: bool) -> Result<()> {
     Ok(())
 }
 fn cutoff(now: OffsetDateTime, days: i64) -> Result<String> {
+    // `_utc_now()` converts the injected clock to UTC before subtracting,
+    // so the year-1 boundary below is a UTC date boundary.
+    let now = now.to_offset(time::UtcOffset::UTC);
     let delta = time::Duration::seconds(
         days.checked_mul(86400)
             .ok_or_else(|| validation("invalid retention days"))?,
@@ -381,6 +384,8 @@ impl Store {
         now: OffsetDateTime,
     ) -> Result<Option<String>> {
         let key = cache_key(text, source, target, scope).map_err(|e| validation(e.to_string()))?;
+        // `get` computes the cutoff before the lookup, so a miss raises too.
+        let expiry = cutoff(now, self.options.ttl_days)?;
         let found: Option<(String, String)> = self
             .conn
             .query_row(
@@ -392,7 +397,7 @@ impl Store {
         let Some((translated, created)) = found else {
             return Ok(None);
         };
-        if created < cutoff(now, self.options.ttl_days)? {
+        if created < expiry {
             self.conn.execute(
                 "DELETE FROM translations_v2 WHERE cache_key=? AND created_at=?",
                 params![key, created],
@@ -536,7 +541,6 @@ impl Store {
             .writes_since_prune
             .saturating_add(i64::try_from(entries.len()).unwrap_or(i64::MAX));
         let due = total >= i64::try_from(self.options.max_entries.min(1000)).unwrap_or(i64::MAX);
-        let expiry = cutoff(now, self.options.ttl_days)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -548,12 +552,15 @@ impl Store {
                 params![key,sha256_hex(s.tenant.as_bytes()),sha256_hex(s.book_id.as_bytes()),sha256_hex(s.chapter_id.as_bytes()),sha256_hex(s.context_hash.as_bytes()),
                     python_strip(entry.source),python_strip(entry.target),entry.translation,s.provider,s.model,s.prompt_hash,s.protocol_version,time,time])?;
         }
+        // `put_many` counts the rows and resets the watermark once the
+        // inserts succeed, before retention runs, and computes the cutoff
+        // only when retention is due.
+        self.writes_since_prune = if due { 0 } else { total };
         if due {
-            delete_expired(&tx, &expiry)?;
+            delete_expired(&tx, &cutoff(now, self.options.ttl_days)?)?;
             enforce_cap(&tx, cap_offset(self.options.max_entries)?)?;
         }
         tx.commit()?;
-        self.writes_since_prune = if due { 0 } else { total };
         Ok(())
     }
     /// Logical monitoring snapshot; expiration is filtered but never pruned by
@@ -605,8 +612,9 @@ impl Store {
         if days <= 0 {
             return Err(validation("days must be a positive integer"));
         }
-        let expiry = cutoff(now, days)?;
+        // `cleanup` flushes pending hits before it computes the cutoff.
         self.flush_hits(now)?;
+        let expiry = cutoff(now, days)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
