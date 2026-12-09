@@ -213,7 +213,7 @@ jobs:
             -v "$differential_tmp/workspace:/work:ro" \
             -v "$differential_tmp:/tmp-out" -w /work \
             python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 \
-            sh -c 'python3 -m venv /tmp-out/venv && /tmp-out/venv/bin/python -m pip install --require-hashes --only-binary=:all: -r /work/requirements.txt'
+            sh -c 'python3 -m venv /tmp-out/venv && /tmp-out/venv/bin/python -m pip install --require-hashes --only-binary=:all: -r /work/requirements/requirements.txt'
           # Build the example in the pinned Rust image (network for crates).
           docker run --rm --user "$(id -u):$(id -g)" \
             -e CARGO_HOME=/tmp-out/cargo-home \
