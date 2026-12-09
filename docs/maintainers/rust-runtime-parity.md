@@ -257,25 +257,37 @@ Notes on the classes:
   same message, and again before every attempt in `vet_custom`; no
   configuration reaches the network either way. Hostname endpoints are
   vetted per attempt in Rust and at startup in Python by design.
-- Two fail-closed gaps sit outside this pure-function comparison
-  (custom-endpoint DNS is stubbed here and transport is not exercised):
-  a non-ASCII (IDNA) host such as `münchen.example` in a reader auth URL
-  or custom endpoint, and a named-zone literal such as
-  `http://[fe80::1%25eth0]/…`, pass configuration validation on both
-  sides, but the candidate transport resolves the raw host through
-  `bounded_resolve`/`ToSocketAddrs` (getaddrinfo) with no IDNA encoding
-  and no `%25` zone decoding, so resolution fails where Python's
-  urllib3 stack — which IDNA-encodes the host and decodes the zone to
-  `fe80::1%eth0` — connects (numeric zones still resolve on both sides:
-  glibc reads the raw `%251` spelling as scope 251). Separately, an
-  unresolvable custom-endpoint hostname (for example
-  `https://nonexistent.example/v1/chat/completions` with DNS failing)
-  raises Python's distinct `_CustomEndpointDNSFailure: upstream DNS
-  failed`, while Rust startup vetting reports every failure — DNS,
-  budget or non-public — with the single message `LLM custom endpoint
-  must resolve only to public addresses` (`vet_custom_endpoints` drops
-  the `Failure::CustomDns` distinction). Both gaps fail closed; no
-  configuration reaches the wrong host.
+- Non-ASCII (IDNA) and zoned hosts sit outside this pure-function
+  comparison (custom-endpoint DNS is stubbed here and transport is not
+  exercised); the transport now follows the reference stack step by step.
+  DNS lookups encode the host with CPython's stdlib `idna` codec
+  (IDNA2003 nameprep, as `socket.getaddrinfo` does), while the DNS node,
+  TLS SNI and `Host` header use urllib3's IDNA2008 strict encoding, so
+  `faß.example` resolves as `fass.example` but goes on the wire as
+  `xn--fa-hia.example`. A reader auth URL with an IDNA host therefore
+  connects on both sides. A custom endpoint with a non-ASCII host is
+  vetted but then fails the pinned-host check on both sides ("custom
+  endpoint host differs from pinned resolution"), because the
+  reference compares the punycode wire host with the raw hostname; the
+  same holds for `%25`-zoned literals, which are vetted by `is_global`
+  without DNS, as `ipaddress` does. Zoned hosts follow urllib3's IPv6
+  and zone-id rules: the connection keeps the scope id, the `Host`
+  header drops the zone as `http.client` does, and only scoped IPv6
+  literals re-resolve before a pinned connect. An unresolvable
+  custom-endpoint hostname now reports Python's distinct
+  `upstream DNS failed` (or the timeout/capacity variant) instead of
+  the non-public-address message; Python raises it as an import-time
+  traceback (exit 1) where the candidate exits 78 with the same
+  message, as for every other startup configuration failure. The
+  encoder tables are generated from the reference interpreter by
+  `tools/parity/gen_idna_tables.py` (stringprep and NFKC decompositions
+  from Unicode 3.2, `idna` 3.18 data and Unicode 14 properties from
+  CPython 3.11.15), and an exhaustive sweep over every scalar value,
+  context forms and 300,000 random hosts finds no IDNA2003 difference.
+  Two residues remain: a bare `@` host normalises to `""` in urllib3
+  and to no host in the candidate (both then reject it), and rustls
+  cannot send an IP-literal SNI, so a scoped HTTPS host goes without SNI
+  where OpenSSL sends `fe80::1%eth0` verbatim.
 - Cookie payload classes are fixed and no longer diverge: the
   candidate parser accepts exactly what Python `json.loads` accepts
   on the bounded payload (the first run had 318
@@ -791,7 +803,8 @@ rustls with the bundled webpki root set.
   provider read sooner; IP-literal provider hosts connect without taking one
   of the eight provider resolver slots (the reference still passes them
   through bounded `getaddrinfo`, so they differ only under resolver
-  saturation).
+  saturation); scoped IPv6 literals are the exception and go through
+  bounded resolution as in the reference.
 - Logging and fault handling are not at parity. The candidate writes only the
   two reference startup provider warnings (reused fallback model; a local
   endpoint resolving only to public addresses) to stderr, without the

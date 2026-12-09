@@ -35,5 +35,3 @@ futures-util.workspace = true
 flate2.workspace = true
 # Already in Cargo.lock via idna_adapter (url); used directly for the
 # reference IDNA codecs' NFC/NFKC steps and Unicode property lookups.
-icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
-icu_properties = "=2.4.0"
