@@ -731,6 +731,16 @@ cgroup CPU/RAM limits and peak use, Docker storage (including Unraid's
 vDisk), and artifact identity. Never use the shared production builder
 cache as proof of a cold source build or remove unrelated resources.
 
+[`scripts/rust-offline-rebuild.sh`](../../scripts/rust-offline-rebuild.sh)
+retains these inputs (vendor bundle, both base images as OCI layouts and the
+pinned apk packages, with `SHA256SUMS`) and goes further than a compiler
+reconstruction: it rebuilds the whole `Dockerfile.rust` image twice on a
+network-disabled builder with the builder image's Cargo home, which holds no
+pre-seeded registry, and once online. All four binaries must be byte-identical.
+It pins `RUSTUP_TOOLCHAIN`, because `rust-toolchain.toml` otherwise makes
+rustup fetch lint components; apk packages rest on `SHA256SUMS`, not apk
+signatures. Image identity beyond the binaries is not compared.
+
 ### M3 provider and translation candidate
 
 M3 additionally requires `BT_CANDIDATE_TRANSLATION=isolated-m3` on top of
