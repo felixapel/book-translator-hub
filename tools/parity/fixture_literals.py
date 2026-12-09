@@ -31,9 +31,9 @@ the nearest classified ancestor key wins, subtrees default to observations):
   ``reference-transition-shapes.json`` and ``reference-m5-networks.json``
   (pure input -> status pairs; its ``value`` strings are inputs).
 
-A string that also appears verbatim anywhere as an input is shared
-vocabulary (language names, URLs echoed back), not a distinctive answer, and
-is dropped.  Remaining observation strings become patterns when they are at
+A string that also appears verbatim as an input in the same fixture file is
+shared vocabulary (language names, URLs echoed back), not a distinctive
+answer, and is dropped.  Remaining observation strings become patterns when they are at
 least 48 chars (rendered configs, EPUB members, prompt renderings) or at
 least 12 chars with a space (translated text, diagnostics).  Short or
 spaceless wire constants (``application/json``, ``internal_error``) never
@@ -50,11 +50,14 @@ Rust string literals (normal, raw, byte and C strings) are decoded,
 including ``\\n``/``\\xNN``/``\\u{...}`` escapes, and matched with an
 Aho-Corasick automaton; hex/UUID tokens also match case-insensitively.
 Comments are not scanned.  Concatenated fragments (``concat!``, ``format!``
-pieces, ``include_str!``) are not reconstructed, so this catches verbatim
-pastes, not obfuscated ones.
+pieces) are not reconstructed, so this catches verbatim pastes, not
+obfuscated ones.  Patterns match whole observation strings: a paste of only a
+fragment shorter than the thresholds (short answers, prefixes of long ones)
+is out of scope.
 
-``src/*.json`` data files (``prompts.json``, ``languages.json``) are
-scanned separately: they legitimately copy reference data, so text/long
+Every non-``.rs`` file under ``src`` (recursively, so anything an
+``include_str!``/``include_bytes!`` can pull in; JSON parsed by value, other
+files as whole text) is scanned separately: they legitimately copy reference data, so text/long
 patterns there are reported as notices and do not fail, while high-entropy
 token patterns there do fail.
 
@@ -122,7 +125,7 @@ CFG_ATTR_RE = re.compile(r"^\s*cfg\s*\((.*)\)\s*$", re.DOTALL)
 
 def _is_placeholder(text: str) -> bool:
     stripped = text.strip()
-    return stripped == "[REDACTED]" or (stripped.startswith("<") and stripped.endswith(">"))
+    return stripped == "[REDACTED]" or re.fullmatch(r"<[^>\s]{1,64}>", stripped) is not None
 
 
 @dataclass
@@ -173,17 +176,22 @@ def extract_patterns(fixtures_dir: Path):
     """Return (patterns, stats) extracted from reference-*.json fixtures."""
     inputs: set[str] = set()
     observations: list[tuple[str, str, str]] = []
+    inputs_by_file: dict[str, set[str]] = {}
     fixture_files = 0
     for fixture_path in sorted(Path(fixtures_dir).glob("reference-*.json")):
         if fixture_path.name in EXCLUDED_FIXTURE_FILES:
             continue
         data = json.loads(fixture_path.read_text(encoding="utf-8"))
         fixture_files += 1
-        _walk_fixture(data, "observation", "", fixture_path.name, inputs, observations)
-    input_blob = "\x00".join(sorted(inputs))
+        file_inputs: set[str] = set()
+        _walk_fixture(data, "observation", "", fixture_path.name, file_inputs, observations)
+        inputs_by_file[fixture_path.name] = file_inputs
+        inputs |= file_inputs
+    blobs = {name: "\x00".join(sorted(values)) for name, values in inputs_by_file.items()}
 
-    def in_input(token: str) -> bool:
-        return token in inputs or token in input_blob
+    def in_input(token: str, fixture_name: str) -> bool:
+        own = inputs_by_file.get(fixture_name, set())
+        return token in own or token in blobs.get(fixture_name, "")
 
     patterns: dict[str, Pattern] = {}
 
@@ -198,21 +206,22 @@ def extract_patterns(fixtures_dir: Path):
     for text, fixture_name, json_path in observations:
         if _is_placeholder(text):
             continue
-        if len(text) >= LONG_MIN and text not in inputs:
+        own_inputs = inputs_by_file.get(fixture_name, set())
+        if len(text) >= LONG_MIN and text not in own_inputs:
             add(text, "long", None, fixture_name, json_path)
-        elif TEXT_MIN <= len(text) < LONG_MIN and " " in text and text not in inputs:
+        elif TEXT_MIN <= len(text) < LONG_MIN and " " in text and text not in own_inputs:
             add(text, "text", None, fixture_name, json_path)
         for match in HEX_TOKEN_RE.finditer(text):
             token = match.group(0)
-            if len(set(token.lower())) >= 4 and not in_input(token):
+            if len(set(token.lower())) >= 4 and not in_input(token, fixture_name):
                 add(token, "token", "hex", fixture_name, json_path)
         for match in UUID_TOKEN_RE.finditer(text):
             token = match.group(0)
-            if not in_input(token):
+            if not in_input(token, fixture_name):
                 add(token, "token", "uuid", fixture_name, json_path)
         for match in BASE64_TOKEN_RE.finditer(text):
             token = match.group(0)
-            if _base64_token_ok(token) and not in_input(token):
+            if _base64_token_ok(token) and not in_input(token, fixture_name):
                 add(token, "token", "base64", fixture_name, json_path)
 
     counts = {"long": 0, "text": 0, "token": 0, "hex": 0, "uuid": 0, "base64": 0}
@@ -594,6 +603,8 @@ class Automaton:
 
     def find_in_literal(self, text: str) -> set[int]:
         found = self._scan(text)
+        if "\r\n" in text:
+            found |= self.find_in_literal(text.replace("\r\n", "\n"))
         lowered = text.lower()
         if lowered != text:
             found |= self._scan(lowered)
@@ -715,15 +726,21 @@ def run_check(fixtures_dir, candidate_src, allowlist_path) -> dict:
                 else:
                     violations.append(hit)
 
-    data_files = sorted(candidate_src.glob("*.json"))
+    data_files = [p for p in sorted(candidate_src.rglob("*"))
+                  if p.is_file() and p.suffix != ".rs"
+                  and "tests" not in p.relative_to(candidate_src).parts
+                  and "examples" not in p.relative_to(candidate_src).parts]
     for path in data_files:
         file = _display_path(path, candidate_src)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
             continue
         values: list[tuple[str, str]] = []
-        _walk_json_strings(data, "", values)
+        try:
+            _walk_json_strings(json.loads(raw), "", values)
+        except ValueError:
+            values = [(raw, "")]
         for decoded, _json_path in values:
             for pattern_index in automaton.find_in_literal(decoded):
                 pattern = patterns[pattern_index]

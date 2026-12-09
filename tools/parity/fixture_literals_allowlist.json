@@ -347,6 +347,18 @@
       "file": "rust-runtime/crates/candidate/src/storage.rs",
       "category": "wire-validation-message",
       "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "epub-spec-constant",
+      "justification": "META-INF/container.xml is fixed by the EPUB OCF spec and identical for every export; the reference writes the same constant."
+    },
+    {
+      "literal": "org/TR/xhtml11/DTD/xhtml11",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "epub-spec-constant",
+      "justification": "Fragment of the W3C XHTML 1.1 DTD URL in the chapter DOCTYPE, a spec constant, not a computed answer."
     }
   ]
 }

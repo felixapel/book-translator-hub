@@ -76,6 +76,34 @@ class FixtureLiteralsGuard(unittest.TestCase):
         self.assertNotIn("Hello there.", texts)
         self.assertNotIn("https://EXAMPLE.test/x", texts)
 
+    def test_review_gaps_are_caught(self):
+        # Re-check findings: XML members, included data files, per-file
+        # input shadowing and CRLF spellings must not slip through.
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<package version="2.0">'
+               '<metadata><dc:title>Synthetic</dc:title></metadata></package>')
+        multi = "first rendered line of config\nsecond rendered line of config"
+        shadow = "synthetic canonical observation shadowed in another file only"
+        fixture = synthetic_fixture()
+        fixture["cases"][0]["response"]["body"]["member"] = xml
+        fixture["cases"][0]["response"]["body"]["rendered"] = multi
+        fixture["cases"][0]["response"]["body"]["canonical"] = shadow
+        other = {"cases": [{"json": {"text": shadow}}]}
+        crlf = multi.replace("\n", "\\r\\n")
+        cases = {
+            "xml-member": ({"prod.rs": f'pub const X: &str = r#"{xml}"#;\n'}, xml),
+            "included-txt": ({"prod.rs": 'const D: &str = include_str!("sub/answers.txt");\n',
+                              "sub/answers.txt": DIGEST + "\n"}, DIGEST),
+            "crlf": ({"prod.rs": f'pub const C: &str = "{crlf}";\n'}, multi),
+            "shadow-other-file": ({"prod.rs": f'pub const S: &str = "{shadow}";\n'}, shadow),
+        }
+        for name, (files, _expected) in cases.items():
+            with self.subTest(case=name):
+                fixtures, src, allowlist = self.make_tree(files, fixture=fixture)
+                (fixtures / "reference-other.json").write_text(
+                    json.dumps(other), encoding="utf-8")
+                report = guard.run_check(fixtures, src, allowlist)
+                self.assertGreaterEqual(len(report["violations"]), 1, report)
+
     def test_pasted_digest_in_prod_is_caught(self):
         # (a) The same answer pasted in plain, raw, escaped or embedded form.
         escaped = "\\u{%x}%s" % (ord(DIGEST[0]), DIGEST[1:])
