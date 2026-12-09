@@ -148,18 +148,16 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (14 records,
-unchanged by the cookie classes below):
+unittest pins the exact mismatch set at N=40 per function (0 records):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (96,000 cases, 1,610 mismatches: 1,603 in
-`authority_identity` outside its already-validated domain and 7
-parse-layer `custom_endpoint` cases (non-public IP literals) that startup
-vetting rejects; zero
-for every other function, including the number, cookie payload, cookie
-header and validation functions).
+N=4000 per function (96,000 cases, 7 mismatches, all parse-layer
+`custom_endpoint` cases (non-public IP literals) that startup vetting
+rejects; zero
+for every other function, including `authority_identity` and the number,
+cookie payload, cookie header and validation functions).
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -188,7 +186,7 @@ so the glibc example binary runs in the slim Python image.
 
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
-| `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
+| `authority_identity` | Rust rejected a validator-accepted spelling (fixed) | `http://u@host/p` | `http://host:80/p` | `http://host:80/p` | 0 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
 | `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 7 |
@@ -206,34 +204,27 @@ Notes on the classes:
   and `python_int` returns exact decimal text so bare callers
   (`parse_positive_int`, `_positive_float`) saturate only when reducing
   to `usize` or comparing a declared length.
-- `authority_identity` counts by rejected cause: non-http(s) scheme 805,
-  no `://` 253, missing path 122, control/space characters 121,
-  query/fragment 113, userinfo 95, empty path after `/` 78, empty host
-  16. The candidate helper documents an already-validated authority
-  (M4 validation runs first), so these are precondition-domain
-  divergences, not in-domain spelling differences: across the run there
-  were **zero** both-accept string differences (host lowercasing incl.
-  `İ` and final sigma, IPv6 zone case, IPv4-mapped spelling, and
-  leading-zero/zero/empty ports all match). The two reverse rows were
-  also outside the validated domain, and are now fixed in the helper
-  itself: `persistence::authority_identity` rejects a bracketed host
-  that is neither an IPv6 literal (zone allowed) nor a vFuture name via
-  `proxy_config::check_bracketed_host`, and rejects an authority holding
-  an NFKC-dangerous code point (the 19-code-point Unicode 14 table in
-  `hub`), matching the inputs Python's `urlsplit` raises on. The
-  reachability claim behind the old rows was verified end to end: the
-  only production callers pass a validated auth URL
-  (`reader_session.py` `_validate_auth_url` then `_authority_identity`;
-  `auth.py` `_validate_http_url` then `_authority_identity`;
-  `BrokerSettings::parse` / `AuthSettings::parse` via
-  `authority_endpoint`, then `Subject::reader_verified` /
-  `cwa_user_verified`), and for `http://[1::2::3]:8083/ajax/emailstat`
-  and `http://℀ost.example:8083/ajax/emailstat` both engines' validators
-  reject with identical messages (`BT_CWA_AUTH_URL must be an http(s)
-  URL`; `BT_READER_AUTH_URL is invalid`), so no configuration value
-  passing both validations can reach the identity with such a host.
-  vFuture and zoned hosts pass both validations and yield identical
-  identities.
+- `authority_identity` is fixed. `persistence::authority_identity` is
+  now a pure `urlsplit` view over `provider::urlsplit`, like the
+  reference: a missing hostname renders empty, an absent or zero port
+  takes the scheme default, the host is bracketed again only when it
+  contains a `:`, and query, fragment and userinfo never reach the
+  output. The earlier stricter helper rejected spellings both
+  validators accept (embedded tab/CR/LF, empty `?`/`#` markers, leading
+  C0 controls, a space-bearing reader host), so those configurations
+  passed startup and failed at login (`BrokerError::Unavailable`;
+  `AuthError::Rejected`) instead of producing the reference identity.
+  `persistence::tests::authority_identity_composes_with_auth_validation`
+  pins every validator-accepted URL in the recorded tables to its
+  frozen-reference identity. `provider::urlsplit` now folds hostname
+  case only before the first `%`, as CPython 3.11.15 does, so an
+  uppercase IPv6 zone keeps its case. At seed `20261209`, N=4000,
+  `authority_identity` reports zero mismatches (previously 1,603):
+  both-accept spellings (host lowercasing incl. `İ` and final sigma,
+  IPv6 zone case, IPv4-mapped spelling, leading-zero/zero/empty ports)
+  and both-reject malformed bracketed and NFKC-dangerous hosts (the two
+  fixed rows above, still covered by
+  `authority_identity_rejects_what_urlsplit_raises`) all match.
 - Validation classes are fixed and no longer diverge (zero mismatches
   at N=4000 for `cwa_auth_url`, `reader_auth_url`,
   `public_origin_reader`, `public_origin_server`, `cors_origin`,
@@ -245,8 +236,9 @@ Notes on the classes:
   rule instead of rejecting tab/CR/LF; bracketed hosts accept vFuture
   names via `check_bracketed_host` in `authority_endpoint` and
   `clean_origin`; `auth::python_ip` accepts (and drops) an IPv6 scope
-  id like `ipaddress`, so scoped trusted-proxy networks and zoned
-  loopback origins match; `config::cors_origin` uses the `urlsplit`
+  id like `ipaddress` (and rejects one containing `/`), so scoped
+  trusted-proxy networks and zoned loopback origins match;
+  `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
   match the reference. The 7 remaining `custom_endpoint` cases are
