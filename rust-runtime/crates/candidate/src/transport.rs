@@ -49,9 +49,10 @@ pub enum TransportError {
     /// The URL host cannot be prepared by the reference HTTP stack
     /// (`requests.exceptions.InvalidURL` from urllib3's host parsing).
     InvalidUrl,
-    /// urllib3 `LocationParseError` escaping after `requests` skipped
-    /// URL preparation (non-HTTP prefix): a `ValueError` in the
-    /// reference retry policy, definitive but fallback-eligible.
+    /// A plain `ValueError` from the reference stack: the stdlib
+    /// `urlparse` in `prepare_cookies`, or the stdlib port read in
+    /// `_urllib3_request_context`. Definitive but fallback-eligible
+    /// in the reference retry policy.
     LocationValue,
 }
 impl fmt::Display for TransportError {
@@ -16100,12 +16101,20 @@ fn idna_encode_label(label: &str) -> Option<String> {
 }
 
 /// The pool (`_dns_host`) authority the reference stack derives from
-/// the original configured URL: `requests` `prepare_url` (its
-/// `parse_url`, IDNA and label rules, netloc reconstruction and
-/// `requote_uri`), then urllib3 `parse_url` on the prepared URL and
-/// pool host normalisation. Failures in the first stage are
-/// `InvalidURL`; a failure only the second parse can see (the
-/// `requests` early return for non-HTTP prefixes) is `LocationValue`.
+/// the original configured URL, following the `requests` stage order
+/// exactly: `prepare_url` (its `parse_url`, IDNA and label rules,
+/// netloc reconstruction and `requote_uri`), `prepare_headers` and
+/// `prepare_body` (the candidate's fixed internal headers and JSON
+/// payload cannot fail those stages), `prepare_cookies` (a stdlib
+/// `urlparse` of the prepared URL whose plain `ValueError` is
+/// fallback-eligible: `LocationValue`), then `Session.send` adapter
+/// selection (the `http://`/`https://` prefix match on the prepared
+/// URL; `InvalidSchema` is a definitive `RequestException`:
+/// `InvalidUrl`), then `_urllib3_request_context` (the stdlib
+/// `hostname`/`port` of the prepared URL; a port `ValueError` escapes
+/// raw: `LocationValue`) and finally pool host normalisation of that
+/// unbracketed stdlib hostname (`LocationParseError` becomes
+/// `InvalidURL`: `InvalidUrl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WireAuthority {
     host: String,
@@ -16118,73 +16127,217 @@ pub(crate) fn validate_wire_url(endpoint: &Endpoint) -> Result<(), TransportErro
 }
 
 fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportError> {
-    // `prepare_url`: `url.lstrip()`, then no preparation at all when the
-    // URL has a colon and does not start with "http" after lowering.
+    // Stage `prepare_url`: `url.lstrip()`, then no preparation at all
+    // when the URL has a colon and does not start with "http" after
+    // lowering (the prepared URL is the lstripped original).
     let lstripped = original.trim_start_matches(crate::persistence::python_whitespace);
-    if lstripped.contains(':') && !crate::persistence::python_lower(lstripped).starts_with("http") {
-        return wire_from_prepared(lstripped, true);
-    }
-    let parsed1 = parse_url_urllib3(lstripped).map_err(|_| TransportError::InvalidUrl)?;
-    let scheme1 = parsed1.scheme.clone().ok_or(TransportError::InvalidUrl)?;
-    let host1 = parsed1
-        .host
-        .clone()
-        .filter(|h| !h.is_empty())
-        .ok_or(TransportError::InvalidUrl)?;
-    let host1 = if !host1.is_ascii() {
-        uts46_encode_host(&host1).ok_or(TransportError::InvalidUrl)?
-    } else if host1.starts_with('*') || host1.starts_with('.') {
-        return Err(TransportError::InvalidUrl);
-    } else {
-        host1
-    };
-    // Reconstruct the netloc as `prepare_url` does (a zero port drops
-    // out), requote it, and let the second parse see a terminated
-    // authority. Path/query/fragment cannot affect the authority split
-    // once the netloc is requoted, so they are not modelled; the
-    // userinfo is encoded exactly as `parse_url` encodes it, because
-    // raw auth bytes reaching `requote_uri` would change its fallback.
-    let mut netloc = String::new();
-    if let Some(auth) = &parsed1.auth {
-        netloc.push_str(auth);
-        netloc.push('@');
-    }
-    netloc.push_str(&host1);
-    if let Some(port) = parsed1.port
-        && port != 0
+    let prepared: String = if lstripped.contains(':')
+        && !crate::persistence::python_lower(lstripped).starts_with("http")
     {
-        netloc.push_str(&format!(":{port}"));
-    }
-    let prepared = format!("{scheme1}://{}/", requote_netloc(&netloc));
-    wire_from_prepared(&prepared, false)
-}
-
-fn wire_from_prepared(url: &str, location_value: bool) -> Result<WireAuthority, TransportError> {
-    let error = if location_value {
-        TransportError::LocationValue
+        lstripped.to_owned()
     } else {
-        TransportError::InvalidUrl
+        let parsed1 = parse_url_urllib3(lstripped).map_err(|_| TransportError::InvalidUrl)?;
+        let scheme1 = parsed1.scheme.clone().ok_or(TransportError::InvalidUrl)?;
+        let host1 = parsed1
+            .host
+            .clone()
+            .filter(|h| !h.is_empty())
+            .ok_or(TransportError::InvalidUrl)?;
+        let host1 = if !host1.is_ascii() {
+            uts46_encode_host(&host1).ok_or(TransportError::InvalidUrl)?
+        } else if host1.starts_with('*') || host1.starts_with('.') {
+            return Err(TransportError::InvalidUrl);
+        } else {
+            host1
+        };
+        // Reconstruct the netloc as `prepare_url` does (a zero port
+        // drops out) and requote it. Path/query/fragment cannot
+        // affect the authority stages below once the netloc is
+        // requoted, so they are not modelled; the userinfo is
+        // encoded exactly as `parse_url` encodes it, because raw
+        // auth bytes reaching `requote_uri` would change its
+        // fallback.
+        let mut netloc = String::new();
+        if let Some(auth) = &parsed1.auth {
+            netloc.push_str(auth);
+            netloc.push('@');
+        }
+        netloc.push_str(&host1);
+        if let Some(port) = parsed1.port
+            && port != 0
+        {
+            netloc.push_str(&format!(":{port}"));
+        }
+        format!("{scheme1}://{}/", requote_netloc(&netloc))
     };
-    let parsed = parse_url_urllib3(url).map_err(|_| error.clone())?;
-    let host_raw = parsed
-        .host
-        .clone()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| error.clone())?;
-    let host =
-        pool_normalize_host(&host_raw, parsed.scheme.as_deref()).ok_or_else(|| error.clone())?;
-    if host.is_empty() {
-        return Err(error);
+    // Stage `prepare_headers`: the caller's fixed internal headers
+    // (already checked by the caller after this validation, before
+    // sending, as `prepare` runs before `send`).
+    // Stage `prepare_cookies`: `MockRequest` parses the prepared URL
+    // with stdlib `urlparse`; its plain `ValueError` (bracketed-host
+    // or NFKC netloc checks) is fallback-eligible.
+    let netloc = stdlib_netloc(&prepared);
+    if !stdlib_netloc_ok(&netloc) {
+        return Err(TransportError::LocationValue);
     }
-    let (scheme, default_port) = match parsed.scheme.as_deref() {
-        Some("https") => (Scheme::Https, 443),
-        _ => (Scheme::Http, 80),
+    // Stage `prepare_body`: the internal JSON payload always
+    // serialises.
+    // Stage `Session.send`: `get_adapter` prefix-matches the lowered
+    // prepared URL against the mounted `http://`/`https://` adapters.
+    // `InvalidSchema` there is a definitive `RequestException` even
+    // for URLs `prepare_url` skipped (leading C0 controls, embedded
+    // tab/CR/LF in the scheme): no retry, no fallback, exactly as
+    // `_call_provider` classifies it.
+    let lowered = crate::persistence::python_lower(&prepared);
+    let (scheme, default_port) = if lowered.starts_with("https://") {
+        (Scheme::Https, 443)
+    } else if lowered.starts_with("http://") {
+        (Scheme::Http, 80)
+    } else {
+        return Err(TransportError::InvalidUrl);
     };
+    // Stage `HTTPAdapter.send`: `_urllib3_request_context` reads the
+    // stdlib `hostname`/`port` of the prepared URL. A port
+    // `ValueError` escapes the adapter raw (only `LocationValueError`
+    // becomes `InvalidURL`), so it stays fallback-eligible.
+    let (stdlib_host, stdlib_port) =
+        stdlib_hostname_port(&netloc).ok_or(TransportError::LocationValue)?;
+    let stdlib_host = stdlib_host.ok_or(TransportError::InvalidUrl)?;
+    // Stage pool creation: `_normalize_host` on the unbracketed stdlib
+    // hostname (`_dns_host`); `LocationParseError` becomes
+    // `InvalidURL`. Bracketed-literal zone handling never applies:
+    // the brackets were already removed by the stdlib view.
+    let scheme_text = match scheme {
+        Scheme::Http => "http",
+        Scheme::Https => "https",
+    };
+    let host = normalize_host_urllib3(&stdlib_host, Some(scheme_text))
+        .ok_or(TransportError::InvalidUrl)?;
+    if host.is_empty() {
+        return Err(TransportError::InvalidUrl);
+    }
     Ok(WireAuthority {
         host,
-        port: parsed.port.unwrap_or(default_port) as u16,
+        port: stdlib_port.unwrap_or(default_port),
         scheme,
     })
+}
+
+/// Stdlib `urlsplit` (3.11.15) netloc extraction: leading
+/// C0-control-or-space strip, tab/CR/LF removal, scheme detection,
+/// then the `//` authority up to the first `/`, `?` or `#`.
+fn stdlib_netloc(url: &str) -> String {
+    let stripped = url.trim_start_matches(|c: char| (c as u32) <= 0x20);
+    let cleaned: String = stripped
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
+        .collect();
+    let rest = match cleaned.find(':') {
+        Some(i)
+            if i > 0
+                && cleaned.as_bytes()[0].is_ascii_alphabetic()
+                && cleaned[..i]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) =>
+        {
+            &cleaned[i + 1..]
+        }
+        _ => &cleaned[..],
+    };
+    match rest.strip_prefix("//") {
+        Some(after) => {
+            let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+            after[..end].to_owned()
+        }
+        None => String::new(),
+    }
+}
+
+/// The `ValueError`s `urlsplit` itself raises on a netloc:
+/// `_check_bracketed_netloc` for bracketed authorities and
+/// `_checknetloc`'s NFKC delimiter rule.
+fn stdlib_netloc_ok(netloc: &str) -> bool {
+    match (netloc.contains('['), netloc.contains(']')) {
+        (true, false) | (false, true) => return false,
+        (true, true) => {
+            if check_bracketed_netloc_stdlib(netloc).is_err() {
+                return false;
+            }
+        }
+        (false, false) => {}
+    }
+    !netloc
+        .chars()
+        .any(|c| crate::hub::NFKC_URL_DELIMITERS.contains(&(c as u32)))
+}
+
+/// Stdlib `_check_bracketed_netloc`, mirroring `_hostinfo` splitting.
+fn check_bracketed_netloc_stdlib(netloc: &str) -> Result<(), ()> {
+    let hostinfo = netloc.rsplit_once('@').map_or(netloc, |(_, host)| host);
+    let host = match hostinfo.split_once('[') {
+        Some((before, bracketed)) => {
+            if !before.is_empty() {
+                return Err(());
+            }
+            let (host, port) = bracketed.split_once(']').unwrap_or((bracketed, ""));
+            if !port.is_empty() && !port.starts_with(':') {
+                return Err(());
+            }
+            host
+        }
+        None => hostinfo.split_once(':').map_or(hostinfo, |(host, _)| host),
+    };
+    crate::proxy_config::check_bracketed_host(host)
+}
+
+/// Stdlib `urlparse(...).hostname` / `.port` (3.11.15): `_hostinfo`
+/// splitting, the pre-`%`-only lowercasing of the hostname (zone
+/// verbatim), and the port cast/range `ValueError`s as `Err`.
+fn stdlib_hostname_port(netloc: &str) -> Option<(Option<String>, Option<u16>)> {
+    let hostinfo = netloc.rsplit_once('@').map_or(netloc, |(_, host)| host);
+    let (hostname_raw, port_text) = match hostinfo.split_once('[') {
+        Some((_, bracketed)) => {
+            let (host, after) = bracketed.split_once(']').unwrap_or((bracketed, ""));
+            let port = after.split_once(':').map_or("", |(_, port)| port);
+            (host, (!port.is_empty()).then_some(port))
+        }
+        None => match hostinfo.split_once(':') {
+            Some((host, port)) => (host, (!port.is_empty()).then_some(port)),
+            None => (hostinfo, None),
+        },
+    };
+    let hostname = if hostname_raw.is_empty() {
+        None
+    } else {
+        Some(match hostname_raw.split_once('%') {
+            Some((pre, zone)) => {
+                format!("{}%{}", crate::persistence::python_lower(pre), zone)
+            }
+            None => crate::persistence::python_lower(hostname_raw),
+        })
+    };
+    let port = match port_text {
+        None => None,
+        Some(text) => {
+            if !text.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let digits = text.trim_start_matches('0');
+            if digits.len() > 5 {
+                return None;
+            }
+            let value: u32 = if digits.is_empty() {
+                0
+            } else {
+                digits.parse().ok()?
+            };
+            if value > 65535 {
+                return None;
+            }
+            Some(value as u16)
+        }
+    };
+    Some((hostname, port))
 }
 
 /// `requests` `_get_idna_encoded_host`: `idna.encode(host, uts46=True)`.
@@ -16481,17 +16634,6 @@ fn normalize_ipv6_host(host: &str) -> Option<String> {
         crate::persistence::python_lower(&host[..zone_start]),
         zoned
     ))
-}
-
-/// `connectionpool._normalize_host`: urllib3 normalisation with the
-/// brackets stripped (`_dns_host` form).
-fn pool_normalize_host(host: &str, scheme: Option<&str>) -> Option<String> {
-    let normalized = normalize_host_urllib3(host, scheme)?;
-    if normalized.len() >= 2 && normalized.starts_with('[') && normalized.ends_with(']') {
-        Some(normalized[1..normalized.len() - 1].to_owned())
-    } else {
-        Some(normalized)
-    }
 }
 
 /// urllib3 `_encode_invalid_chars(auth, _USERINFO_CHARS)`: uppercase
@@ -17501,9 +17643,12 @@ mod tests {
             ("xn--\u{212A}abc.example", None),
             ("İ.example", Some("xn--i-9bb.example")),
             ("faß.example.", Some("xn--fa-hia.example.")),
-            ("fe80::1%25eth0", Some("fe80::1%eth0")),
-            ("fe80::1%eth0", Some("fe80::1%eth0")),
-            ("FE80::1%ETH0", Some("fe80::1%ETH0")),
+            // The pool host comes from the stdlib hostname of the
+            // prepared URL: zones survive as `%25…` (oracle:
+            // `_normalize_host(urlparse(prepared).hostname)`).
+            ("fe80::1%25eth0", Some("fe80::1%25eth0")),
+            ("fe80::1%eth0", Some("fe80::1%25eth0")),
+            ("FE80::1%ETH0", Some("fe80::1%25eth0")),
             ("2001:DB8::7", Some("2001:db8::7")),
             // IPv6/zone validation mirrors urllib3's bracketed-literal
             // acceptance (oracle: `parse_url` on the bracketed host).
@@ -17520,13 +17665,16 @@ mod tests {
             ("::", Some("::")),
             ("1:2:3:4:5:6:7:8", Some("1:2:3:4:5:6:7:8")),
             ("1:2:3:4:5:6:7:8:9", None),
-            ("::ffff:999.1.1.1", Some("::ffff:999.1.1.1")),
+            // Embedded-IPv4 range and second-`%` zones pass urllib3's
+            // regexes but fail the stdlib bracketed-host check in
+            // `prepare_cookies` (plain `ValueError`).
+            ("::ffff:999.1.1.1", None),
             ("fe80::1%25", Some("fe80::1%25")),
-            ("fe80::1%25a%20b", Some("fe80::1%a%20b")),
-            ("fe80::1%a%20b", Some("fe80::1%a%20b")),
-            ("fe80::1%25%20", Some("fe80::1%%20")),
+            ("fe80::1%25a%20b", None),
+            ("fe80::1%a%20b", None),
+            ("fe80::1%25%20", None),
             ("1:2:3:4:5:6:7:999.1.1.1", None),
-            ("1:2:3:4:5:6:999.1.1.1", Some("1:2:3:4:5:6:999.1.1.1")),
+            ("1:2:3:4:5:6:999.1.1.1", None),
             // Virama contexts (recorded from the reference interpreter).
             ("a\u{94d}\u{200c}b.example", Some("xn--ab-fsf604u.example")),
             ("a\u{94d}\u{200d}.example", Some("xn--a-1xd685o.example")),
@@ -17874,14 +18022,91 @@ mod tests {
                 result.err()
             );
         }
-        // A leading C0 control skips `requests` preparation entirely;
-        // the pool parse then fails as a `ValueError`, not `InvalidURL`.
-        let endpoint = Endpoint::new_with_url(
-            Scheme::Http,
-            "127.0.0.1",
-            Some(9),
-            "/v1/chat/completions",
+        // A leading C0 control skips `requests` preparation entirely,
+        // but the failure surfaces at `Session.send` adapter selection:
+        // `InvalidSchema` is a definitive `RequestException` (no
+        // retry, no fallback), not a fallback-eligible `ValueError`.
+        // Tab/CR/LF inside the scheme take the same early return.
+        for url in [
             "\u{1}http://127.0.0.1/v1/chat/completions",
+            "\u{0}http://127.0.0.1/v1/chat/completions",
+            "\u{e}http://127.0.0.1/v1/chat/completions",
+            "ht\ttp://127.0.0.1/v1/chat/completions",
+            "h\rttp://127.0.0.1/v1/chat/completions",
+            "htt\np://127.0.0.1/v1/chat/completions",
+            "ht\ttps://127.0.0.1/v1/chat/completions",
+        ] {
+            let endpoint = Endpoint::new_with_url(
+                Scheme::Http,
+                "127.0.0.1",
+                Some(9),
+                "/v1/chat/completions",
+                url,
+            );
+            let result = post(PostRequest {
+                endpoint: &endpoint,
+                headers: &[],
+                body: Vec::new(),
+                timeout: Duration::from_secs(2),
+                budget: &b,
+                pinned: None,
+            })
+            .await;
+            assert!(
+                matches!(result, Err(TransportError::InvalidUrl)),
+                "{url:?}: {:?}",
+                result.err()
+            );
+        }
+    }
+
+    /// The `requests` stage classes end to end (oracle: live
+    /// `Session` + deadline adapter): the stdlib bracketed-host check
+    /// in `prepare_cookies` is a fallback-eligible `ValueError`; the
+    /// pool normalisation of the unbracketed stdlib hostname rejects
+    /// a bare-`%` zone as definitive `InvalidURL`; a custom scoped
+    /// literal whose prepared zone requotes to `%25…` differs from
+    /// the pinned `urlsplit` hostname and never connects; a loose
+    /// upper-case IPv4 host lowercases through the stdlib hostname
+    /// into the Host header.
+    #[tokio::test]
+    async fn requests_stage_classes_match_reference() {
+        let b = budget(Duration::from_secs(5));
+        // `prepare_cookies` plain ValueError -> LocationValue.
+        for url in [
+            "http://[2606:4700:4700::1111%2541]/v1/chat/completions",
+            "http://[::ffff:999.1.1.1]/v1/chat/completions",
+            "http://[fe80::1%25a%20b]/v1/chat/completions",
+        ] {
+            assert_eq!(
+                wire_authority_from_url(url),
+                Err(TransportError::LocationValue),
+                "{url:?}"
+            );
+        }
+        // Pool normalisation of bare-% stdlib hostname -> InvalidUrl.
+        assert_eq!(
+            wire_authority_from_url("http://[fe80::1%25a]/v1/chat/completions"),
+            Err(TransportError::InvalidUrl)
+        );
+        // The pool host is the normalised stdlib hostname of the
+        // prepared URL (zone as `%25…`), for scoped literals too.
+        assert_eq!(
+            wire_authority_from_url("https://[2606:4700:4700::1111%eth0]/v1/chat/completions")
+                .map(|wire| wire.host),
+            Ok("2606:4700:4700::1111%25eth0".to_owned())
+        );
+        // Custom %eth0: wire host `%25eth0` differs from the pinned
+        // urlsplit hostname `%eth0` -> pre-connect Connect failure,
+        // no socket is opened.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Https,
+            "2606:4700:4700::1111%eth0",
+            Some(port),
+            "/v1/chat/completions",
+            &format!("https://[2606:4700:4700::1111%eth0]:{port}/v1/chat/completions"),
         );
         let result = post(PostRequest {
             endpoint: &endpoint,
@@ -17889,13 +18114,83 @@ mod tests {
             body: Vec::new(),
             timeout: Duration::from_secs(2),
             budget: &b,
-            pinned: None,
+            pinned: Some(&["2606:4700:4700::1111".parse().unwrap()]),
         })
         .await;
         assert!(
-            matches!(result, Err(TransportError::LocationValue)),
+            matches!(result, Err(TransportError::Connect)),
             "{:?}",
             result.err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err(),
+            "custom scoped literal must not reach the connect step"
+        );
+        // Backslash authority: both stacks refuse pre-connect (pool
+        // host `a`, port 80, differs from the pinned hostname).
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Https,
+            "a\\b.example",
+            Some(port),
+            "/v1/chat/completions",
+            &format!("https://a\\b.example:{port}/v1/chat/completions"),
+        );
+        let result = post(PostRequest {
+            endpoint: &endpoint,
+            headers: &[],
+            body: Vec::new(),
+            timeout: Duration::from_secs(2),
+            budget: &b,
+            pinned: Some(&["127.0.0.1".parse().unwrap()]),
+        })
+        .await;
+        assert!(
+            matches!(result, Err(TransportError::Connect)),
+            "{:?}",
+            result.err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err(),
+            "backslash host must not reach the connect step"
+        );
+        // Loose IPv4: the stdlib hostname lowercases `0X…`, so the
+        // wire host and Host header are lower-case.
+        assert_eq!(
+            wire_authority_from_url(&format!("http://0X7F000001:{port}/v1/chat/completions"))
+                .map(|wire| wire.host),
+            Ok("0x7f000001".to_owned())
+        );
+        let (listen_port, server) = serve_once(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+            Duration::ZERO,
+        )
+        .await;
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Http,
+            "0x7f000001",
+            Some(listen_port),
+            "/v1/chat/completions",
+            &format!("http://0X7F000001:{listen_port}/v1/chat/completions"),
+        );
+        let _ = post(PostRequest {
+            endpoint: &endpoint,
+            headers: &[],
+            body: Vec::new(),
+            timeout: Duration::from_secs(2),
+            budget: &b,
+            pinned: None,
+        })
+        .await
+        .expect("loose IPv4 host connects via inet_aton spelling");
+        let seen = server.await.unwrap();
+        let head = String::from_utf8_lossy(&seen).into_owned();
+        assert!(
+            head.contains(&format!("host: 0x7f000001:{listen_port}\r\n")),
+            "captured request head: {head:?}"
         );
     }
 }

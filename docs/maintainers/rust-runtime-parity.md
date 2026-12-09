@@ -282,8 +282,11 @@ Notes on the classes:
   reference does: `requests` `prepare_url` (leading-whitespace strip,
   the non-HTTP early return, first `parse_url`, the IDNA and
   `*`/`.`-label rules, netloc reconstruction with a zero port dropped,
-  `requote_uri`), then urllib3 `parse_url` on the prepared URL and
-  pool host normalisation. DNS lookups encode the host with CPython's
+  `requote_uri`), `prepare_cookies` (a stdlib `urlparse` of the
+  prepared URL), `Session.send` adapter selection on the prepared
+  URL, `_urllib3_request_context` (the stdlib hostname/port of the
+  prepared URL) and pool host normalisation of that unbracketed
+  hostname. DNS lookups encode the host with CPython's
   stdlib `idna` codec (IDNA2003 nameprep, as `socket.getaddrinfo`
   does), while the DNS node, TLS SNI and `Host` header use the derived
   pool host (urllib3 IDNA2008 strict per label), so `faß.example`
@@ -292,15 +295,24 @@ Notes on the classes:
   stack rejects — a tab/CR/LF in the host, a bracketed vFuture name
   (`[v1.fe80]`), a non-ASCII label the strict encoder rejects after
   lowering (the Kelvin-sign case), a `*`- or `.`-led host — fail
-  definitively as `InvalidURL` before DNS; a leading C0 control skips
-  `requests` preparation and fails the pool parse as a `ValueError`
-  (definitive, but fallback-eligible, as in the reference). A custom
+  definitively as `InvalidURL` before DNS; a leading C0 control (or
+  tab/CR/LF in the scheme) skips `requests` preparation and fails
+  adapter selection as `InvalidSchema` — definitive, with no
+  fallback, as in the reference; a prepared bracketed host the
+  stdlib check rejects (embedded-IPv4 range, second-`%` zone) fails
+  `prepare_cookies` as a plain `ValueError` (definitive, but
+  fallback-eligible). A custom
   endpoint with a non-ASCII host is vetted but then fails the
   pinned-host check on both sides ("custom endpoint host differs from
   pinned resolution"), because the reference compares the punycode
-  pool host with the raw `urlsplit` hostname; the same holds for
-  `%25`-zoned literals, vetted by `is_global` without DNS, as
-  `ipaddress` does. Zoned hosts follow urllib3's IPv6 and zone-id
+  pool host with the raw `urlsplit` hostname. The pool host is the
+  normalised stdlib hostname of the prepared URL, so a custom
+  `%eth0`-zoned literal (vetted by `is_global` without DNS, as
+  `ipaddress` does) requotes to a `%25eth0` pool host that differs
+  from the pinned `%eth0` and never connects, while the `%25eth0`
+  spelling matches its pin; a bare-`%` zone that survives
+  preparation (`[fe80::1%25a]`) fails pool normalisation as
+  `InvalidURL`. Zoned hosts follow urllib3's IPv6 and zone-id
   rules: the `Host` header drops the zone as `http.client` does, a
   pinned scoped literal keeps its scope into the connect, and an
   unpinned scoped literal drops it (`item[4][0]` in `deadline_http`),
@@ -320,7 +332,13 @@ Notes on the classes:
   derivation and none after, on 4,665,353 cases with no IDNA2003
   difference in either state; the only after-state accepts beyond the
   oracle are 545 hosts `urlsplit` already rejects at configuration
-  time, which never reach the transport. The Rust regeneration test
+  time, which never reach the transport. A stage-order sweep
+  (127,638 cases: leading C0/whitespace, tab/CR/LF at every
+  position, every BMP scalar in host and zone positions,
+  scoped-literal forms, ports; oracle the full live `requests`
+  pipeline with the reference deadline adapter over stubbed
+  loopback DNS) found 402 error-class or wire mismatches before
+  this staging and none after. The Rust regeneration test
   fails when `BT_REQUIRE_DIFFERENTIAL=1` is set without a reference
   interpreter, but no CI job currently runs it under that flag: the
   `rust-candidate` job lacks the pinned interpreter and the

@@ -1606,9 +1606,10 @@ mod tests {
 
     #[test]
     fn wire_url_failures_keep_the_reference_classes() {
-        // `InvalidURL` is a definitive `RequestException`; a pool
-        // `LocationParseError` after the `requests` early return is a
-        // `ValueError` (definitive but fallback-eligible).
+        // `InvalidURL`/`InvalidSchema` are definitive
+        // `RequestException`s; a plain `ValueError` from the stdlib
+        // URL checks (`prepare_cookies`, adapter port read) is
+        // definitive but fallback-eligible.
         assert!(matches!(
             Failure::from(TransportError::InvalidUrl),
             Failure::Request {
