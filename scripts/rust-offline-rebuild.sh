@@ -140,6 +140,7 @@ test -n "$TOOLCHAIN_CHANNEL"
 # installed in the retained builder image, which skips that sync;
 # `cargo build` does not use the lint components. See the parity guide.
 RUSTUP_TOOLCHAIN_PINNED="$TOOLCHAIN_CHANNEL-x86_64-unknown-linux-musl"
+CARGO_LOCK_SHA256="$(sha256sum rust-runtime/Cargo.lock | cut -d' ' -f1)"
 
 echo "builder_ref=$BUILDER_REF"
 echo "runtime_ref=$RUNTIME_REF"
@@ -151,10 +152,27 @@ if [ -f "$RETAINED/SHA256SUMS" ] && [ -f "$RETAINED/vendor.tar.gz" ]; then
     echo "verifying retained bundle in $RETAINED"
     (cd "$RETAINED" && sha256sum -c SHA256SUMS >/dev/null) || {
         echo "retained bundle checksums FAILED: $RETAINED" >&2; exit 1; }
+    # Every consumed input must be listed: no unlisted apk or OCI file.
+    listed="$(cd "$RETAINED" && awk '{print $2}' SHA256SUMS | LC_ALL=C sort)"
+    present="$(cd "$RETAINED" && find vendor.tar.gz oci apk base-images.txt \
+        registry-src-path.txt cargo-config.toml -type f | LC_ALL=C sort)"
+    if [ "$listed" != "$present" ]; then
+        echo "retained bundle has files missing from SHA256SUMS: $RETAINED" >&2
+        exit 1
+    fi
+    # The manifest certifies itself; anchor it from outside when given.
+    if [ -n "${BTH_RETAINED_SHA256SUMS_SHA256:-}" ]; then
+        got="$(sha256sum "$RETAINED/SHA256SUMS" | cut -d' ' -f1)"
+        if [ "$got" != "$BTH_RETAINED_SHA256SUMS_SHA256" ]; then
+            echo "SHA256SUMS digest $got != BTH_RETAINED_SHA256SUMS_SHA256" >&2
+            exit 1
+        fi
+    fi
     python3 "$HELPER" check "$RETAINED/oci/rust-builder" \
         "$RETAINED/oci/alpine-runtime" >/dev/null
     # A reused bundle must match the pins Dockerfile.rust declares now.
-    for want in "builder=$BUILDER_REF" "runtime=$RUNTIME_REF" "apk_pins=$APK_PINS_JOINED"; do
+    for want in "builder=$BUILDER_REF" "runtime=$RUNTIME_REF" "apk_pins=$APK_PINS_JOINED" \
+        "cargo_lock_sha256=$CARGO_LOCK_SHA256"; do
         if ! grep -qxF -- "$want" "$RETAINED/base-images.txt"; then
             echo "retained bundle does not match current pin: $want" >&2
             echo "use a fresh BTH_RETAINED_DIR for these pins" >&2
@@ -264,6 +282,7 @@ builder=$BUILDER_REF
 runtime=$RUNTIME_REF
 commit=$SHA
 apk_pins=$APK_PINS_JOINED
+cargo_lock_sha256=$CARGO_LOCK_SHA256
 EOF
 
     REGISTRY_SRC_PATH="$(cat "$RETAINED/registry-src-path.txt")"
@@ -310,6 +329,11 @@ COPY rust-runtime/crates/candidate/src/ crates/candidate/src/
 COPY rust-runtime/vendor $REGISTRY_SRC_PATH
 COPY rust-runtime/.cargo/config.toml .cargo/config.toml
 ENV RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN_PINNED
+RUN test -d "\$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN_PINNED" \\
+ || { echo "pinned toolchain not installed in builder image" >&2; exit 43; }
+RUN if [ -n "\$(awk 'NR > 1' /proc/net/route)" ]; then \\
+        echo "offline build has a network route" >&2; exit 44; \\
+    fi
 RUN if wget -T 3 -qO /dev/null https://example.com/; then \\
         echo "offline probe reached the network" >&2; exit 42; \\
     fi
@@ -389,7 +413,16 @@ build_one() {
         --driver-opt "$driver_opt" >/dev/null
     BUILDERS+=("$builder")
     docker buildx inspect "$builder" --bootstrap >/dev/null 2>&1 || true
-    local start end seconds peak limits
+    local start end seconds peak limits want
+    limits="$(builder_limits "$builder")"
+    want="memory=8589934592 memory_swap=8589934592 cpuset=0-3"
+    case "$label" in
+        offline*) want="network=none $want" ;;
+    esac
+    case "$limits" in
+        "$want"|*" $want") ;;
+        *) echo "builder $builder limits '$limits' do not match '$want'" >&2; exit 1 ;;
+    esac
     start="$(date +%s)"
     if ! docker buildx build --builder "$builder" \
         --platform linux/amd64 --provenance=false --sbom=false --no-cache \
@@ -406,7 +439,6 @@ build_one() {
     end="$(date +%s)"
     seconds=$((end - start))
     peak="$(builder_peak "$builder")"
-    limits="$(builder_limits "$builder")"
     echo "BUILD label=$label seconds=$seconds peak_memory_bytes=$peak $limits"
     {
         echo "label=$label"
@@ -528,14 +560,15 @@ fi
 } >"$WORK/summary.txt"
 cat "$WORK/summary.txt"
 
-mkdir -p "$RETAINED/evidence"
+EVIDENCE="$RETAINED/evidence/$(date -u +%Y%m%dT%H%M%SZ)-$SHA12"
+mkdir -p "$EVIDENCE"
 cp "$WORK/summary.txt" "$WORK/hash-table.txt" "$WORK/Dockerfile.offline" \
-    "$RETAINED/evidence/"
+    "$EVIDENCE/"
 for label in offline1 offline2 online; do
     cp "$WORK/result-$label.txt" "$WORK/build-$label.log" \
-        "$WORK/hashes-$label.txt" "$RETAINED/evidence/"
+        "$WORK/hashes-$label.txt" "$EVIDENCE/"
 done
-echo "evidence copied to $RETAINED/evidence/"
+echo "evidence copied to $EVIDENCE"
 
 if [ "$self_ok" -ne 1 ] || [ "$online_ok" -ne 1 ]; then
     exit 1

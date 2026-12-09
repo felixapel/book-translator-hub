@@ -72,7 +72,12 @@ def check_layout(layout):
         mpath = verify(desc, "manifest")
         with open(mpath, encoding="utf-8") as f:
             manifest = json.load(f)
-        verify(manifest["config"], "config")
+        cpath = verify(manifest["config"], "config")
+        with open(cpath, encoding="utf-8") as f:
+            config = json.load(f)
+        if (config.get("os"), config.get("architecture")) != ("linux", "amd64"):
+            fail(f"{layout} is {config.get('os')}/{config.get('architecture')}, "
+                 "expected linux/amd64")
         for layer in manifest.get("layers", []):
             verify(layer, "layer")
         print(f"OK {layout} manifest={desc['digest']} "
