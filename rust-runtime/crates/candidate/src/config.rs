@@ -130,9 +130,28 @@ fn saturating_u64(digits: &str) -> u64 {
 }
 
 fn integer(env: &Environment, name: &'static str, default: usize) -> Result<usize, ConfigError> {
+    integer_with(env, name, default, normalize_number)
+}
+
+/// Bare `int(raw)` with no preceding `str.strip()`, as in `cache.py`
+/// `_positive_int_env`: U+001C..U+001F are not stripped and fail.
+fn integer_bare(
+    env: &Environment,
+    name: &'static str,
+    default: usize,
+) -> Result<usize, ConfigError> {
+    integer_with(env, name, default, normalize_number_bare)
+}
+
+fn integer_with(
+    env: &Environment,
+    name: &'static str,
+    default: usize,
+    normalize: fn(&str) -> Option<String>,
+) -> Result<usize, ConfigError> {
     match env.get(name) {
         None => Ok(default),
-        Some(raw) => normalize_number(raw)
+        Some(raw) => normalize(raw)
             .and_then(|s| {
                 let (negative, digits) = int_sign_digits(&s)?;
                 (!negative && digits.bytes().any(|b| b != b'0'))
@@ -737,8 +756,10 @@ fn store_options(
     operator_group: bool,
     harden_existing: bool,
 ) -> Result<StoreOptions, ConfigError> {
+    // `cache.py` `_positive_int_env` uses bare `int(raw)` for these three,
+    // unlike `envconfig.env_int` callers that strip first.
     let bounded = |name: &'static str, default: usize, maximum: usize| {
-        integer(env, name, default).and_then(|n| {
+        integer_bare(env, name, default).and_then(|n| {
             if n <= maximum {
                 Ok(n)
             } else {
@@ -1010,6 +1031,55 @@ mod tests {
             python_int(&format!("{}{}", "9_".repeat(100), "9".repeat(4201))),
             None
         );
+        // Every decimal digit block in the Unicode 14 table (66 blocks):
+        // each zero..nine digit alone and the whole block as one number.
+        // Recorded against Python 3.11 `int()` on the reference interpreter.
+        assert_eq!(DECIMAL_ZERO.len(), 66);
+        for &zero in DECIMAL_ZERO {
+            for digit in 0..10_u32 {
+                let c = char::from_u32(zero + digit).unwrap();
+                let expected = ((b'0' + digit as u8) as char).to_string();
+                assert_eq!(
+                    python_int(&c.to_string()).as_deref(),
+                    Some(expected.as_str()),
+                    "U+{:04X}",
+                    zero + digit
+                );
+            }
+            let block: String = (0..10_u32)
+                .map(|digit| char::from_u32(zero + digit).unwrap())
+                .collect();
+            assert_eq!(
+                python_int(&block).as_deref(),
+                Some("123456789"),
+                "block U+{zero:04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn python_float_pins_inf_and_nan_spellings() {
+        // Recorded from Python 3.11.15 `float()` on the reference
+        // interpreter: bits are the IEEE-754 encoding Python returns,
+        // including the sign bit on `-nan`.
+        let cases: [(&str, u64); 6] = [
+            ("inf", 0x7ff0_0000_0000_0000),
+            ("-Infinity", 0xfff0_0000_0000_0000),
+            ("INFINITY", 0x7ff0_0000_0000_0000),
+            ("nan", 0x7ff8_0000_0000_0000),
+            ("-nan", 0xfff8_0000_0000_0000),
+            ("+NaN", 0x7ff8_0000_0000_0000),
+        ];
+        for (text, bits) in cases {
+            let value = python_float(text).unwrap_or_else(|| panic!("float {text:?}"));
+            assert_eq!(value.to_bits(), bits, "float {text:?}");
+        }
+        assert!(python_float("inf").unwrap().is_infinite());
+        assert!(python_float("-Infinity").unwrap().is_sign_negative());
+        assert!(python_float("nan").unwrap().is_nan());
+        assert!(!python_float("nan").unwrap().is_sign_negative());
+        assert!(python_float("-nan").unwrap().is_sign_negative());
+        assert!(!python_float("+NaN").unwrap().is_sign_negative());
     }
 
     #[test]
@@ -1065,5 +1135,56 @@ mod tests {
                 .to_string(),
             "BT_TIMEOUT"
         );
+    }
+
+    #[test]
+    fn cache_settings_use_bare_int_like_cache_py() {
+        // Outcomes recorded from the reference interpreter
+        // (`/var/tmp/bth-ref-venv/bin/python`, Python 3.11.15) running
+        // ddcaa33 `cache.py` `_positive_int_env` (bare `int(raw)`, no
+        // `str.strip()`): "\u{1c}90", "\u{1f}90" and "" raise
+        // `ValueError("<name> must be a positive integer")`, while
+        // " 90 ", "\u{a0}90", "\u{85}90" and "9_0" all parse to 90.
+        // Absent variables take the defaults 90 / 100000 / 100.
+        let value_of = |o: &StoreOptions, name: &str| -> i64 {
+            match name {
+                "BT_CACHE_TTL_DAYS" => o.ttl_days,
+                "BT_CACHE_MAX_ENTRIES" => o.max_entries,
+                _ => o.hit_flush_threshold as i64,
+            }
+        };
+        let fields: [(&str, i64); 3] = [
+            ("BT_CACHE_TTL_DAYS", 90),
+            ("BT_CACHE_MAX_ENTRIES", 100_000),
+            ("BT_CACHE_HIT_FLUSH_THRESHOLD", 100),
+        ];
+        let rejected = ["\u{1c}90", "\u{1f}90", "90\u{1c}", "", "0", "-0", "-5"];
+        let accepted = [" 90 ", "\u{a0}90", "\u{85}90", "9_0", "+90", "  +9_0  "];
+        for (name, default) in fields {
+            assert_eq!(
+                value_of(
+                    &store_options(&Environment::new(), false, false).unwrap(),
+                    name
+                ),
+                default,
+                "{name} absent"
+            );
+            for raw in rejected {
+                let env = env_with(name, raw);
+                assert_eq!(
+                    store_options(&env, false, false).unwrap_err().to_string(),
+                    name,
+                    "{name}={raw:?}"
+                );
+            }
+            for raw in accepted {
+                let env = env_with(name, raw);
+                assert_eq!(
+                    value_of(&store_options(&env, false, false).unwrap(), name),
+                    90,
+                    "{name}={raw:?}"
+                );
+            }
+        }
     }
 }
