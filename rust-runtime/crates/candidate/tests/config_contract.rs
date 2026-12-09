@@ -141,6 +141,43 @@ fn frozen_shell_api_port_aliases() {
     }
 }
 
+#[test]
+fn frozen_shell_port_edge_spellings() {
+    // Recorded from ddcaa33 docker-entrypoint.sh validate_ports run under sh
+    // (the `ports` rows of reference-m1-shell.json pin the same parser):
+    // 1-5 ASCII digits with decimal value 1..=65535 accept -- leading zeros
+    // bind decimal (gunicorn int()s the string: 0080 -> 80) -- and every
+    // other spelling exits 78. The bare int() in server.py __main__ serves
+    // only the dev path; production binds through the entrypoint-validated
+    // PORT (gunicorn --bind), which is what Config::parse mirrors.
+    let cases: [(&str, Option<u16>); 11] = [
+        ("99999", None),
+        ("0080", Some(80)),
+        ("00080", Some(80)),
+        ("000080", None),
+        ("+80", None),
+        ("80 ", None),
+        ("8_0", None),
+        ("\u{0668}\u{0660}", None),
+        ("00000", None),
+        ("09999", Some(9999)),
+        ("70000", None),
+    ];
+    for (raw, expected) in cases {
+        for carrier in ["PORT", "API_PORT", "BT_API_PORT"] {
+            let env = Environment::from([
+                ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+                (carrier.into(), raw.to_owned()),
+            ]);
+            match (Config::parse(&env), expected) {
+                (Ok(config), Some(port)) => assert_eq!(config.api_port, port, "{carrier}={raw:?}"),
+                (Err(error), None) => assert_eq!(error.to_string(), "PORT", "{carrier}={raw:?}"),
+                (got, _) => panic!("{carrier}={raw:?}: expected {expected:?}, got {got:?}"),
+            }
+        }
+    }
+}
+
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -237,6 +274,110 @@ fn m2_storage_is_explicit_and_reopens_only_its_private_marked_root() {
     assert!(CandidateConfig::parse(&env).is_ok());
     env.remove("BT_CANDIDATE_STORAGE");
     assert!(CandidateConfig::parse(&env).is_err());
+    fs::remove_file(root.0.join("candidate-m2.marker")).unwrap();
+}
+
+#[test]
+fn glossary_feedback_limits_match_unbounded_env_int() {
+    // Outcomes recorded from the frozen ddcaa33 glossary.py/feedback.py on
+    // the Python 3.11.15 reference interpreter (fresh subprocess per case):
+    // all six settings are env_int(name, default) -- strip + int, minimum 1,
+    // no maximum. 50001 / 500001 / 4097 / 10^6 / 2^31 / 2^63-1 / 2^63 /
+    // 10^30 and 4300 digits import and then serve writes (entry limits are
+    // Python compares against COUNT(*), never bound to SQL, so >= 2^63
+    // raises no OverflowError; term/key limits compare against len()).
+    // 4301 digits, "" and malformed values fail at import, i.e. startup.
+    // Spellings " 42 ", "+42", "4_2", Arabic-indic 42 and "\x1c42" all read
+    // as 42 through the strip-first env_int. Rust saturates only at its
+    // field widths (i64::MAX / usize::MAX), which no real count or term
+    // length can reach, preserving every observable outcome.
+    let root = Scratch::new();
+    bth_candidate::private_artifacts::initialize_m2_root(&root.0).unwrap();
+    let mut env = Environment::from([
+        ("BT_RUNTIME_ENGINE".into(), "rust-candidate".into()),
+        ("BT_API_TOKEN".into(), "synthetic-test-token".into()),
+        ("BT_CANDIDATE_PORT".into(), "19093".into()),
+        (
+            "BT_CANDIDATE_DATA_ROOT".into(),
+            root.0.to_str().unwrap().into(),
+        ),
+        ("BT_CANDIDATE_STORAGE".into(), "isolated-m2".into()),
+    ]);
+    let metadata = |env: &Environment| CandidateConfig::parse(env).unwrap().m2.unwrap().metadata;
+    let entry_field = |metadata: &bth_candidate::storage::MetadataLimits, name: &str| match name {
+        "BT_GLOSSARY_MAX_ENTRIES" => metadata.glossary_book,
+        "BT_GLOSSARY_MAX_TENANT_ENTRIES" => metadata.glossary_tenant,
+        "BT_FEEDBACK_MAX_ENTRIES" => metadata.feedback_book,
+        _ => metadata.feedback_tenant,
+    };
+    for (name, above_cap, above_cap_value) in [
+        ("BT_GLOSSARY_MAX_ENTRIES", "50001", 50001),
+        ("BT_GLOSSARY_MAX_TENANT_ENTRIES", "500001", 500001),
+        ("BT_FEEDBACK_MAX_ENTRIES", "50001", 50001),
+        ("BT_FEEDBACK_MAX_TENANT_ENTRIES", "500001", 500001),
+    ] {
+        let cases: Vec<(String, i64)> = vec![
+            (above_cap.into(), above_cap_value),
+            ("1000000".into(), 1_000_000),
+            ("9223372036854775807".into(), i64::MAX),
+            ("9223372036854775808".into(), i64::MAX),
+            ("1000000000000000000000000000000".into(), i64::MAX),
+            ("9".repeat(4300), i64::MAX),
+        ];
+        for (value, expected) in cases {
+            env.insert(name.into(), value.clone());
+            assert_eq!(
+                entry_field(&metadata(&env), name),
+                expected,
+                "{name}={} digits",
+                value.len()
+            );
+            env.remove(name);
+        }
+    }
+    for name in ["BT_GLOSSARY_MAX_TERM_CHARS", "BT_FEEDBACK_MAX_KEY_CHARS"] {
+        let term_field = |metadata: &bth_candidate::storage::MetadataLimits| match name {
+            "BT_GLOSSARY_MAX_TERM_CHARS" => metadata.glossary_term,
+            _ => metadata.feedback_key,
+        };
+        let cases: Vec<(String, usize)> = vec![
+            ("4097".into(), 4097),
+            ("1000000".into(), 1_000_000),
+            ("2147483648".into(), 2_147_483_648),
+            ("9223372036854775808".into(), 9_223_372_036_854_775_808),
+            ("1000000000000000000000000000000".into(), usize::MAX),
+            ("9".repeat(4300), usize::MAX),
+        ];
+        for (value, expected) in cases {
+            env.insert(name.into(), value.clone());
+            assert_eq!(
+                term_field(&metadata(&env)),
+                expected,
+                "{name}={} digits",
+                value.len()
+            );
+            env.remove(name);
+        }
+    }
+    for name in [
+        "BT_GLOSSARY_MAX_ENTRIES",
+        "BT_GLOSSARY_MAX_TENANT_ENTRIES",
+        "BT_GLOSSARY_MAX_TERM_CHARS",
+        "BT_FEEDBACK_MAX_ENTRIES",
+        "BT_FEEDBACK_MAX_TENANT_ENTRIES",
+        "BT_FEEDBACK_MAX_KEY_CHARS",
+    ] {
+        for value in [format!("1{}", "0".repeat(4300)), String::new()] {
+            env.insert(name.into(), value);
+            assert!(CandidateConfig::parse(&env).is_err(), "{name}");
+            env.remove(name);
+        }
+    }
+    for spelling in [" 42 ", "+42", "4_2", "\u{0664}\u{0662}", "\u{1c}42"] {
+        env.insert("BT_GLOSSARY_MAX_ENTRIES".into(), spelling.into());
+        assert_eq!(metadata(&env).glossary_book, 42, "{spelling:?}");
+        env.remove("BT_GLOSSARY_MAX_ENTRIES");
+    }
     fs::remove_file(root.0.join("candidate-m2.marker")).unwrap();
 }
 

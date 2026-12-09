@@ -1,6 +1,6 @@
 use bth_candidate::{
     persistence::{CacheScope, ScopeInput},
-    storage::{CacheEntry, MetadataLimits, Store, StoreOptions},
+    storage::{CacheEntry, MetadataLimits, Store, StoreError, StoreOptions},
 };
 use serde_json::{Value, json};
 use std::{
@@ -562,6 +562,55 @@ fn cache_retention_batch_atomicity_and_metadata_caps() {
         0
     );
     store.close(t).unwrap();
+}
+
+#[test]
+fn glossary_feedback_huge_limits_behave_like_python_compares() {
+    // Recorded from frozen ddcaa33 glossary.py/feedback.py on Python
+    // 3.11.15: with entry limits >= 2^63 (saturated to i64::MAX in Rust
+    // fields) and term/key limits of 10^6/2^31 or more, writes, listing
+    // and summaries all succeed -- Python compares COUNT(*) and len()
+    // itself and never binds a limit to SQL. A 5000-char term/key against
+    // an exact 4097 limit fails with the configured limit in the message.
+    let root = Scratch::new();
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    let huge = MetadataLimits {
+        glossary_book: i64::MAX,
+        glossary_tenant: i64::MAX,
+        glossary_term: usize::MAX,
+        feedback_book: i64::MAX,
+        feedback_tenant: i64::MAX,
+        feedback_key: usize::MAX,
+    };
+    let long_term = "x".repeat(5000);
+    store
+        .put_glossary("tenant", "book", &long_term, "y", &huge, stamp())
+        .unwrap();
+    store
+        .put_glossary("tenant", "other-book", "Alpha", "Alfa", &huge, stamp())
+        .unwrap();
+    assert_eq!(store.list_glossary("tenant", "book").unwrap().len(), 1);
+    let long_key = "k".repeat(5000);
+    store
+        .put_feedback("tenant", "book", &long_key, 1, &huge, stamp())
+        .unwrap();
+    assert_eq!(store.feedback_summary("tenant", "book").unwrap().total, 1);
+    let exact = MetadataLimits {
+        glossary_term: 4097,
+        feedback_key: 4097,
+        ..MetadataLimits::default()
+    };
+    assert!(matches!(
+        store.put_glossary("tenant", "book", &long_term, "y", &exact, stamp()),
+        Err(StoreError::Validation(message))
+            if message == "glossary source exceeds the 4097-character limit"
+    ));
+    assert!(matches!(
+        store.put_feedback("tenant", "book", &long_key, 1, &exact, stamp()),
+        Err(StoreError::Validation(message))
+            if message == "feedback paragraph key exceeds the 4097-character limit"
+    ));
+    store.close(stamp()).unwrap();
 }
 
 #[test]

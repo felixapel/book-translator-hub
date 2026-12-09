@@ -476,15 +476,29 @@ impl M2Policy {
                 }
             })
         };
+        // ddcaa33 glossary.py/feedback.py read all six limits with env_int
+        // (strip + int, minimum 1, no maximum). Probed on Python 3.11.15:
+        // every magnitude up to 4300 digits imports and serves writes --
+        // entry limits are only compared against COUNT(*) in Python (never
+        // bound to SQL, so >= 2**63 raises no OverflowError) and term/key
+        // limits only against len(). The import-time int() parse is the
+        // only failure (malformed, < 1, > 4300 digits), which integer()
+        // reproduces here at startup, the same phase as server.py's
+        // top-level imports. Entry fields saturate at i64::MAX: no real
+        // count reaches it, so compares and the then-unreachable limit
+        // messages keep Python's observable outcomes at every magnitude.
+        let entries = |name, default| {
+            integer(env, name, default).map(|value| i64::try_from(value).unwrap_or(i64::MAX))
+        };
         Ok(Self {
             store: store_options(env, operator_group, harden_existing)?,
             metadata: MetadataLimits {
-                glossary_book: bounded("BT_GLOSSARY_MAX_ENTRIES", 200, 50000)? as i64,
-                glossary_tenant: bounded("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000, 500000)? as i64,
-                glossary_term: bounded("BT_GLOSSARY_MAX_TERM_CHARS", 200, 4096)?,
-                feedback_book: bounded("BT_FEEDBACK_MAX_ENTRIES", 5000, 50000)? as i64,
-                feedback_tenant: bounded("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000, 500000)? as i64,
-                feedback_key: bounded("BT_FEEDBACK_MAX_KEY_CHARS", 128, 4096)?,
+                glossary_book: entries("BT_GLOSSARY_MAX_ENTRIES", 200)?,
+                glossary_tenant: entries("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000)?,
+                glossary_term: integer(env, "BT_GLOSSARY_MAX_TERM_CHARS", 200)?,
+                feedback_book: entries("BT_FEEDBACK_MAX_ENTRIES", 5000)?,
+                feedback_tenant: entries("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000)?,
+                feedback_key: integer(env, "BT_FEEDBACK_MAX_KEY_CHARS", 128)?,
             },
             export: ExportLimits {
                 paragraphs: bounded("BT_MAX_EXPORT_PARAGRAPHS", 500, 5000)?,
