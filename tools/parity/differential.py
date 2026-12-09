@@ -488,14 +488,14 @@ def shrink_mismatches(mismatches, binary):
 
 
 def ensure_binary(requested=None):
-    """Locate the differential example, building it with cargo if needed."""
+    """Build the differential example from the current tree and return it.
+
+    Always run cargo (a no-op when nothing changed) so a stale binary from
+    an earlier checkout can never be compared.
+    """
     if requested:
         return Path(requested).resolve(strict=True)
     runtime = ROOT / 'rust-runtime'
-    for profile in ('debug', 'release'):
-        candidate = runtime / 'target' / profile / 'examples' / 'differential'
-        if candidate.is_file():
-            return candidate
     subprocess.run(['cargo', 'build', '--locked', '--example', 'differential'],
                    cwd=runtime, check=True, timeout=900)
     return runtime / 'target' / 'debug' / 'examples' / 'differential'

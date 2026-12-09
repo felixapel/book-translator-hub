@@ -1102,6 +1102,11 @@ mod tests {
         // Past MAX_PAYLOAD the reference rejects before parsing.
         let oversized = format!("\"{}\"", "a".repeat(MAX_PAYLOAD + 1));
         assert_eq!(payload(&oversized), None);
+        // A compressed payload may inflate to exactly MAX_PAYLOAD, not past it.
+        let exact = format!("\"{}\"", "a".repeat(MAX_PAYLOAD - 2));
+        assert!(signed_cookie_payload(&compressed_cookie(&exact)).is_some());
+        let over = format!("\"{}\"", "a".repeat(MAX_PAYLOAD - 1));
+        assert_eq!(signed_cookie_payload(&compressed_cookie(&over)), None);
         for value in ["", ".", ".."] {
             assert_eq!(signed_cookie_payload(value), None, "{value:?}");
         }

@@ -3073,6 +3073,14 @@ fn positive_int_and_float_match_bare_python_at_the_callers() {
         finite_positive("\u{1f}1.5", ferr).unwrap_err().to_string(),
         ferr
     );
+    // `float()` parses these, but the reference requires a finite positive.
+    for raw in ["inf", "-inf", "nan", "1e400", "0", "-1.5"] {
+        assert_eq!(
+            finite_positive(raw, ferr).unwrap_err().to_string(),
+            ferr,
+            "{raw}"
+        );
+    }
     // Content-Length is stripped first in the reference, then `int()`.
     assert_eq!(content_length("42"), Some(42));
     assert_eq!(content_length(&"9".repeat(42)), Some(i128::MAX));

@@ -973,6 +973,16 @@ mod tests {
         assert_eq!(python_int("١٢٣").as_deref(), Some("123"));
         assert!(python_int(&"9".repeat(4300)).is_some());
         assert_eq!(python_int(&"9".repeat(4301)), None);
+        // Python counts digits including leading zeros, excluding the sign
+        // and underscores.
+        assert_eq!(python_int(&"0".repeat(4301)), None);
+        assert_eq!(python_int(&"0".repeat(4300)).as_deref(), Some("0"));
+        assert!(python_int(&format!("+{}", "9".repeat(4300))).is_some());
+        assert!(python_int(&format!("{}{}", "9_".repeat(100), "9".repeat(4200))).is_some());
+        assert_eq!(
+            python_int(&format!("{}{}", "9_".repeat(100), "9".repeat(4201))),
+            None
+        );
     }
 
     #[test]
