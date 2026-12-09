@@ -757,20 +757,22 @@ fn store_options(
     harden_existing: bool,
 ) -> Result<StoreOptions, ConfigError> {
     // `cache.py` `_positive_int_env` uses bare `int(raw)` for these three,
-    // unlike `envconfig.env_int` callers that strip first.
-    let bounded = |name: &'static str, default: usize, maximum: usize| {
-        integer_bare(env, name, default).and_then(|n| {
-            if n <= maximum {
-                Ok(n)
-            } else {
-                Err(ConfigError(name))
-            }
-        })
-    };
+    // unlike `envconfig.env_int` callers that strip first: any positive
+    // value (up to Python's 4300-digit `int()` limit) parses. There is no
+    // upper bound at parse time; oversized values fail where Python fails,
+    // at store open (`init_db()`): a TTL whose cutoff precedes year 1
+    // raises `OverflowError` in datetime arithmetic, and a `max_entries`
+    // above `i64::MAX` overflows the SQLite OFFSET binding. Magnitudes
+    // past the Rust field widths saturate (see `Store::open`): a saturated
+    // TTL still fails the cutoff check, a saturated cap still exceeds
+    // `i64::MAX`, and a saturated hit-flush threshold simply never
+    // auto-flushes, as in Python.
     Ok(StoreOptions {
-        ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
-        max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
-        hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
+        ttl_days: i64::try_from(integer_bare(env, "BT_CACHE_TTL_DAYS", 90)?).unwrap_or(i64::MAX),
+        max_entries: u64::try_from(integer_bare(env, "BT_CACHE_MAX_ENTRIES", 100_000)?)
+            .unwrap_or(u64::MAX),
+        hit_flush_threshold: u64::try_from(integer_bare(env, "BT_CACHE_HIT_FLUSH_THRESHOLD", 100)?)
+            .unwrap_or(u64::MAX),
         operator_group,
         harden_existing,
     })
@@ -1146,14 +1148,22 @@ mod tests {
         // `ValueError("<name> must be a positive integer")`, while
         // " 90 ", "\u{a0}90", "\u{85}90" and "9_0" all parse to 90.
         // Absent variables take the defaults 90 / 100000 / 100.
-        let value_of = |o: &StoreOptions, name: &str| -> i64 {
+        // Large magnitudes (probed from the same interpreter, 2026-12-09):
+        // bare `int()` accepts any positive value up to 4300 digits, with no
+        // upper bound. Parse-time saturation here is unobservable downstream:
+        // a TTL past `i64::MAX` saturates and still fails the store-open
+        // cutoff exactly as Python's `init_db()` OverflowError does, a cap
+        // past `u64::MAX` saturates and still exceeds `i64::MAX` at open, and
+        // a hit-flush threshold past `u64::MAX` never auto-flushes as in
+        // Python. 4301 digits is a Python `ValueError` at parse.
+        let value_of = |o: &StoreOptions, name: &str| -> u64 {
             match name {
-                "BT_CACHE_TTL_DAYS" => o.ttl_days,
+                "BT_CACHE_TTL_DAYS" => o.ttl_days as u64,
                 "BT_CACHE_MAX_ENTRIES" => o.max_entries,
-                _ => o.hit_flush_threshold as i64,
+                _ => o.hit_flush_threshold,
             }
         };
-        let fields: [(&str, i64); 3] = [
+        let fields: [(&str, u64); 3] = [
             ("BT_CACHE_TTL_DAYS", 90),
             ("BT_CACHE_MAX_ENTRIES", 100_000),
             ("BT_CACHE_HIT_FLUSH_THRESHOLD", 100),
@@ -1185,6 +1195,75 @@ mod tests {
                     "{name}={raw:?}"
                 );
             }
+        }
+        // Values past the former candidate-only caps (3650 / 1000000 /
+        // 100000) parse exactly, as bare `int()` does in the reference.
+        let large: [(&str, &str, u64); 11] = [
+            ("BT_CACHE_TTL_DAYS", "3651", 3651),
+            ("BT_CACHE_TTL_DAYS", "5000", 5000),
+            ("BT_CACHE_TTL_DAYS", "100000", 100_000),
+            ("BT_CACHE_TTL_DAYS", "9223372036854775807", i64::MAX as u64),
+            ("BT_CACHE_TTL_DAYS", "9223372036854775808", i64::MAX as u64),
+            ("BT_CACHE_MAX_ENTRIES", "2000000", 2_000_000),
+            (
+                "BT_CACHE_MAX_ENTRIES",
+                "9223372036854775807",
+                i64::MAX as u64,
+            ),
+            (
+                "BT_CACHE_MAX_ENTRIES",
+                "9223372036854775808",
+                9_223_372_036_854_775_808,
+            ),
+            ("BT_CACHE_MAX_ENTRIES", "18446744073709551615", u64::MAX),
+            ("BT_CACHE_HIT_FLUSH_THRESHOLD", "100001", 100_001),
+            (
+                "BT_CACHE_HIT_FLUSH_THRESHOLD",
+                "9223372036854775808",
+                9_223_372_036_854_775_808,
+            ),
+        ];
+        for (name, raw, expected) in large {
+            let env = env_with(name, raw);
+            assert_eq!(
+                value_of(&store_options(&env, false, false).unwrap(), name),
+                expected,
+                "{name}={raw}"
+            );
+        }
+        // Past `u64::MAX` the parse saturates but still accepts (Python
+        // keeps the exact integer); 4301 digits exceeds `int()`'s limit and
+        // is rejected by name, as `ValueError` at import in the reference.
+        let nines_100 = "9".repeat(100);
+        let nines_4300 = "9".repeat(4300);
+        for (name, raw, expected) in [
+            ("BT_CACHE_MAX_ENTRIES", nines_100.as_str(), u64::MAX),
+            (
+                "BT_CACHE_HIT_FLUSH_THRESHOLD",
+                nines_4300.as_str(),
+                u64::MAX,
+            ),
+            ("BT_CACHE_TTL_DAYS", nines_4300.as_str(), i64::MAX as u64),
+        ] {
+            let env = env_with(name, raw);
+            assert_eq!(
+                value_of(&store_options(&env, false, false).unwrap(), name),
+                expected,
+                "{name}=<-digits>"
+            );
+        }
+        let too_many_digits = "9".repeat(4301);
+        for name in [
+            "BT_CACHE_TTL_DAYS",
+            "BT_CACHE_MAX_ENTRIES",
+            "BT_CACHE_HIT_FLUSH_THRESHOLD",
+        ] {
+            let env = env_with(name, &too_many_digits);
+            assert_eq!(
+                store_options(&env, false, false).unwrap_err().to_string(),
+                name,
+                "{name}=4301 digits"
+            );
         }
     }
 }

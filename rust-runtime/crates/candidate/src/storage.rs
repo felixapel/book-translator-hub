@@ -194,7 +194,9 @@ fn normalize_layout(conn: &Connection) -> Result<()> {
 #[derive(Clone, Copy, Debug)]
 pub struct StoreOptions {
     pub ttl_days: i64,
-    pub max_entries: i64,
+    /// Bare-`int()` magnitude as parsed; `Store::open` rejects values over
+    /// `i64::MAX`, where Python's sqlite3 binding overflows (see `open`).
+    pub max_entries: u64,
     pub hit_flush_threshold: u64,
     pub operator_group: bool,
     pub harden_existing: bool,
@@ -301,7 +303,24 @@ fn cutoff(now: OffsetDateTime, days: i64) -> Result<String> {
     let time = now
         .checked_sub(delta)
         .ok_or_else(|| validation("invalid retention days"))?;
+    // Python datetimes start at year 1: `now - timedelta(days=D)` raises
+    // `OverflowError: date value out of range` once the cutoff would fall
+    // before 0001-01-01 (the `D_ok` boundary probed from ddcaa33 `cache.py`).
+    // The `time` crate admits negative years, whose timestamps would also
+    // break the lexicographic `created_at` comparison, so reject them here.
+    if time.year() < 1 {
+        return Err(validation("invalid retention days"));
+    }
     Ok(python_timestamp(time))
+}
+
+/// SQLite integers are signed 64-bit: Python accepts `max_entries` at parse
+/// time but its `_enforce_cap` OFFSET binding raises `OverflowError: Python
+/// int too large to convert to SQLite INTEGER` above `i64::MAX` (ddcaa33
+/// `cache.py`). Mirror that at store open, after the TTL cutoff check, as
+/// `init()` runs `_delete_expired` before `_enforce_cap`.
+fn cap_offset(max_entries: u64) -> Result<i64> {
+    i64::try_from(max_entries).map_err(|_| validation("cache max entries exceeds integer range"))
 }
 fn delete_expired(conn: &Connection, cutoff: &str) -> Result<usize> {
     Ok(conn.execute("DELETE FROM translations_v2 WHERE created_at < ?", [cutoff])?)
@@ -313,10 +332,11 @@ fn enforce_cap(conn: &Connection, limit: i64) -> Result<()> {
 }
 impl Store {
     pub fn open(root: &Path, options: StoreOptions, now: OffsetDateTime) -> Result<Self> {
-        if options.ttl_days <= 0 || options.max_entries <= 0 || options.hit_flush_threshold == 0 {
+        if options.ttl_days <= 0 || options.max_entries == 0 || options.hit_flush_threshold == 0 {
             return Err(validation("invalid candidate cache limits"));
         }
         let expiry = cutoff(now, options.ttl_days)?;
+        let max_offset = cap_offset(options.max_entries)?;
         prepare_root(root, options.operator_group, options.harden_existing)?;
         let db = root.join("translations.db");
         match create_private_file(&db, file_mode(options.operator_group)) {
@@ -338,7 +358,7 @@ impl Store {
             tx.execute_batch(V2_SQL)?;
             tx.pragma_update(None, "user_version", 2)?;
             delete_expired(&tx, &expiry)?;
-            enforce_cap(&tx, options.max_entries)?;
+            enforce_cap(&tx, max_offset)?;
             tx.commit()?;
         }
         secure_files(root, options.operator_group)?;
@@ -515,7 +535,7 @@ impl Store {
         let total = self
             .writes_since_prune
             .saturating_add(i64::try_from(entries.len()).unwrap_or(i64::MAX));
-        let due = total >= self.options.max_entries.min(1000);
+        let due = total >= i64::try_from(self.options.max_entries.min(1000)).unwrap_or(i64::MAX);
         let expiry = cutoff(now, self.options.ttl_days)?;
         let tx = self
             .conn
@@ -530,7 +550,7 @@ impl Store {
         }
         if due {
             delete_expired(&tx, &expiry)?;
-            enforce_cap(&tx, self.options.max_entries)?;
+            enforce_cap(&tx, cap_offset(self.options.max_entries)?)?;
         }
         tx.commit()?;
         self.writes_since_prune = if due { 0 } else { total };
@@ -576,7 +596,7 @@ impl Store {
             total_hits,
             db_size_mb: (bytes as f64 / 1048576.0 * 100.0).round_ties_even() / 100.0,
             ttl_days: self.options.ttl_days,
-            max_entries: self.options.max_entries,
+            max_entries: cap_offset(self.options.max_entries)?,
             legacy_tables_preserved,
             language_pairs: pairs.collect::<std::result::Result<_, _>>()?,
         })
@@ -591,7 +611,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let count = delete_expired(&tx, &expiry)?;
-        enforce_cap(&tx, self.options.max_entries)?;
+        enforce_cap(&tx, cap_offset(self.options.max_entries)?)?;
         tx.commit()?;
         Ok(count)
     }

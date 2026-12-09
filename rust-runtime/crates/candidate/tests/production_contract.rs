@@ -255,7 +255,6 @@ fn init_storage_reads_only_the_cache_settings() {
     let scratch = Scratch::new(0o700);
     for (name, value) in [
         ("BT_CACHE_TTL_DAYS", "0"),
-        ("BT_CACHE_MAX_ENTRIES", "1000001"),
         ("BT_CACHE_OPERATOR_GROUP_ACCESS", " true"),
         ("BT_CACHE_DIR", "/elsewhere"),
     ] {
@@ -275,6 +274,40 @@ fn init_storage_reads_only_the_cache_settings() {
         scratch.names().is_empty(),
         "nothing written on bad cache config"
     );
+    // Reference `cache.py` parses these with bare `int()` and no upper
+    // bound (probed from Python 3.11.15 at ddcaa33): values past the
+    // candidate's former caps initialize normally.
+    for (name, value) in [
+        ("BT_CACHE_TTL_DAYS", "5000"),
+        ("BT_CACHE_MAX_ENTRIES", "2000000"),
+        ("BT_CACHE_MAX_ENTRIES", "9223372036854775807"),
+        ("BT_CACHE_HIT_FLUSH_THRESHOLD", "100001"),
+    ] {
+        let scratch = Scratch::new(0o700);
+        let mut env = production_env(&scratch.data(), 8390);
+        env.insert(name.into(), value.into());
+        assert!(init_storage(&env).status.success(), "{name}={value}");
+        assert!(scratch.data().join("translations.db").exists(), "{name}");
+    }
+    // Values Python accepts at parse but rejects in `init_db()` fail here,
+    // at store open: a TTL whose cutoff precedes year 1 and a cap above
+    // `i64::MAX` (SQLite OFFSET binding). Recorded from the reference
+    // interpreter (`OverflowError` from `_delete_expired` / `_enforce_cap`).
+    for (name, value) in [
+        ("BT_CACHE_TTL_DAYS", "999999999"),
+        ("BT_CACHE_TTL_DAYS", "9223372036854775807"),
+        ("BT_CACHE_MAX_ENTRIES", "9223372036854775808"),
+    ] {
+        let scratch = Scratch::new(0o700);
+        let mut env = production_env(&scratch.data(), 8390);
+        env.insert(name.into(), value.into());
+        let out = init_storage(&env);
+        assert_eq!(out.status.code(), Some(78), "{name}={value}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("cache database initialization failed")
+        );
+        assert!(scratch.names().is_empty(), "{name}={value}");
+    }
     let env = Environment::from([("BT_API_TOKEN".into(), "synthetic".into())]);
     assert_eq!(init_storage(&env).status.code(), Some(78));
     let mut env = production_env(&scratch.data(), 8390);
