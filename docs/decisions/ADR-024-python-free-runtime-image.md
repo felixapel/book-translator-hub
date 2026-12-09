@@ -194,8 +194,9 @@ reference shell. The hub keeps `_worker_timeout`: "150.25" gives 181.
   - hub fail-fast finds the reader supervisor by its listener argument,
     without Python;
   - SQLite and key checks use `bt-admin`.
-- **Lifecycle smokes stay on v2:** the operator still refuses the Rust
-  engine.
+- **Lifecycle smokes stay on v2:** the operator refuses the Rust engine
+  outside a recorded engine switch
+  ([ADR-025](ADR-025-rehearsed-engine-switch.md)), whose own smokes cover it.
 - **Inventory gate:** `scripts/rust-image-inventory.sh` requires that the
   Rust image has no `python*`, `site-packages`, `*.py`, `*.pyc` or
   `gunicorn` paths. It also checks `/app` (paths, modes and owners) against

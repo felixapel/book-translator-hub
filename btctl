@@ -42,6 +42,10 @@ case " ${*} " in
         fail "$EX_USAGE" \
             "topology migration requires host Python 3.11+ and Git so every source state can be mounted exactly"
         ;;
+    *" switch-engine "*|*" rollback-engine "*)
+        fail "$EX_USAGE" \
+            "engine switches require host Python 3.11+ and Git; the containerized fallback does not support them"
+        ;;
 esac
 command -v "$DOCKER_BIN" >/dev/null 2>&1 \
     || fail 1 "Docker is required for the stock-Unraid bootstrap"

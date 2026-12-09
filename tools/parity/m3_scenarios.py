@@ -579,7 +579,38 @@ def _scenarios():
     ]
 
 
+LATENCY_BUCKETS = ('up_to_250', 'up_to_500', 'up_to_1000', 'up_to_2500', 'up_to_5000', 'over_5000')
+
+
+def _latency_tolerant(expected, actual):
+    """Accept wall-clock latency buckets that only moved slower.
+
+    Scheduler load can only add latency, so a loaded runner may push a request
+    into a slower bucket. The total must match and, at every edge, no more
+    requests may finish within it than were recorded; anything that ran
+    faster than the frozen observation still fails. Returns ``actual`` with
+    the recorded histogram when the shift is tolerated.
+    """
+    try:
+        recorded = expected['metrics']['translation_latency_ms_buckets']
+        observed = actual['metrics']['translation_latency_ms_buckets']
+    except (KeyError, TypeError):
+        return actual
+    if recorded == observed or set(recorded) != set(LATENCY_BUCKETS) or set(observed) != set(LATENCY_BUCKETS):
+        return actual
+    recorded_within = observed_within = 0
+    for bucket in LATENCY_BUCKETS:
+        recorded_within += recorded[bucket]
+        observed_within += observed[bucket]
+        if observed_within > recorded_within:
+            return actual
+    if observed_within != recorded_within:
+        return actual
+    return {**actual, 'metrics': {**actual['metrics'], 'translation_latency_ms_buckets': recorded}}
+
+
 def _compare(name, expected, actual):
+    actual = [_latency_tolerant(e, a) for e, a in zip(expected, actual)] + actual[len(expected):]
     if expected != actual:
         for index, (e, a) in enumerate(zip(expected, actual)):
             if e != a:

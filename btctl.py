@@ -24,6 +24,8 @@ from btctl_core import (
 )
 from btctl_compose import ComposeAdopter, ComposeInstaller, InstallError
 from btctl_docker import DockerCLI, DockerCommandError
+from btctl_engine import resolve_engine, switch_in_progress
+from btctl_engine_switch import EngineSwitch
 from btctl_hub import (
     HubDoctor,
     HubInstallConfig,
@@ -147,6 +149,31 @@ def _parser() -> argparse.ArgumentParser:
     )
     rollback_topology.add_argument("--yes", action="store_true")
     rollback_topology.add_argument("--json", action="store_true")
+    switch_engine = commands.add_parser(
+        "switch-engine",
+        help="journaled move of one install to this checkout with the chosen runtime engine",
+    )
+    switch_engine.add_argument("--env", required=True, type=Path, help="strict KEY=value file")
+    switch_engine.add_argument("--engine", required=True, choices=("python", "rust"))
+    switch_engine.add_argument(
+        "--accept-candidate-engine",
+        action="store_true",
+        help="acknowledge that the Rust engine is an unreleased candidate (ADR-025)",
+    )
+    switch_engine.add_argument("--yes", action="store_true", help="confirm the switch")
+    switch_engine.add_argument("--json", action="store_true")
+    rollback_engine = commands.add_parser(
+        "rollback-engine",
+        help="return to the exact image and state recorded before the last engine switch",
+    )
+    rollback_engine.add_argument("--env", required=True, type=Path, help="strict KEY=value file")
+    rollback_engine.add_argument(
+        "--restore-snapshot",
+        action="store_true",
+        help="discard data written since the switch and restore the pre-switch snapshot",
+    )
+    rollback_engine.add_argument("--yes", action="store_true", help="confirm the rollback")
+    rollback_engine.add_argument("--json", action="store_true")
     return parser
 
 
@@ -233,11 +260,14 @@ def _load_config(
     *,
     allow_legacy_cwa: bool = False,
     validate_legacy_data: bool = True,
+    journaled_engine: bool = False,
 ) -> tuple[InstallConfig, DeploymentPlan, dict[str, str]]:
     values = _load_values(env_file)
     identity = _release_identity(repository)
     if is_hub_configuration(values):
         config = HubInstallConfig.from_mapping(values, identity)
+        if journaled_engine:
+            config = resolve_engine(config)
         if config.install_profile == "unraid" and not os.environ.get(
             "BTCTL_EXPECTED_REVISION"
         ):
@@ -258,6 +288,8 @@ def _load_config(
         if not validate_legacy_data:
             path_values = {**values, "BT_LEGACY_DATA_DIR": ""}
         validate_unraid_config_paths(config, path_values, repository)
+    if journaled_engine:
+        config = resolve_engine(config)
     return config, DeploymentPlan.from_config(config), values
 
 
@@ -341,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "doctor":
             config, plan, _ = _load_config(
-                args.repository, args.env, allow_legacy_cwa=True
+                args.repository, args.env, allow_legacy_cwa=True, journaled_engine=True
             )
             if isinstance(config, HubInstallConfig):
                 report = HubDoctor(_docker_for(config)).run(
@@ -355,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report.ok else 1
         if args.command == "uninstall":
             config, plan, _ = _load_config(
-                args.repository, args.env, allow_legacy_cwa=True
+                args.repository, args.env, allow_legacy_cwa=True, journaled_engine=True
             )
             if not args.yes:
                 print(json.dumps(plan.to_dict(), sort_keys=True, indent=2))
@@ -399,6 +431,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "reconfigure":
             config, plan, _ = _load_config(args.repository, args.env)
+            if switch_in_progress(config):
+                raise ConfigError(
+                    "reconfigure is refused while an engine switch is recorded; "
+                    "run rollback-engine first"
+                )
             if isinstance(config, HubInstallConfig):
                 raise ConfigError("hub provider changes require a reviewed reinstall in this release")
             reconfigurer = ProviderReconfigurer(_docker_for(config))
@@ -435,6 +472,30 @@ def main(argv: list[str] | None = None) -> int:
             if not args.yes:
                 raise ConfigError("rollback-topology requires --yes")
             state = HubTopologyMigration(_docker_for(config)).rollback(config, plan)
+            _print_payload(state.to_dict(), compact=args.json)
+            return 0
+        if args.command == "switch-engine":
+            config, plan, _ = _load_config(args.repository, args.env)
+            if args.engine == "rust" and not args.accept_candidate_engine:
+                raise ConfigError(
+                    "the Rust engine is an unreleased candidate; "
+                    "add --accept-candidate-engine to switch to it"
+                )
+            if not args.yes:
+                _print_payload(plan.to_dict(), compact=args.json)
+                raise ConfigError("switch-engine requires --yes after reviewing the plan")
+            state = EngineSwitch(_docker_for(config)).switch(
+                config, args.repository, engine=args.engine
+            )
+            _print_payload(state.to_dict(), compact=args.json)
+            return 0
+        if args.command == "rollback-engine":
+            config, plan, _ = _load_config(args.repository, args.env)
+            if not args.yes:
+                raise ConfigError("rollback-engine requires --yes")
+            state = EngineSwitch(_docker_for(config)).rollback(
+                config, restore_snapshot=args.restore_snapshot
+            )
             _print_payload(state.to_dict(), compact=args.json)
             return 0
         raise ConfigError("unsupported command")

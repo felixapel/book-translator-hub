@@ -16,7 +16,7 @@ from btctl_compose import (
     _container_networks,
     _labels,
     _probe_runtime_dependencies,
-    _require_python_engine,
+    _require_runtime_engine,
     _verify_data_bind,
     _verify_runtime_sandbox,
     _compose_environment_text,
@@ -260,7 +260,9 @@ class ProviderReconfigurer:
         image = self.docker.inspect_image(config.image)
         if not image or container.get("Image") != image.get("Id"):
             raise InstallError("API image identity does not match deployment state")
-        _require_python_engine((image.get("Config") or {}).get("Labels") or {})
+        _require_runtime_engine(
+            config, (image.get("Config") or {}).get("Labels") or {}, image.get("Id")
+        )
         live_environment = _container_environment(container)
         if any(live_environment.get(key) != value for key, value in environment.items()):
             raise InstallError("API runtime environment does not match private state")

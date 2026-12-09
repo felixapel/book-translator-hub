@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Assertion and API helpers for the ADR-025 engine switch smokes.
+
+The three Docker smokes (``engine-switch-smoke.sh``, ``hub-engine-switch-smoke.sh``
+and ``ca-digest-rollback-smoke.sh``) shell out to this file for everything that
+is easier to state in Python than in shell: journal and state comparisons,
+state-directory allowlist checks, data-root inventories and the small
+authenticated API client that writes and re-reads cache, glossary and feedback
+entries. It uses only the standard library and synthetic credentials.
+
+Every command exits 0 on success and prints one ``engine-smoke: ...`` line to
+stderr and exits 1 on a failed assertion.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import urllib.error
+import urllib.request
+
+BOOK_ID = "engine-switch-book"
+CHAPTER_ID = "chapter-1"
+DEFAULT_USER_AGENT = "Engine-Switch-Smoke-Browser/1.0"
+# The synthetic bearer token the Kavita auth fixture accepts.
+KAVITA_FIXTURE_TOKEN = "container-smoke-kavita-access"  # gitleaks:allow
+TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+_SIDECAR_RE = re.compile(r"\.db-(?:wal|shm|journal)$")
+_COOKIE_VALUE_RE = re.compile(r"^[A-Za-z0-9_.%=+~-]{16,4096}$")
+
+# btctl_core.py / btctl_hub.py at v2.5.3: the state directory entries a v2.5.3
+# operator accepts. Anything else (including dot-file temporaries) is rejected.
+_V253_SPLIT_ENTRIES = frozenset({
+    "api.env",
+    "api.template.xml",
+    "authentik-edge.caddy",
+    "authentik-edge.nginx.conf",
+    "authentik-edge.traefik.yml",
+    "deployment.compose.json",
+    "install-attempt.json",
+    "migration-v214.json",
+    "proxy.env",
+    "proxy.template.xml",
+    "state.json",
+    "history",
+})
+# The hub adds its own artifacts through additional_allowed_files.
+_V253_STATE_ENTRIES = {
+    "split": _V253_SPLIT_ENTRIES,
+    "hub": _V253_SPLIT_ENTRIES
+    | {"deployment.hub.compose.json", "hub.env", "topology-migration.json"},
+}
+_REQUIRED_STATE_ENTRIES = {
+    "split": ("state.json", "deployment.compose.json", "api.env", "proxy.env"),
+    "hub": ("state.json", "deployment.hub.compose.json", "hub.env"),
+}
+# Runtime object IDs are the only state fields a rollback legitimately changes.
+_ROLLBACK_IDS = {
+    "split": (("api", "id"), ("proxy", "id"), ("private_network", "id")),
+    "hub": (("hub", "id"),),
+}
+
+
+class SmokeFailure(Exception):
+    """One failed smoke assertion."""
+
+
+def require(condition: object, message: str) -> None:
+    if not condition:
+        raise SmokeFailure(message)
+
+
+# -- journal and state -------------------------------------------------------
+
+
+def load_json(path: str) -> dict:
+    with open(path, encoding="utf-8") as handle:
+        payload = json.load(handle)
+    require(isinstance(payload, dict), f"{path} is not a JSON object")
+    return payload
+
+
+def journal_check(path: str, status: str, attempt: int | None = None) -> dict:
+    journal = load_json(path)
+    require(
+        journal.get("status") == status,
+        f"journal status is {journal.get('status')!r}, expected {status!r}"
+        f" (error: {journal.get('error')!r})",
+    )
+    if attempt is not None:
+        require(
+            journal.get("attempt") == attempt,
+            f"journal attempt is {journal.get('attempt')!r}, expected {attempt}",
+        )
+    return journal
+
+
+def dotted(payload: dict, path: str) -> object:
+    value: object = payload
+    for part in path.split("."):
+        require(isinstance(value, dict) and part in value, f"missing field {path}")
+        value = value[part]  # type: ignore[index]
+    return value
+
+
+def state_dir_check(directory: str, topology: str) -> None:
+    require(topology in _REQUIRED_STATE_ENTRIES, f"unknown topology {topology!r}")
+    names = sorted(os.listdir(directory))
+    for name in names:
+        require(name in _V253_STATE_ENTRIES[topology], f"state directory has unexpected entry {name!r}")
+        info = os.lstat(os.path.join(directory, name))
+        if name == "history":
+            require(
+                stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700,
+                "state history is not a private directory",
+            )
+            continue
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and stat.S_IMODE(info.st_mode) == 0o600,
+            f"state entry {name!r} is not one private regular file",
+        )
+    for name in _REQUIRED_STATE_ENTRIES[topology]:
+        require(name in names, f"state directory is missing {name!r}")
+
+
+def _without_runtime_ids(payload: dict, topology: str) -> dict:
+    require(topology in _ROLLBACK_IDS, f"unknown topology {topology!r}")
+    stripped = copy.deepcopy(payload)
+    resources = stripped.get("resources")
+    require(isinstance(resources, dict), "state has no resources")
+    for name, key in _ROLLBACK_IDS[topology]:
+        record = resources.get(name)
+        require(
+            isinstance(record, dict) and isinstance(record.get(key), str) and record[key],
+            f"state resources.{name}.{key} is missing",
+        )
+        del record[key]
+    return stripped
+
+
+def state_equals_prior(state_path: str, prior_path: str, topology: str) -> None:
+    """Equal JSON documents apart from the recreated runtime object IDs."""
+    current = _without_runtime_ids(load_json(state_path), topology)
+    prior = _without_runtime_ids(load_json(prior_path), topology)
+    require(
+        current == prior,
+        "state.json differs from the journal's recorded prior state: "
+        + ", ".join(sorted(
+            key for key in set(current) | set(prior) if current.get(key) != prior.get(key)
+        )),
+    )
+
+
+def doctor_ok(report: dict) -> None:
+    require(report.get("ok") is True, f"doctor did not report ok: {report}")
+    checks = report.get("checks")
+    require(isinstance(checks, list) and checks, "doctor reported no checks")
+    require(
+        all(isinstance(item, dict) and item.get("status") == "ok" for item in checks),
+        f"doctor has a failing check: {report}",
+    )
+
+
+# -- data root inventory -----------------------------------------------------
+
+
+def inventory(root: str) -> dict[str, dict]:
+    """Walk one data root without following links; database bytes are not hashed."""
+    result: dict[str, dict] = {}
+
+    def walk(path: str, relative: str) -> None:
+        info = os.lstat(path)
+        if stat.S_ISDIR(info.st_mode):
+            kind = "d"
+        elif stat.S_ISREG(info.st_mode):
+            kind = "f"
+        else:
+            kind = "other"
+        entry: dict = {
+            "type": kind,
+            "mode": format(stat.S_IMODE(info.st_mode), "o"),
+            "uid": info.st_uid,
+            "gid": info.st_gid,
+            "nlink": info.st_nlink,
+            "sha256": None,
+        }
+        if kind == "f" and not relative.endswith((".db", ".db-wal", ".db-shm", ".db-journal")):
+            digest = hashlib.sha256()
+            with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            entry["sha256"] = digest.hexdigest()
+        result[relative] = entry
+        if kind == "d":
+            for name in sorted(os.listdir(path)):
+                walk(os.path.join(path, name), relative + "/" + name)
+
+    walk(root, ".")
+    return result
+
+
+def _comparable(snapshot: dict[str, dict]) -> dict[str, dict]:
+    return {path: entry for path, entry in snapshot.items() if not _SIDECAR_RE.search(path)}
+
+
+def inventory_compare(before: dict[str, dict], after: dict[str, dict]) -> None:
+    """Same entries, owners, modes and key-file bytes; database contents may differ."""
+    first, second = _comparable(before), _comparable(after)
+    require(
+        set(first) == set(second),
+        "data root entries changed: "
+        f"added {sorted(set(second) - set(first))}, removed {sorted(set(first) - set(second))}",
+    )
+    for path in sorted(first):
+        old, new = first[path], second[path]
+        require(old["type"] != "other" and new["type"] != "other", f"{path} is not a file or directory")
+        for field in ("type", "mode", "uid", "gid"):
+            require(old[field] == new[field], f"{path} {field} changed: {old[field]} -> {new[field]}")
+        require(old["sha256"] == new["sha256"], f"{path} bytes changed")
+
+
+def inventory_require_files(snapshot: dict[str, dict], paths: list[str]) -> None:
+    for path in paths:
+        entry = snapshot.get(path)
+        require(entry is not None and entry["type"] == "f", f"data root has no file {path}")
+        if not path.endswith(".db"):
+            require(entry["sha256"], f"{path} was not hashed")
+
+
+# -- authenticated API client ------------------------------------------------
+
+
+class Client:
+    def __init__(self, base: str, origin: str, user_agent: str, cookie_file: str,
+                 prefix: str = "/bt-api") -> None:
+        self.base = base.rstrip("/")
+        self.origin = origin
+        self.user_agent = user_agent
+        self.cookie_file = cookie_file
+        self.prefix = prefix
+        # Never inherit proxy settings from the CI host: every URL is loopback.
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _cookie(self) -> str:
+        with open(self.cookie_file, encoding="utf-8") as handle:
+            return handle.read().strip()
+
+    def call(self, method: str, url: str, *, body: dict | None = None,
+             headers: dict[str, str] | None = None, expect: int = 200):
+        merged = {"User-Agent": self.user_agent, "Accept": "application/json"}
+        merged.update(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            merged["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, data=data, method=method, headers=merged)
+        try:
+            response = self.opener.open(request, timeout=60)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            status = response.status if hasattr(response, "status") else response.code
+            payload = response.read()
+            received = response.headers
+        require(
+            status == expect,
+            f"{method} {url} returned HTTP {status}, expected {expect}: {payload[:200]!r}",
+        )
+        return received, payload
+
+    def login(self, mode: str, token: str = KAVITA_FIXTURE_TOKEN) -> None:
+        if mode == "bearer":
+            headers, _ = self.call(
+                "POST", f"{self.base}{self.prefix}/session",
+                headers={"Authorization": f"Bearer {token}", "Origin": self.origin},
+            )
+        elif mode == "cwa":
+            headers, _ = self.call("GET", f"{self.base}/fixture/login")
+        else:
+            raise SmokeFailure(f"unknown login mode {mode!r}")
+        cookies = headers.get_all("Set-Cookie") or []
+        require(cookies, "login returned no session cookie")
+        pair = cookies[0].split(";", 1)[0].strip()
+        name, _, value = pair.partition("=")
+        require(name and _COOKIE_VALUE_RE.fullmatch(value), "login returned an unusable session cookie")
+        with open(self.cookie_file, "w", encoding="utf-8") as handle:
+            handle.write(pair + "\n")
+        os.chmod(self.cookie_file, 0o600)
+
+    def api(self, method: str, path: str, body: dict | None = None):
+        headers = {"Cookie": self._cookie()}
+        if method != "GET":
+            headers["Origin"] = self.origin
+        _, payload = self.call(
+            method, f"{self.base}{self.prefix}{path}", body=body, headers=headers,
+        )
+        return json.loads(payload)
+
+    def paragraphs(self, tag: str) -> list[str]:
+        return [f"{tag} first paragraph", f"{tag} second paragraph"]
+
+    def translate(self, tag: str) -> dict:
+        policy = self.api("GET", "/provider-policy")
+        return self.api("POST", "/translate/batch", {
+            "paragraphs": self.paragraphs(tag),
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "book_id": BOOK_ID,
+            "chapter_id": CHAPTER_ID,
+            "provider_policy": policy,
+        })
+
+    def write(self, tag: str) -> None:
+        """Write one cache, glossary and feedback entry labelled ``tag``."""
+        require(TAG_RE.fullmatch(tag), f"invalid data tag {tag!r}")
+        result = self.translate(tag)
+        require(
+            result.get("cached") == [False, False],
+            f"{tag}: first translation was not a fresh provider call: {result.get('cached')}",
+        )
+        self._require_translations(tag, result)
+        self.api("POST", "/glossary", {
+            "source": f"term-{tag}", "target": f"target-{tag}",
+            "book_id": BOOK_ID, "chapter_id": CHAPTER_ID,
+        })
+        self.api("POST", "/feedback", {
+            "para_key": f"para-{tag}", "rating": "up",
+            "book_id": BOOK_ID, "chapter_id": CHAPTER_ID,
+        })
+
+    def _require_translations(self, tag: str, result: dict) -> None:
+        translations = result.get("translations")
+        require(
+            isinstance(translations, list) and len(translations) == 2
+            and all(
+                isinstance(text, str) and "translated:" + source in text
+                for text, source in zip(translations, self.paragraphs(tag))
+            ),
+            f"{tag}: unexpected translations {translations!r}",
+        )
+
+    def verify(self, tags: list[str]) -> None:
+        """Every ``tag`` still reads back: cached translation, glossary, feedback."""
+        for tag in tags:
+            require(TAG_RE.fullmatch(tag), f"invalid data tag {tag!r}")
+        glossary = self.api("GET", f"/glossary?book_id={BOOK_ID}&chapter_id={CHAPTER_ID}")
+        entries = {entry["source"]: entry["target"] for entry in glossary["entries"]}
+        require(
+            entries == {f"term-{tag}": f"target-{tag}" for tag in tags},
+            f"glossary entries are {entries!r} for tags {tags}",
+        )
+        summary = self.api("GET", f"/feedback/summary?book_id={BOOK_ID}&chapter_id={CHAPTER_ID}")["summary"]
+        require(
+            summary["up"] == len(tags) and summary["down"] == 0 and summary["total"] == len(tags),
+            f"feedback summary is {summary!r} for tags {tags}",
+        )
+        for tag in tags:
+            result = self.translate(tag)
+            require(
+                result.get("cached") == [True, True],
+                f"{tag}: cached translation was lost: {result.get('cached')}",
+            )
+            self._require_translations(tag, result)
+
+
+# -- command line ------------------------------------------------------------
+
+
+def _client(args: argparse.Namespace) -> Client:
+    return Client(args.base, args.origin, args.user_agent, args.cookie_file, args.prefix)
+
+
+def _print(value: object) -> None:
+    print(value if isinstance(value, str) else json.dumps(value, sort_keys=True))
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def client_command(name: str):
+        command = commands.add_parser(name)
+        command.add_argument("--base", required=True)
+        command.add_argument("--origin", required=True)
+        command.add_argument("--cookie-file", required=True)
+        command.add_argument("--user-agent", default=DEFAULT_USER_AGENT)
+        command.add_argument("--prefix", default="/bt-api")
+        return command
+
+    login = client_command("login")
+    login.add_argument("--mode", choices=("bearer", "cwa"), required=True)
+    write = client_command("write")
+    write.add_argument("tag")
+    verify = client_command("verify")
+    verify.add_argument("tags", nargs="+")
+
+    journal = commands.add_parser("journal-check")
+    journal.add_argument("path")
+    journal.add_argument("--status", required=True)
+    journal.add_argument("--attempt", type=int)
+    get = commands.add_parser("json-get")
+    get.add_argument("path")
+    get.add_argument("field")
+    state_dir = commands.add_parser("state-dir")
+    state_dir.add_argument("directory")
+    state_dir.add_argument("--topology", choices=("split", "hub"), required=True)
+    prior = commands.add_parser("state-equals-prior")
+    prior.add_argument("state")
+    prior.add_argument("prior")
+    prior.add_argument("--topology", choices=("split", "hub"), required=True)
+    commands.add_parser("doctor-ok")
+    inv = commands.add_parser("inventory")
+    inv.add_argument("root")
+    compare = commands.add_parser("inventory-compare")
+    compare.add_argument("before")
+    compare.add_argument("after")
+    required = commands.add_parser("inventory-require")
+    required.add_argument("snapshot")
+    required.add_argument("paths", nargs="+")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.command == "login":
+            _client(args).login(args.mode)
+        elif args.command == "write":
+            _client(args).write(args.tag)
+        elif args.command == "verify":
+            _client(args).verify(args.tags)
+        elif args.command == "journal-check":
+            journal = journal_check(args.path, args.status, args.attempt)
+            _print(journal["attempt"])
+        elif args.command == "json-get":
+            _print(dotted(load_json(args.path), args.field))  # type: ignore[arg-type]
+        elif args.command == "state-dir":
+            state_dir_check(args.directory, args.topology)
+        elif args.command == "state-equals-prior":
+            state_equals_prior(args.state, args.prior, args.topology)
+        elif args.command == "doctor-ok":
+            doctor_ok(json.load(sys.stdin))
+        elif args.command == "inventory":
+            _print(inventory(args.root))
+        elif args.command == "inventory-compare":
+            inventory_compare(load_json(args.before), load_json(args.after))
+        elif args.command == "inventory-require":
+            inventory_require_files(load_json(args.snapshot), args.paths)
+    except SmokeFailure as failure:
+        print(f"engine-smoke: {failure}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"engine-smoke: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -713,6 +713,9 @@ class InstallConfig:
     llm_fallback_custom_endpoint: str
     llm_fallback_custom_api_key: str = field(repr=False)
     edge_trusted_proxies: tuple[str, ...] = ()
+    # Operator-side runtime engine (ADR-025). It is never read from the
+    # environment file: only a journaled engine switch selects "rust".
+    engine: str = "python"
 
     @classmethod
     def from_mapping(
@@ -1166,6 +1169,7 @@ class InstallConfig:
         return (
             f"local/{self.reader_type}-translate:"
             f"{self.identity.version}-{self.identity.sha[:12]}"
+            f"{'-rust' if self.engine == 'rust' else ''}"
         )
 
     @property

@@ -121,6 +121,33 @@ jobs:
       - name: Cross-engine synthetic storage and EPUB round-trip
         run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip
 
+  # Advisory gate for the candidate's locked crate graph, mirroring the
+  # pip-audit and npm audit gates. The auditor is built from its own lockfile
+  # at a pinned version; it never touches the runtime image.
+  rust-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663
+    steps:
+      - name: Prepare audit CI tools
+        # The Gitea runner executes JS actions using node inside the job
+        # container. These are ephemeral CI tools, not runtime image inputs.
+        run: |
+          set -e
+          if ! command -v node >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends nodejs
+          fi
+          node --version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit
+        run: cargo install --locked cargo-audit --version 0.23.0
+      - name: Audit Rust deps
+        working-directory: rust-runtime
+        run: cargo audit
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -203,6 +230,14 @@ jobs:
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
       - name: Exercise the Rust image bt-admin commands
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+      # ADR-025: the journaled engine switch and rollback, rehearsed from the
+      # released v2.5.3 source. Both images stay built until the cleanup steps.
+      - name: Rehearse the split engine switch and rollback
+        run: ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
+      - name: Rehearse the hub engine switch and rollback
+        run: ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
+      - name: Rehearse the Community Applications digest rollback
+        run: ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"
       - name: Remove the run-scoped Rust smoke image
         run: docker image rm "$SMOKE_IMAGE-rust" || true
       - name: Remove the run-scoped smoke image

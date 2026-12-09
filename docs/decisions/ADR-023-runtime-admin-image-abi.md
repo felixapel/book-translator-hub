@@ -118,8 +118,10 @@ signatures do not change.
 
 The v2 operator's image verification (compose, Unraid, hub and lifecycle
 doctor) accepts only images whose engine is `python`, or legacy and
-unlabeled. It rejects `rust` with an explicit unsupported-engine error.
-Managed selection of a Rust image stays gated until M5/M6a.
+unlabeled. It rejects `rust` with an explicit unsupported-engine error
+outside a recorded engine switch. [ADR-025](ADR-025-rehearsed-engine-switch.md)
+admits a Rust image only as the journal's recorded runtime for that exact
+image ID.
 
 ### 4. The v2 image patch
 

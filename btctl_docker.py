@@ -366,7 +366,12 @@ class DockerCLI:
         return self._inspect("image", name)
 
     def build_image(
-        self, repository: Path, image: str, labels: dict[str, str]
+        self,
+        repository: Path,
+        image: str,
+        labels: dict[str, str],
+        *,
+        dockerfile: str = "Dockerfile",
     ) -> None:
         self._forget("image", image)
         revision_labels = tuple(
@@ -413,7 +418,11 @@ class DockerCLI:
             raise DockerCommandError("Git archive could not be executed") from exc
         if archive.returncode != 0:
             raise DockerCommandError("Git archive failed")
+        if dockerfile not in {"Dockerfile", "Dockerfile.rust"}:
+            raise DockerCommandError("image build Dockerfile is not supported")
         arguments = ["build", "--pull=false"]
+        if dockerfile != "Dockerfile":
+            arguments.extend(["--file", dockerfile])
         for key, value in sorted(labels.items()):
             arguments.extend(["--label", f"{key}={value}"])
         arguments.extend(["--tag", image, "-"])
@@ -702,6 +711,111 @@ class DockerCLI:
                 "test \"$(stat -c %a /data)\" = 2770",
             ],
             timeout=60,
+        )
+
+    # Engine-switch data protection (ADR-025). These run busybox /bin/sh from an
+    # exact local image ID of either engine (both ship the pinned busybox), on a
+    # quiesced data directory, without network access. They are operator
+    # helpers like prepare_migration_source, not part of the admin ABI.
+    _MANIFEST_SCRIPT = (
+        "cd /data; "
+        "test -z \"$(find . -xdev ! -type d ! -type f -print)\"; "
+        "stat -c 'd %a %u %g %h 0 - %n' .; "
+        "find . -xdev -mindepth 1 -type d -exec stat -c 'd %a %u %g %h 0 - %n' {} +; "
+        "find . -xdev -type f SIDECARS -exec sh -ec 'for f do "
+        "set -- $(stat -c \"%a %u %g %h %s\" \"$f\") $(sha256sum \"$f\"); "
+        "echo \"f $1 $2 $3 $4 $5 $6 $f\"; done' sh {} +"
+    )
+    _DATA_HELPER = (
+        "run", "--rm", "--network", "none", "--user", "0:0",
+        "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
+        "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+        # Keeps setgid on restored directories whose group root is not in.
+        "--cap-add", "FSETID",
+        "--entrypoint", "/bin/sh",
+    )
+
+    def data_manifest(self, image_id: str, path: Path) -> str:
+        """Every entry's type, mode, owner, links, size and SHA-256 (read-only)."""
+        result = self._run(
+            [
+                *self._DATA_HELPER,
+                "--mount", f"type=bind,src={path},dst=/data,readonly",
+                image_id, "-ec",
+                # The target may be running: transient SQLite sidecars are
+                # skipped so one vanishing mid-listing cannot fail the check.
+                self._MANIFEST_SCRIPT.replace(
+                    "SIDECARS",
+                    "! -name '*.db-wal' ! -name '*.db-shm' ! -name '*.db-journal'",
+                ),
+            ],
+            timeout=600,
+        )
+        return result.stdout
+
+    def snapshot_data(self, image_id: str, path: Path, destination: Path) -> str:
+        """Record the manifest, then copy the quiesced tree to a private work copy.
+
+        The copy is owned by the invoking operator with modes 0700/0600, so the
+        operator can verify and check it without reading the live data.
+        """
+        parent, name = destination.parent, destination.name
+        if not re.fullmatch(r"[a-z0-9-]+\.partial", name):
+            raise DockerCommandError("snapshot work name is invalid")
+        owner = f"{os.geteuid()}:{os.getegid()}"
+        result = self._run(
+            [
+                *self._DATA_HELPER,
+                "--mount", f"type=bind,src={path},dst=/data,readonly",
+                "--mount", f"type=bind,src={parent},dst=/snapshot",
+                image_id, "-ec",
+                self._MANIFEST_SCRIPT.replace(" SIDECARS", "") + "; "
+                f"test ! -e /snapshot/{name}; "
+                f"cp -a /data /snapshot/{name}; "
+                f"chown -R {owner} /snapshot/{name}; "
+                f"find /snapshot/{name} -type d -exec chmod 0700 {{}} +; "
+                f"find /snapshot/{name} -type f -exec chmod 0600 {{}} +",
+            ],
+            timeout=1800,
+        )
+        return result.stdout
+
+    def restore_data(
+        self,
+        image_id: str,
+        path: Path,
+        snapshot: Path,
+        ownership: list[tuple[str, str, str, str]],
+    ) -> None:
+        """Replace the data tree with a verified snapshot and recorded ownership.
+
+        ``ownership`` lists (mode, uid, gid, relative path) for every snapshot
+        entry, root first, as recorded before the switch.
+        """
+        arguments: list[str] = []
+        for mode, uid, gid, relative in ownership:
+            if (
+                not re.fullmatch(r"[0-7]{3,4}", mode)
+                or not uid.isdigit()
+                or not gid.isdigit()
+                or not re.fullmatch(r"\.(/(?!\.\.?(?:/|$))[A-Za-z0-9._-]+)*", relative)
+            ):
+                raise DockerCommandError("snapshot ownership record is invalid")
+            arguments.extend([mode, uid, gid, relative])
+        self._run(
+            [
+                *self._DATA_HELPER,
+                "--mount", f"type=bind,src={path},dst=/data",
+                "--mount", f"type=bind,src={snapshot},dst=/snapshot,readonly",
+                image_id, "-ec",
+                "cd /data; "
+                "find . -xdev -mindepth 1 -maxdepth 1 -exec rm -rf {} +; "
+                "cp -a /snapshot/. /data/; "
+                "while [ $# -gt 0 ]; do "
+                "chown \"$2:$3\" \"$4\"; chmod \"$1\" \"$4\"; shift 4; done",
+                "sh", *arguments,
+            ],
+            timeout=1800,
         )
 
     def probe_http(self, container: str, url: str) -> None:
