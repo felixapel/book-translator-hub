@@ -11,9 +11,11 @@ docs/maintainers/rust-runtime-parity.md, "Randomized differential checks"):
   already-validated domain (userinfo, query/fragment, missing or empty
   path, non-http(s) scheme, control/space characters) that the Python
   ``urlsplit`` identity accepts.
-* ``signed_cookie_payload``: Python ``json.loads`` accepts NaN/Infinity
-  literals, ``1e400`` overflow, lone surrogates, and arbitrary-precision
-  ints that serde_json rejects or rounds to f64.
+
+Fixed classes that no longer appear: ``python_float``/``python_int``
+(edge whitespace and exact big ints) and the cookie payload classes
+(``signed_cookie_payload``/``cwa_cookie_user``), whose Rust parser now
+accepts exactly what Python ``json.loads`` accepts.
 
 Regenerate the list after an intentional generator or divergence change
 with ``find_mismatches(20261209, 40, <binary>)`` from
@@ -44,10 +46,7 @@ _KNOWN_TEXT = r"""{"fn": "authority_identity", "input": "//\u0130.example:00080/
 {"fn": "authority_identity", "input": "https://:pass@a.b.c.d.example:8080/\u00fc\u00f1\u00ef-path#frag", "python": "\"https://a.b.c.d.example:8080/\\u00fc\\u00f1\\u00ef-path\"", "rust": "error"}
 {"fn": "authority_identity", "input": "https://ho\u0001st.example:80/%2e%2e/x", "python": "\"https://ho\\u0001st.example:80/%2e%2e/x\"", "rust": "error"}
 {"fn": "authority_identity", "input": "https:m\u00fcnchen.example:8080/a b", "python": "\"https://:443m\\u00fcnchen.example:8080/a b\"", "rust": "error"}
-{"fn": "authority_identity", "input": "ws://\u03a3\u03a3.example:8080/api/Account", "python": "\"ws://\\u03c3\\u03c3.example:8080/api/Account\"", "rust": "error"}
-{"fn": "signed_cookie_payload", "input": ".eJyrVqpQslIwNDI2MTUzt7A0wMaqBQCcqgg2", "python": "{\"x\":i123456789012345678901234567890}", "rust": "{\"x\":f45f8ee90ff6c373e}"}
-{"fn": "signed_cookie_payload", "input": ".eJyrVqpQslJQiilNsTAwUKoFACFUBCA=", "python": "{\"x\":s\"\\ud800\"}", "rust": "null"}
-{"fn": "signed_cookie_payload", "input": "ODEzMjQ0NjQ5NDcxNzU5NDgyNTM3NzMwNTkwMzI2=", "python": "i813244649471759482537730590326", "rust": "f462487786a23f30d"}"""
+{"fn": "authority_identity", "input": "ws://\u03a3\u03a3.example:8080/api/Account", "python": "\"ws://\\u03c3\\u03c3.example:8080/api/Account\"", "rust": "error"}"""
 KNOWN_DIVERGENCES = [json.loads(line) for line in _KNOWN_TEXT.splitlines() if line]
 
 

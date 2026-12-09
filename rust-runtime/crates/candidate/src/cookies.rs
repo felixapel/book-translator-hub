@@ -7,7 +7,6 @@
 //! * [`cwa_cookie_user`] decodes an (unverified) Flask session or
 //!   remember-me payload exactly as `reader_session._cwa_cookie_user`.
 use crate::persistence::python_strip;
-use serde_json::Value;
 
 const CONTROL: fn(char) -> bool = |c| (c as u32) < 32 || c as u32 == 127;
 
@@ -386,8 +385,313 @@ fn bounded_inflate(raw: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// `_signed_cookie_payload`: the unverified JSON payload, if decodable.
-pub fn signed_cookie_payload(value: &str) -> Option<Value> {
+/// A cookie payload value decoded with Python `json.loads` semantics.
+///
+/// serde_json's `Value` cannot represent what Python accepts here
+/// (non-finite floats, integers beyond u64, lone surrogates), and
+/// callers only observe acceptance and the extracted user id, so the
+/// payload preserves those Python values directly: integers as exact
+/// decimal text normalized like `str(int)`, strings as code points
+/// with lone surrogates retained, as Python retains them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CookiePayload {
+    Null,
+    Bool(bool),
+    Int(String),
+    Float(f64),
+    Str(Vec<u32>),
+    Array(Vec<CookiePayload>),
+    /// Source-order entries including duplicates; the last value for a
+    /// key wins, exactly as Python's `json.loads` dict construction.
+    Object(Vec<(Vec<u32>, CookiePayload)>),
+}
+
+impl CookiePayload {
+    /// Last value for `key`, as a Python dict lookup after `json.loads`.
+    pub fn get(&self, key: &str) -> Option<&CookiePayload> {
+        let CookiePayload::Object(entries) = self else {
+            return None;
+        };
+        let key: Vec<u32> = key.chars().map(|c| c as u32).collect();
+        entries
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+    }
+}
+
+/// Python's C scanner fails with `RecursionError` (caught by the
+/// reference as a rejection) once nesting exceeds the interpreter
+/// recursion limit minus the caller's stack depth: 993 nested
+/// containers from a shallow `_signed_cookie_payload` call, 990
+/// through the differential harness's extra frames. Rust fixes that
+/// harness boundary; depths within a few of it are stack-dependent
+/// in Python itself.
+const MAX_DEPTH: usize = 990;
+
+/// Python 3.11 `int()` string-conversion limit; the C scanner's
+/// `parse_int` raises `ValueError` past 4300 digits.
+const MAX_INT_DIGITS: usize = 4300;
+
+/// Bounded parser for exactly the JSON `json.loads` accepts on the
+/// size-bounded payload text: `NaN`/`Infinity`/`-Infinity`, float
+/// overflow to infinity, arbitrary-precision ints (to the digit
+/// limit), lone-surrogate escapes, duplicate keys (last wins), and
+/// only space/tab/LF/CR whitespace with no trailing data.
+struct PayloadParser {
+    chars: Vec<char>,
+    pos: usize,
+}
+
+impl PayloadParser {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.pos).copied()
+    }
+
+    fn peek_at(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.pos + offset).copied()
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += 1;
+        Some(c)
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(' ' | '\t' | '\n' | '\r')) {
+            self.pos += 1;
+        }
+    }
+
+    fn eat_literal(&mut self, literal: &str) -> Option<()> {
+        let lit: Vec<char> = literal.chars().collect();
+        if self.chars.get(self.pos..self.pos + lit.len()) == Some(lit.as_slice()) {
+            self.pos += lit.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let mut value = 0u32;
+        for _ in 0..4 {
+            value = value * 16 + self.bump()?.to_digit(16)?;
+        }
+        Some(value)
+    }
+
+    fn parse_top(&mut self) -> Option<CookiePayload> {
+        self.skip_ws();
+        let value = self.parse_value(0)?;
+        self.skip_ws();
+        (self.pos == self.chars.len()).then_some(value)
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Option<CookiePayload> {
+        match self.peek()? {
+            '{' => {
+                if depth >= MAX_DEPTH {
+                    return None;
+                }
+                self.bump();
+                self.parse_object(depth + 1)
+            }
+            '[' => {
+                if depth >= MAX_DEPTH {
+                    return None;
+                }
+                self.bump();
+                self.parse_array(depth + 1)
+            }
+            '"' => Some(CookiePayload::Str(self.parse_string()?)),
+            't' => {
+                self.eat_literal("true")?;
+                Some(CookiePayload::Bool(true))
+            }
+            'f' => {
+                self.eat_literal("false")?;
+                Some(CookiePayload::Bool(false))
+            }
+            'n' => {
+                self.eat_literal("null")?;
+                Some(CookiePayload::Null)
+            }
+            'N' => {
+                self.eat_literal("NaN")?;
+                Some(CookiePayload::Float(f64::NAN))
+            }
+            'I' => {
+                self.eat_literal("Infinity")?;
+                Some(CookiePayload::Float(f64::INFINITY))
+            }
+            '-' | '0'..='9' => self.parse_number(),
+            _ => None,
+        }
+    }
+
+    fn parse_number(&mut self) -> Option<CookiePayload> {
+        let start = self.pos;
+        if self.peek() == Some('-') {
+            self.pos += 1;
+            if self.eat_literal("Infinity").is_some() {
+                return Some(CookiePayload::Float(f64::NEG_INFINITY));
+            }
+        }
+        match self.peek()? {
+            '0' => self.pos += 1,
+            '1'..='9' => {
+                while matches!(self.peek(), Some('0'..='9')) {
+                    self.pos += 1;
+                }
+            }
+            _ => return None,
+        }
+        let mut is_float = false;
+        if self.peek() == Some('.') {
+            is_float = true;
+            self.pos += 1;
+            if !matches!(self.peek(), Some('0'..='9')) {
+                return None;
+            }
+            while matches!(self.peek(), Some('0'..='9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some('e' | 'E')) {
+            is_float = true;
+            self.pos += 1;
+            if matches!(self.peek(), Some('+' | '-')) {
+                self.pos += 1;
+            }
+            if !matches!(self.peek(), Some('0'..='9')) {
+                return None;
+            }
+            while matches!(self.peek(), Some('0'..='9')) {
+                self.pos += 1;
+            }
+        }
+        let token: String = self.chars[start..self.pos].iter().collect();
+        if is_float {
+            // Grammar-validated token; Rust parsing is correctly
+            // rounded and overflows to infinity like Python `float()`.
+            token.parse::<f64>().ok().map(CookiePayload::Float)
+        } else {
+            let digits = token.strip_prefix('-').unwrap_or(&token);
+            if digits.len() > MAX_INT_DIGITS {
+                return None;
+            }
+            let normalized = if token == "-0" { "0".to_owned() } else { token };
+            Some(CookiePayload::Int(normalized))
+        }
+    }
+
+    fn parse_string(&mut self) -> Option<Vec<u32>> {
+        if self.bump() != Some('"') {
+            return None;
+        }
+        let mut units = Vec::new();
+        loop {
+            match self.bump()? {
+                '"' => return Some(units),
+                '\\' => {
+                    let escaped = self.bump()?;
+                    let simple = match escaped {
+                        '"' => Some('"'),
+                        '\\' => Some('\\'),
+                        '/' => Some('/'),
+                        'b' => Some('\u{8}'),
+                        'f' => Some('\u{c}'),
+                        'n' => Some('\n'),
+                        'r' => Some('\r'),
+                        't' => Some('\t'),
+                        _ => None,
+                    };
+                    if let Some(c) = simple {
+                        units.push(c as u32);
+                        continue;
+                    }
+                    if escaped != 'u' {
+                        return None;
+                    }
+                    let unit = self.hex4()?;
+                    if (0xD800..=0xDBFF).contains(&unit)
+                        && self.peek() == Some('\\')
+                        && self.peek_at(1) == Some('u')
+                    {
+                        // Combine only a following low-surrogate escape.
+                        // Anything else is processed fresh by this loop,
+                        // matching the C scanner (including its rejection
+                        // of an invalid following escape).
+                        let save = self.pos;
+                        self.pos += 2;
+                        match self.hex4() {
+                            Some(low) if (0xDC00..=0xDFFF).contains(&low) => {
+                                units.push(0x1_0000 + ((unit - 0xD800) << 10) + (low - 0xDC00));
+                                continue;
+                            }
+                            _ => self.pos = save,
+                        }
+                    }
+                    units.push(unit);
+                }
+                c if (c as u32) < 0x20 => return None,
+                c => units.push(c as u32),
+            }
+        }
+    }
+
+    fn parse_array(&mut self, depth: usize) -> Option<CookiePayload> {
+        let mut items = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(']') {
+            self.pos += 1;
+            return Some(CookiePayload::Array(items));
+        }
+        loop {
+            self.skip_ws();
+            items.push(self.parse_value(depth)?);
+            self.skip_ws();
+            match self.bump()? {
+                ',' => continue,
+                ']' => return Some(CookiePayload::Array(items)),
+                _ => return None,
+            }
+        }
+    }
+
+    fn parse_object(&mut self, depth: usize) -> Option<CookiePayload> {
+        let mut entries = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some('}') {
+            self.pos += 1;
+            return Some(CookiePayload::Object(entries));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.bump() != Some(':') {
+                return None;
+            }
+            self.skip_ws();
+            let value = self.parse_value(depth)?;
+            entries.push((key, value));
+            self.skip_ws();
+            match self.bump()? {
+                ',' => continue,
+                '}' => return Some(CookiePayload::Object(entries)),
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// `_signed_cookie_payload`: the unverified JSON payload, if decodable
+/// under Python `json.loads` rules (see [`CookiePayload`]).
+pub fn signed_cookie_payload(value: &str) -> Option<CookiePayload> {
     let (compressed, rest) = match value.strip_prefix('.') {
         Some(rest) => (true, rest),
         None => (false, value),
@@ -404,25 +708,402 @@ pub fn signed_cookie_payload(value: &str) -> Option<Value> {
     if raw.len() > MAX_PAYLOAD {
         return None;
     }
-    serde_json::from_slice(&raw).ok()
+    let text = std::str::from_utf8(&raw).ok()?;
+    PayloadParser {
+        chars: text.chars().collect(),
+        pos: 0,
+    }
+    .parse_top()
 }
 
 /// `_cwa_cookie_user`: the CWA user id one session/remember cookie claims.
 pub fn cwa_cookie_user(name: &str, value: &str) -> Option<String> {
     let payload = signed_cookie_payload(value)?;
-    let user = payload.as_object()?.get(if name == "session" {
+    let user = payload.get(if name == "session" {
         "_user_id"
     } else {
         "user"
     })?;
-    let user = match user {
-        Value::String(text) => text.clone(),
-        Value::Number(number) if number.is_i64() || number.is_u64() => number.to_string(),
+    // Python rejects bool before the int check and accepts only int
+    // or str, then matches `str(user)` against
+    // `_CWA_USER_ID_RE = ^[1-9][0-9]{0,18}$`.
+    let text: Vec<u32> = match user {
+        CookiePayload::Str(units) => units.to_vec(),
+        CookiePayload::Int(decimal) => decimal.bytes().map(u32::from).collect(),
         _ => return None,
     };
-    let bytes = user.as_bytes();
-    (matches!(bytes.first(), Some(b'1'..=b'9'))
-        && bytes.len() <= 19
-        && bytes.iter().all(u8::is_ascii_digit))
-    .then_some(user)
+    if text.is_empty()
+        || text.len() > 19
+        || !(0x31..=0x39).contains(&text[0])
+        || !text.iter().all(|u| (0x30..=0x39).contains(u))
+    {
+        return None;
+    }
+    let mut id = String::with_capacity(text.len());
+    for unit in text {
+        id.push(char::from_u32(unit)?);
+    }
+    Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn b64url(data: &[u8]) -> String {
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let bytes = [
+                chunk[0],
+                chunk.get(1).copied().unwrap_or(0),
+                chunk.get(2).copied().unwrap_or(0),
+            ];
+            let n = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
+            out.push(ALPHABET[((n >> 18) & 63) as usize] as char);
+            out.push(ALPHABET[((n >> 12) & 63) as usize] as char);
+            if chunk.len() > 1 {
+                out.push(ALPHABET[((n >> 6) & 63) as usize] as char);
+            }
+            if chunk.len() > 2 {
+                out.push(ALPHABET[(n & 63) as usize] as char);
+            }
+        }
+        out
+    }
+
+    fn cookie(json: &str) -> String {
+        b64url(json.as_bytes())
+    }
+
+    fn compressed_cookie(json: &str) -> String {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(json.as_bytes()).unwrap();
+        format!(".{}", b64url(&encoder.finish().unwrap()))
+    }
+
+    fn payload(json: &str) -> Option<CookiePayload> {
+        signed_cookie_payload(&cookie(json))
+    }
+
+    fn user(json: &str) -> Option<String> {
+        cwa_cookie_user("session", &cookie(json))
+    }
+
+    fn field_bits(payload: &CookiePayload, key: &str) -> u64 {
+        match payload.get(key) {
+            Some(CookiePayload::Float(value)) => value.to_bits(),
+            other => panic!("expected float field {key}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn python_float_extensions_do_not_hide_the_user() {
+        for (json, bits) in [
+            (r#"{"_user_id": 123, "x": NaN}"#, f64::NAN.to_bits()),
+            (
+                r#"{"_user_id": 123, "x": Infinity}"#,
+                f64::INFINITY.to_bits(),
+            ),
+            (
+                r#"{"_user_id": 123, "x": -Infinity}"#,
+                f64::NEG_INFINITY.to_bits(),
+            ),
+            (r#"{"_user_id": 123, "x": 1e400}"#, f64::INFINITY.to_bits()),
+            (
+                r#"{"_user_id": 123, "x": -1e400}"#,
+                f64::NEG_INFINITY.to_bits(),
+            ),
+        ] {
+            assert_eq!(user(json).as_deref(), Some("123"), "{json}");
+            assert_eq!(field_bits(&payload(json).unwrap(), "x"), bits, "{json}");
+        }
+        assert_eq!(
+            cwa_cookie_user("remember_token", &cookie(r#"{"user": 456, "x": NaN}"#)),
+            Some("456".to_owned())
+        );
+        // The compressed (`.`-prefixed) form takes the same path.
+        let compressed = compressed_cookie(r#"{"_user_id": 123, "x": NaN}"#);
+        assert_eq!(
+            cwa_cookie_user("session", &compressed).as_deref(),
+            Some("123")
+        );
+    }
+
+    #[test]
+    fn lone_surrogate_other_field_does_not_hide_the_user() {
+        let json = r#"{"_user_id": 123, "x": "\ud800"}"#;
+        assert_eq!(user(json).as_deref(), Some("123"));
+        assert_eq!(
+            payload(json).unwrap().get("x"),
+            Some(&CookiePayload::Str(vec![0xD800]))
+        );
+    }
+
+    #[test]
+    fn big_ints_are_exact_and_user_ids_follow_python_str() {
+        for (json, digits) in [
+            (r#"{"x": 18446744073709551616}"#, "18446744073709551616"),
+            (
+                r#"{"x": 123456789012345678901234567890}"#,
+                "123456789012345678901234567890",
+            ),
+            (
+                r#"{"x": -123456789012345678901234567890}"#,
+                "-123456789012345678901234567890",
+            ),
+        ] {
+            assert_eq!(
+                payload(json).unwrap().get("x"),
+                Some(&CookiePayload::Int(digits.to_owned())),
+                "{json}"
+            );
+        }
+        assert_eq!(
+            user(r#"{"_user_id": 123, "x": 123456789012345678901234567890}"#).as_deref(),
+            Some("123")
+        );
+        // `str(user)` matched against ^[1-9][0-9]{0,18}$: 19 digits
+        // pass even past i64/u64, 20+ digits never do, sign never does.
+        for (json, expected) in [
+            (
+                r#"{"_user_id": 9223372036854775807}"#,
+                Some("9223372036854775807"),
+            ),
+            (
+                r#"{"_user_id": 9999999999999999999}"#,
+                Some("9999999999999999999"),
+            ),
+            (r#"{"_user_id": 12345678901234567890}"#, None),
+            (r#"{"_user_id": 18446744073709551615}"#, None),
+            (r#"{"_user_id": 123456789012345678901234567890}"#, None),
+            (r#"{"_user_id": -5}"#, None),
+            (r#"{"_user_id": -0}"#, None),
+        ] {
+            assert_eq!(user(json).as_deref(), expected, "{json}");
+        }
+        assert_eq!(payload("-0"), Some(CookiePayload::Int("0".to_owned())));
+    }
+
+    #[test]
+    fn user_id_types_match_python() {
+        for (json, expected) in [
+            (r#"{"_user_id": 123}"#, Some("123")),
+            (r#"{"_user_id": "456"}"#, Some("456")),
+            (
+                r#"{"_user_id": "9999999999999999999"}"#,
+                Some("9999999999999999999"),
+            ),
+            (r#"{"_user_id": true}"#, None),
+            (r#"{"_user_id": false}"#, None),
+            (r#"{"_user_id": 100.0}"#, None),
+            (r#"{"_user_id": 1e2}"#, None),
+            (r#"{"_user_id": NaN}"#, None),
+            (r#"{"_user_id": null}"#, None),
+            (r#"{"_user_id": [123]}"#, None),
+            (r#"{"_user_id": {"x": 1}}"#, None),
+            (r#"{"_user_id": 0}"#, None),
+            (r#"{"_user_id": "0"}"#, None),
+            (r#"{"_user_id": "0123"}"#, None),
+            (r#"{"_user_id": ""}"#, None),
+            (r#"{"_user_id": "12345678901234567890"}"#, None),
+            (r#"{"_user_id": "12a3"}"#, None),
+            (r#"{"_user_id": " 123"}"#, None),
+            (r#"{"_user_id": "\ud800"}"#, None),
+            (r#"{"x": 123}"#, None),
+        ] {
+            assert_eq!(user(json).as_deref(), expected, "{json}");
+        }
+        // Only the exact name "session" selects "_user_id"; every
+        // other name (including "Session") selects "user".
+        for (name, json, expected) in [
+            ("remember_token", r#"{"user": 456}"#, Some("456")),
+            ("session", r#"{"user": 456}"#, None),
+            ("remember_token", r#"{"_user_id": 123}"#, None),
+            ("Session", r#"{"_user_id": 123}"#, None),
+            ("Session", r#"{"user": 7}"#, Some("7")),
+            ("", r#"{"user": 7}"#, Some("7")),
+        ] {
+            assert_eq!(
+                cwa_cookie_user(name, &cookie(json)).as_deref(),
+                expected,
+                "{name} {json}"
+            );
+        }
+        // Non-object payloads decode but claim no user. JSON null is
+        // Some(Null) here where Python's result is indistinguishable
+        // from rejection (both drivers canonicalize it to "null").
+        for json in ["[1, 2]", "\"123\"", "123", "true"] {
+            assert_eq!(user(json), None, "{json}");
+            assert!(payload(json).is_some(), "{json}");
+        }
+        assert_eq!(payload("null"), Some(CookiePayload::Null));
+        assert_eq!(user("null"), None);
+    }
+
+    #[test]
+    fn duplicate_keys_keep_the_last_value() {
+        assert_eq!(
+            user(r#"{"_user_id": 111, "_user_id": 222}"#).as_deref(),
+            Some("222")
+        );
+        assert_eq!(user(r#"{"_user_id": 222, "_user_id": "bad"}"#), None);
+        assert_eq!(
+            payload(r#"{"x": NaN, "x": 1}"#).unwrap().get("x"),
+            Some(&CookiePayload::Int("1".to_owned()))
+        );
+        // Keys compare after escape decoding, including an escaped underscore.
+        assert_eq!(
+            user("{\"_user_id\": 111, \"_user\\u005fid\": 222}").as_deref(),
+            Some("222")
+        );
+        assert_eq!(
+            cwa_cookie_user("remember_token", &cookie(r#"{"user": "3", "user": "4"}"#)).as_deref(),
+            Some("4")
+        );
+    }
+
+    #[test]
+    fn whitespace_and_trailing_data_match_json_loads() {
+        assert_eq!(
+            user(" \t\n\r{\"_user_id\": 123}\r\n\t ").as_deref(),
+            Some("123")
+        );
+        assert!(payload("{\"x\": 1} ").is_some());
+        for json in [
+            "\u{b}{\"_user_id\": 123}",
+            "\u{a0}{\"_user_id\": 123}",
+            "\u{feff}{\"_user_id\": 123}",
+            "{\"x\": 1} trailing",
+            "{\"x\": 1}2",
+            "",
+            " \t\n",
+        ] {
+            assert_eq!(payload(json), None, "{json:?}");
+        }
+    }
+
+    #[test]
+    fn nesting_depth_matches_the_python_recursion_rejection() {
+        let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        // Past serde_json's old 128 limit, Python still accepts.
+        assert!(payload(&nested(200)).is_some());
+        assert!(payload(&nested(MAX_DEPTH)).is_some());
+        assert_eq!(payload(&nested(MAX_DEPTH + 1)), None);
+        assert_eq!(payload(&nested(5000)), None);
+        // The top-level object counts as one container level.
+        let wrapped = |depth: usize| format!("{{\"_user_id\": 123, \"x\": {}}}", nested(depth));
+        assert_eq!(user(&wrapped(MAX_DEPTH - 1)).as_deref(), Some("123"));
+        assert_eq!(user(&wrapped(MAX_DEPTH)), None);
+    }
+
+    #[test]
+    fn string_escapes_and_surrogate_pairing_match_python() {
+        for (json, units) in [
+            (r#""\ud800""#, vec![0xD800]),
+            (r#""\udc00""#, vec![0xDC00]),
+            (r#""\ud800\udc00""#, vec![0x10000]),
+            (r#""\ud83d\ude00""#, vec![0x1F600]),
+            (r#""\ud800\u0041""#, vec![0xD800, 0x41]),
+            (r#""\ud800\ud800\udc00""#, vec![0xD800, 0x10000]),
+            (r#""\ud800x""#, vec![0xD800, 0x78]),
+            (r#""\udc00\ud800""#, vec![0xDC00, 0xD800]),
+            (
+                r#""\"\\\/\b\f\n\r\t""#,
+                vec![0x22, 0x5C, 0x2F, 0x8, 0xC, 0xA, 0xD, 0x9],
+            ),
+            ("\"😀\"", vec![0x1F600]),
+            ("\"a\u{7f}b\"", vec![0x61, 0x7F, 0x62]),
+        ] {
+            assert_eq!(payload(json), Some(CookiePayload::Str(units)), "{json}");
+        }
+        for json in [
+            r#""\x""#,
+            r#""\u00g0""#,
+            r#""\ud800\uXYZW""#,
+            "\"a\nb\"",
+            "\"a\u{1}b\"",
+            "\"abc",
+            "'single'",
+            "\"abc\\",
+        ] {
+            assert_eq!(payload(json), None, "{json:?}");
+        }
+        // Escaped keys decode before lookup, including an escaped `i`.
+        assert_eq!(user("{\"_user_\\u0069d\": 123}").as_deref(), Some("123"));
+    }
+
+    #[test]
+    fn number_grammar_and_float_bits_match_python() {
+        let bits = |json: &str| match payload(json) {
+            Some(CookiePayload::Float(value)) => value.to_bits(),
+            other => panic!("{json}: {other:?}"),
+        };
+        assert_eq!(bits("1E2"), 100.0f64.to_bits());
+        assert_eq!(bits("-0.0"), 0x8000_0000_0000_0000);
+        assert_eq!(bits("1e-400"), 0.0f64.to_bits());
+        assert_eq!(bits("-1e-400"), 0x8000_0000_0000_0000);
+        assert_eq!(bits("0e999999999"), 0.0f64.to_bits());
+        assert_eq!(bits("1e999999999999999999999"), f64::INFINITY.to_bits());
+        assert_eq!(bits("0.1"), 0x3FB9_9999_9999_999A);
+        for json in [
+            "01",
+            "+1",
+            ".5",
+            "1.",
+            "1e",
+            "1e+",
+            "-",
+            "-NaN",
+            "nan",
+            "infinity",
+            "Infinityx",
+            "NaNx",
+            "nulll",
+            "tru",
+            "[01]",
+            "[1,]",
+            "{\"x\": 1,}",
+            "{x: 1}",
+            "{\"x\" 1}",
+            "{\"x\":}",
+        ] {
+            assert_eq!(payload(json), None, "{json}");
+        }
+    }
+
+    #[test]
+    fn int_digit_limit_matches_python() {
+        let at_limit = "9".repeat(MAX_INT_DIGITS);
+        assert_eq!(
+            payload(&at_limit),
+            Some(CookiePayload::Int(at_limit.clone()))
+        );
+        assert_eq!(payload(&"9".repeat(MAX_INT_DIGITS + 1)), None);
+        assert_eq!(
+            payload(&format!("-{}", "9".repeat(MAX_INT_DIGITS + 1))),
+            None
+        );
+        // Floats have no digit limit; the value overflows to infinity.
+        assert_eq!(
+            payload(&format!("{}.0", "9".repeat(5000))),
+            Some(CookiePayload::Float(f64::INFINITY))
+        );
+    }
+
+    #[test]
+    fn payload_bounds_and_decoding_match_python() {
+        // Invalid UTF-8 and a BOM-prefixed payload are rejected.
+        assert_eq!(signed_cookie_payload(&b64url(b"\xff\xfe{}")), None);
+        assert_eq!(signed_cookie_payload(&b64url(b"\xef\xbb\xbf{}")), None);
+        // Past MAX_PAYLOAD the reference rejects before parsing.
+        let oversized = format!("\"{}\"", "a".repeat(MAX_PAYLOAD + 1));
+        assert_eq!(payload(&oversized), None);
+        for value in ["", ".", ".."] {
+            assert_eq!(signed_cookie_payload(value), None, "{value:?}");
+        }
+    }
 }

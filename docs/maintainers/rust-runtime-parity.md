@@ -121,30 +121,29 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (17 records):
+unittest pins the exact mismatch set at N=40 per function (14 records):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (20,000 cases, 2,001 mismatches: `authority_identity`
-1,626, `signed_cookie_payload` 318, `cwa_cookie_user` 57, and zero for
-`python_float`/`python_int`). The number classes were fixed in
-`config::python_float`/`python_int`: bare `float()`/`int()` strip every
-`str.strip()` whitespace character except U+001C..U+001F, and `python_int`
-now returns the exact canonical decimal text (4300-digit limit included)
-instead of saturating at i128. Callers on the `envconfig` path keep the
-`str.strip()`-first order (`env_int`/`env_float` strip before parsing), so
-separators still trim there; a huge positive saturates into the fixed-width
-field after passing the Python minimum check.
+N=4000 per function (20,000 cases, 1,626 mismatches, all in
+`authority_identity` outside its already-validated domain; zero for
+`python_float`, `python_int`, `signed_cookie_payload` and `cwa_cookie_user`).
+The number classes were fixed in `config::python_float`/`python_int`: bare
+`float()`/`int()` strip every `str.strip()` whitespace character except
+U+001C..U+001F, and `python_int` now returns the exact canonical decimal
+text (4300-digit limit included) instead of saturating at i128. Callers on
+the `envconfig` path keep the `str.strip()`-first order (`env_int`/`env_float`
+strip before parsing), so separators still trim there; a huge positive
+saturates into the fixed-width field after passing the Python minimum
+check. The cookie payload classes are fixed too: the candidate parses
+cookie payloads with Python `json.loads` acceptance rules instead of
+serde_json, and the example encodes them with the Python-accepted spellings
+(`NaN`, `Infinity`, exact big ints, surrogate escapes) that serde_json's
+`Value` cannot represent, so the comparison covers them faithfully.
 
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
-| `signed_cookie_payload` | `NaN` literal | `eyJ4IjogTmFOfQ` (`{"x": NaN}`) | `{"x": NaN}` | reject | 40 |
-| `signed_cookie_payload` | `Infinity` literal | `eyJ4IjogSW5maW5pdHl9` | `{"x": inf}` | reject | 78 |
-| `signed_cookie_payload` | overflow exponent | `eyJ4IjogMWU0MDB9` (`1e400`) | `{"x": inf}` | reject | 35 |
-| `signed_cookie_payload` | lone surrogate string | `eyJ4IjogIlx1ZDgwMCJ9` | `{"x": "\ud800"}` | reject | 37 |
-| `signed_cookie_payload` | integer above u64 rounds to f64 | `eyJ4IjogMTg0NDY3NDQwNzM3MDk1NTE2MTZ9` | `18446744073709551616` | `1.8446744073709552e19` | 128 |
-| `cwa_cookie_user` | payload classes above hide a valid user id | session, `eyJfdXNlcl9pZCI6IDEyMywgIngiOiBOYU59` | `"123"` | reject | 57 |
 | `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
 | `authority_identity` | Rust accepts malformed bracketed host | `http://[1::2::3]/p` | raises | identity returned | 14 |
 | `authority_identity` | Rust accepts NFKC-dangerous netloc | `http://℀ost.example/p` | raises | identity returned | 9 |
@@ -172,14 +171,22 @@ Notes on the classes:
   `İ` and final sigma, IPv6 zone case, IPv4-mapped spelling, and
   leading-zero/zero/empty ports all match). The two reverse rows are also
   outside the validated domain.
-- Cookie payload divergences are Python `json.loads` extensions and
-  arbitrary-precision integers versus serde_json (no
-  `arbitrary_precision`): literals `NaN`/`Infinity`, `1e400` overflow to
-  `inf`, lone-surrogate escapes, and ints above u64 rounding to f64. A
-  payload that Python decodes but Rust rejects also hides the user id
-  from `cwa_cookie_user` (57 cases). BOM-prefixed payloads agree (both
-  reject), as do malformed base64 padding, truncated/corrupt zlib
-  streams, and non-numeric or out-of-range user ids.
+- Cookie payload classes are fixed and no longer diverge: the
+  candidate parser accepts exactly what Python `json.loads` accepts
+  on the bounded payload (the first run had 318
+  `signed_cookie_payload` mismatches for `NaN`/`Infinity` literals,
+  `1e400` overflow to `inf`, lone-surrogate escapes, and ints above
+  u64, plus 57 `cwa_cookie_user` mismatches where such a payload hid
+  a valid user id). The parser also matches Python on duplicate keys
+  (last value wins), nesting rejection at the recursion boundary
+  (990 containers, the differential harness's stack depth; Python's
+  own boundary is stack-dependent), the 4300-digit int conversion
+  limit, space/tab/LF/CR-only whitespace, and trailing-data
+  rejection. BOM-prefixed payloads agree (both reject), as do
+  malformed base64 padding, truncated/corrupt zlib streams, and
+  non-numeric or out-of-range user ids. At seed `20261209`, N=4000,
+  `signed_cookie_payload` and `cwa_cookie_user` each report zero
+  mismatches.
 
 ## API registry
 

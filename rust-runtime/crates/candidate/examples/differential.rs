@@ -5,7 +5,7 @@
 //! Docker build or exposed through its CLI.
 use bth_candidate::{
     config::{python_float, python_int},
-    cookies::{cwa_cookie_user, signed_cookie_payload},
+    cookies::{CookiePayload, cwa_cookie_user, signed_cookie_payload},
     persistence::authority_identity,
 };
 use serde_json::Value;
@@ -23,6 +23,70 @@ fn encoded<T: serde::Serialize>(value: &T) -> String {
 
 fn as_text(value: &Value) -> Option<&str> {
     value.as_str()
+}
+
+/// Encodes a cookie payload as JSON text Python's `json.loads`
+/// parses back to the same value. serde_json cannot represent the
+/// payloads Python accepts here (NaN/Infinity floats, arbitrary-
+/// precision ints, lone surrogates), so the previous `Value`
+/// serialization could not compare outcomes faithfully; this
+/// encoder emits the Python-accepted spellings instead.
+fn encode_units(units: &[u32]) -> String {
+    let mut out = String::from("\"");
+    for &unit in units {
+        match unit {
+            0x22 => out.push_str("\\\""),
+            0x5C => out.push_str("\\\\"),
+            0x00..=0x1F | 0xD800..=0xDFFF => {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+            0x10000.. => {
+                let value = unit - 0x10000;
+                out.push_str(&format!(
+                    "\\u{:04x}\\u{:04x}",
+                    0xD800 + (value >> 10),
+                    0xDC00 + (value & 0x3FF)
+                ));
+            }
+            _ => out.push(char::from_u32(unit).unwrap_or('\u{fffd}')),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn encode_payload(payload: &CookiePayload) -> String {
+    match payload {
+        CookiePayload::Null => "null".to_owned(),
+        CookiePayload::Bool(value) => value.to_string(),
+        CookiePayload::Int(decimal) => decimal.clone(),
+        CookiePayload::Float(value) if value.is_nan() => "NaN".to_owned(),
+        CookiePayload::Float(value) if *value == f64::INFINITY => "Infinity".to_owned(),
+        CookiePayload::Float(value) if *value == f64::NEG_INFINITY => "-Infinity".to_owned(),
+        CookiePayload::Float(value) => serde_json::Number::from_f64(*value)
+            .map(|number| number.to_string())
+            .unwrap_or_else(|| "null".to_owned()),
+        CookiePayload::Str(units) => encode_units(units),
+        CookiePayload::Array(items) => {
+            let items: Vec<String> = items.iter().map(encode_payload).collect();
+            format!("[{}]", items.join(","))
+        }
+        CookiePayload::Object(entries) => {
+            // Python dict: first key order, last value per key.
+            let mut deduped: Vec<(&Vec<u32>, &CookiePayload)> = Vec::new();
+            for (key, value) in entries {
+                match deduped.iter_mut().find(|(k, _)| *k == key) {
+                    Some(existing) => existing.1 = value,
+                    None => deduped.push((key, value)),
+                }
+            }
+            let fields: Vec<String> = deduped
+                .iter()
+                .map(|(key, value)| format!("{}:{}", encode_units(key), encode_payload(value)))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+    }
 }
 
 fn dispatch(line: &str) -> String {
@@ -49,7 +113,10 @@ fn dispatch(line: &str) -> String {
             let Some(value) = as_text(input) else {
                 return ERROR_LINE.to_owned();
             };
-            ok_line(&encoded(&signed_cookie_payload(value)))
+            match signed_cookie_payload(value) {
+                Some(payload) => ok_line(&encode_payload(&payload)),
+                None => ok_line("null"),
+            }
         }
         "authority_identity" => {
             let Some(value) = as_text(input) else {
