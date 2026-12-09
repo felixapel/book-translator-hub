@@ -191,7 +191,7 @@ so the glibc example binary runs in the slim Python image.
 | `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
-| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 2 |
+| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 7 |
 
 Notes on the classes:
 
@@ -249,7 +249,7 @@ Notes on the classes:
   loopback origins match; `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
-  match the reference. The 2 remaining `custom_endpoint` cases are
+  match the reference. The 7 remaining `custom_endpoint` cases are
   parse-layer only: Python's `_resolve_custom_endpoint` rejects a
   non-public IP literal at validation time, while the candidate parses
   it syntactically and rejects it at startup in
