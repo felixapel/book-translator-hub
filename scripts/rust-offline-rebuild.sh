@@ -12,6 +12,9 @@
 #
 # Usage: scripts/rust-offline-rebuild.sh
 #   BTH_RETAINED_DIR  retained bundle dir (default /var/tmp/bth-retained-<sha12>)
+#   BTH_RETAINED_SHA256SUMS_SHA256  expected sha256 of the bundle's SHA256SUMS,
+#                     recorded outside the bundle (the summary prints it).
+#                     Without it the manifest only certifies itself.
 # A complete retained bundle is verified and reused; a partial one is
 # refused (remove it explicitly). Exit 0 only if both offline builds are
 # self-reproducible and identical to the online build.

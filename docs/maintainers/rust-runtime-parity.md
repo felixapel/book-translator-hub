@@ -747,7 +747,11 @@ network-disabled builder with the builder image's Cargo home, which holds no
 pre-seeded registry, and once online. All four binaries must be byte-identical.
 It pins `RUSTUP_TOOLCHAIN`, because `rust-toolchain.toml` otherwise makes
 rustup fetch lint components; apk packages rest on `SHA256SUMS`, not apk
-signatures. Image identity beyond the binaries is not compared.
+signatures. Image identity beyond the binaries is not compared. The
+manifest certifies itself unless `BTH_RETAINED_SHA256SUMS_SHA256` is set to
+the `sha256sums_sha256` value recorded when the bundle was retained; base
+layouts are only checked for linux/amd64, so that external anchor is what
+ties a reused bundle to the pinned images.
 
 ### M3 provider and translation candidate
 
