@@ -167,78 +167,31 @@ fn mac_hex(key: &[u8; 32], data: &[u8]) -> String {
 
 /// Canonicalize an already validated reader authority. M4 owns validation
 /// and network trust; this helper must not be used to permit outbound I/O.
+///
+/// This is a pure `urlsplit` view, exactly like the frozen reference
+/// `reader_session._authority_identity`: no scheme, host or path shape is
+/// imposed beyond what `urlsplit` and `.port` raise on, so every URL a
+/// validator accepts keeps its identity here (leading C0 controls strip,
+/// tab/CR/LF are removed, host case folds apart from a `%` zone suffix,
+/// an absent or zero port takes the scheme default, and query, fragment
+/// and userinfo never reach the output).
 pub fn authority_identity(input: &str) -> Result<String, PersistenceError> {
-    let invalid = PersistenceError("invalid persisted authority");
-    // Python's persisted authority identity is not WHATWG URL normalization.
-    // Preserve the spelling of Unicode and IP hosts; M4 validates the URL
-    // before this function is called. Do not resolve or connect to it.
-    let (scheme, rest) = input.split_once("://").ok_or(invalid)?;
-    let scheme = scheme.to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https")
-        || input
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '?' | '#'))
-    {
-        return Err(invalid);
-    }
-    let (authority, path) = rest.split_once('/').ok_or(invalid)?;
-    if authority.contains('@') || authority.is_empty() || path.is_empty() {
-        return Err(invalid);
-    }
-    // `_checknetloc`: Python's urlsplit (and therefore the reference
-    // identity) raises when an NFKC expansion creates a URL delimiter.
-    if authority
-        .chars()
-        .any(|c| crate::hub::NFKC_URL_DELIMITERS.contains(&(c as u32)))
-    {
-        return Err(invalid);
-    }
-    let (host, port, ipv6) = if let Some(bracketed) = authority.strip_prefix('[') {
-        let (host, suffix) = bracketed.split_once(']').ok_or(invalid)?;
-        let port = if suffix.is_empty() {
-            ""
-        } else {
-            suffix.strip_prefix(':').ok_or(invalid)?
-        };
-        // Python's urlsplit raises for a bracketed host that is neither
-        // an IPv6 literal (zone allowed) nor a vFuture name; the identity
-        // brackets the host again only when it contains a colon.
-        if crate::proxy_config::check_bracketed_host(host).is_err() {
-            return Err(invalid);
-        }
-        (host, port, host.contains(':'))
+    let parts = crate::provider::urlsplit(input)
+        .map_err(|_| PersistenceError("invalid persisted authority"))?;
+    let host = parts.hostname.unwrap_or_default();
+    let host = if host.contains(':') {
+        format!("[{host}]")
     } else {
-        let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
-        if host.contains(['[', ']']) {
-            return Err(invalid);
-        }
-        (host, port, false)
+        host
     };
-    if host.is_empty() || host.chars().any(python_whitespace) {
-        return Err(invalid);
-    }
-    let port = if port.is_empty() {
-        0
-    } else {
-        if !port.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(invalid);
-        }
-        port.parse::<u16>().map_err(|_| invalid)?
-    };
-    // Python uses urlsplit.hostname.lower(), except for the zone suffix;
-    // parsed.port or default also treats explicit zero as the default.
-    let host = if let Some((address, zone)) = host.split_once('%') {
-        format!("{}%{zone}", python_lower(address))
-    } else {
-        python_lower(host)
-    };
-    let host = if ipv6 { format!("[{host}]") } else { host };
-    let port = if port == 0 {
-        if scheme == "https" { 443 } else { 80 }
-    } else {
-        port
-    };
-    Ok(format!("{scheme}://{host}:{port}/{path}"))
+    let port = parts
+        .port
+        .filter(|port| *port != 0)
+        .unwrap_or(if parts.scheme == "https" { 443 } else { 80 });
+    Ok(format!(
+        "{}://{}:{}{}",
+        parts.scheme, host, port, parts.path
+    ))
 }
 
 fn in_ranges(ch: char, ranges: &[(u32, u32)]) -> bool {
@@ -582,5 +535,288 @@ mod tests {
             authority_identity("http://[fe80::1%25eth0]/p").unwrap(),
             "http://[fe80::1%25eth0]:80/p"
         );
+    }
+
+    /// Every URL below passes an auth validator in the frozen reference:
+    /// the "ok" rows of `URL_ROWS` (`auth_tests.rs`, `BT_CWA_AUTH_URL`)
+    /// plus the reader-accepted reproducers at the end (embedded newline,
+    /// empty `?`/`#` markers, leading NUL, space in host, Kavita path).
+    /// Expected identities were recorded from the frozen reference
+    /// `reader_session._authority_identity` (Python 3.11.15, ddcaa33).
+    const VALIDATED_AUTHORITY_IDENTITIES: &[(&str, &str)] = &[
+        (
+            "http://calibre-web/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "https://calibre-web:8083/ajax/emailstat",
+            "https://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://CALIBRE-Web/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "https://CALIBRE-Web:8083/ajax/emailstat",
+            "https://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web./ajax/emailstat",
+            "http://calibre-web.:80/ajax/emailstat",
+        ),
+        (
+            "https://calibre-web.:8083/ajax/emailstat",
+            "https://calibre-web.:8083/ajax/emailstat",
+        ),
+        (
+            "http://127.0.0.1/ajax/emailstat",
+            "http://127.0.0.1:80/ajax/emailstat",
+        ),
+        (
+            "https://127.0.0.1:8083/ajax/emailstat",
+            "https://127.0.0.1:8083/ajax/emailstat",
+        ),
+        (
+            "http://10.0.0.1/ajax/emailstat",
+            "http://10.0.0.1:80/ajax/emailstat",
+        ),
+        (
+            "https://10.0.0.1:8083/ajax/emailstat",
+            "https://10.0.0.1:8083/ajax/emailstat",
+        ),
+        (
+            "http://01.2.3.4/ajax/emailstat",
+            "http://01.2.3.4:80/ajax/emailstat",
+        ),
+        (
+            "https://01.2.3.4:8083/ajax/emailstat",
+            "https://01.2.3.4:8083/ajax/emailstat",
+        ),
+        (
+            "http://[::1]/ajax/emailstat",
+            "http://[::1]:80/ajax/emailstat",
+        ),
+        (
+            "https://[::1]:8083/ajax/emailstat",
+            "https://[::1]:8083/ajax/emailstat",
+        ),
+        (
+            "http://[::ffff:1.2.3.4]/ajax/emailstat",
+            "http://[::ffff:1.2.3.4]:80/ajax/emailstat",
+        ),
+        (
+            "https://[::ffff:1.2.3.4]:8083/ajax/emailstat",
+            "https://[::ffff:1.2.3.4]:8083/ajax/emailstat",
+        ),
+        (
+            "http://[2001:DB8::7]/ajax/emailstat",
+            "http://[2001:db8::7]:80/ajax/emailstat",
+        ),
+        (
+            "https://[2001:DB8::7]:8083/ajax/emailstat",
+            "https://[2001:db8::7]:8083/ajax/emailstat",
+        ),
+        ("http://a_b/ajax/emailstat", "http://a_b:80/ajax/emailstat"),
+        (
+            "https://a_b:8083/ajax/emailstat",
+            "https://a_b:8083/ajax/emailstat",
+        ),
+        (
+            "http://a%20b/ajax/emailstat",
+            "http://a%20b:80/ajax/emailstat",
+        ),
+        (
+            "https://a%20b:8083/ajax/emailstat",
+            "https://a%20b:8083/ajax/emailstat",
+        ),
+        (
+            "http://h\u{e9}/ajax/emailstat",
+            "http://h\u{e9}:80/ajax/emailstat",
+        ),
+        (
+            "https://h\u{e9}:8083/ajax/emailstat",
+            "https://h\u{e9}:8083/ajax/emailstat",
+        ),
+        (
+            "http://\u{e9}.test/ajax/emailstat",
+            "http://\u{e9}.test:80/ajax/emailstat",
+        ),
+        (
+            "https://\u{e9}.test:8083/ajax/emailstat",
+            "https://\u{e9}.test:8083/ajax/emailstat",
+        ),
+        (
+            "http://xn--9ca.test/ajax/emailstat",
+            "http://xn--9ca.test:80/ajax/emailstat",
+        ),
+        (
+            "https://xn--9ca.test:8083/ajax/emailstat",
+            "https://xn--9ca.test:8083/ajax/emailstat",
+        ),
+        (
+            "http://h\\x/ajax/emailstat",
+            "http://h\\x:80/ajax/emailstat",
+        ),
+        (
+            "https://h\\x:8083/ajax/emailstat",
+            "https://h\\x:8083/ajax/emailstat",
+        ),
+        ("http://h\\/ajax/emailstat", "http://h\\:80/ajax/emailstat"),
+        (
+            "https://h\\:8083/ajax/emailstat",
+            "https://h\\:8083/ajax/emailstat",
+        ),
+        ("http://a;b/ajax/emailstat", "http://a;b:80/ajax/emailstat"),
+        (
+            "https://a;b:8083/ajax/emailstat",
+            "https://a;b:8083/ajax/emailstat",
+        ),
+        ("http://a,b/ajax/emailstat", "http://a,b:80/ajax/emailstat"),
+        (
+            "https://a,b:8083/ajax/emailstat",
+            "https://a,b:8083/ajax/emailstat",
+        ),
+        (
+            "http://1.2.3.4.5/ajax/emailstat",
+            "http://1.2.3.4.5:80/ajax/emailstat",
+        ),
+        (
+            "https://1.2.3.4.5:8083/ajax/emailstat",
+            "https://1.2.3.4.5:8083/ajax/emailstat",
+        ),
+        (
+            "http://256.1.1.1/ajax/emailstat",
+            "http://256.1.1.1:80/ajax/emailstat",
+        ),
+        (
+            "https://256.1.1.1:8083/ajax/emailstat",
+            "https://256.1.1.1:8083/ajax/emailstat",
+        ),
+        (
+            "http://[fe80::1%25eth0]/ajax/emailstat",
+            "http://[fe80::1%25eth0]:80/ajax/emailstat",
+        ),
+        (
+            "https://[fe80::1%25eth0]:8083/ajax/emailstat",
+            "https://[fe80::1%25eth0]:8083/ajax/emailstat",
+        ),
+        (
+            "http://[fe80::1%eth0]/ajax/emailstat",
+            "http://[fe80::1%eth0]:80/ajax/emailstat",
+        ),
+        (
+            "https://[fe80::1%eth0]:8083/ajax/emailstat",
+            "https://[fe80::1%eth0]:8083/ajax/emailstat",
+        ),
+        (
+            "http://\u{2603}.test/ajax/emailstat",
+            "http://\u{2603}.test:80/ajax/emailstat",
+        ),
+        (
+            "https://\u{2603}.test:8083/ajax/emailstat",
+            "https://\u{2603}.test:8083/ajax/emailstat",
+        ),
+        (
+            "http://LOCALHOST/ajax/emailstat",
+            "http://localhost:80/ajax/emailstat",
+        ),
+        (
+            "https://LOCALHOST:8083/ajax/emailstat",
+            "https://localhost:8083/ajax/emailstat",
+        ),
+        ("http://a-/ajax/emailstat", "http://a-:80/ajax/emailstat"),
+        (
+            "https://a-:8083/ajax/emailstat",
+            "https://a-:8083/ajax/emailstat",
+        ),
+        ("http://-a/ajax/emailstat", "http://-a:80/ajax/emailstat"),
+        (
+            "https://-a:8083/ajax/emailstat",
+            "https://-a:8083/ajax/emailstat",
+        ),
+        (
+            "http://a..b/ajax/emailstat",
+            "http://a..b:80/ajax/emailstat",
+        ),
+        (
+            "https://a..b:8083/ajax/emailstat",
+            "https://a..b:8083/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:80/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:8083/ajax/emailstat",
+            "http://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:0/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:65535/ajax/emailstat",
+            "http://calibre-web:65535/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:080/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:/ajax/emailstat",
+            "http://calibre-web:80/ajax/emailstat",
+        ),
+        (
+            "HTTP://calibre-web:8083/ajax/emailstat",
+            "http://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "Https://calibre-web:8083/ajax/emailstat",
+            "https://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:8083/ajax/emailstat?",
+            "http://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://calibre-web:8083/ajax/emailstat#",
+            "http://calibre-web:8083/ajax/emailstat",
+        ),
+        (
+            "http://[::1]:8083/ajax/emailstat",
+            "http://[::1]:8083/ajax/emailstat",
+        ),
+        (
+            "http://[::1]:/ajax/emailstat",
+            "http://[::1]:80/ajax/emailstat",
+        ),
+        (
+            "http://cal\nibre/ajax/emailstat",
+            "http://calibre:80/ajax/emailstat",
+        ),
+        (
+            "http://calibre/ajax/emailstat?",
+            "http://calibre:80/ajax/emailstat",
+        ),
+        (
+            "http://calibre/ajax/emailstat#",
+            "http://calibre:80/ajax/emailstat",
+        ),
+        (
+            "\u{0}http://calibre/ajax/emailstat",
+            "http://calibre:80/ajax/emailstat",
+        ),
+        ("http://a b/ajax/emailstat", "http://a b:80/ajax/emailstat"),
+        (
+            "http://kavita:5000/api/Account",
+            "http://kavita:5000/api/Account",
+        ),
+    ];
+
+    #[test]
+    fn authority_identity_composes_with_auth_validation() {
+        for (url, expected) in VALIDATED_AUTHORITY_IDENTITIES {
+            assert_eq!(authority_identity(url).unwrap(), *expected, "{url:?}");
+        }
     }
 }
