@@ -544,7 +544,10 @@ rustls with the bundled webpki root set.
   keys. It compares normalized responses, SSE frames, byte-exact provider
   request bodies (opaque segment IDs numbered), cache rows and metric deltas
   across retry/fallback, rate limiting, consent, streaming failure, grouped
-  envelopes and recovery, budgets, admission and deep health. Re-observe the
+  envelopes and recovery, budgets, admission and deep health. Every metric is
+  exact except the wall-clock latency histogram: its total must match, and a
+  request may land in a slower bucket than recorded (runner load) but never a
+  faster one. Re-observe the
   reference with `python -m tools.parity.m3_scenarios --check` (included in
   `scripts/ci-reference-parity.sh`) and replay the candidate with
   `python3 -m tools.parity.m3_scenarios --candidate rust-runtime/target/release/bth-candidate`
