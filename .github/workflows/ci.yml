@@ -224,7 +224,9 @@ jobs:
             rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663 \
             cargo build --locked --example differential
           test -x "$differential_tmp/cargo-target/debug/examples/differential"
-          test -x "$differential_tmp/venv/bin/python"
+          # The venv python links to the container interpreter, so check the
+          # venv marker on the host instead of following that link.
+          test -f "$differential_tmp/venv/pyvenv.cfg"
           # Run the gate on the pinned reference interpreter, offline.
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -e BT_DIFFERENTIAL_BINARY=/tmp-out/cargo-target/debug/examples/differential \
