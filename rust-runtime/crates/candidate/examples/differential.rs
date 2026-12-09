@@ -5,7 +5,10 @@
 //! Docker build or exposed through its CLI.
 use bth_candidate::{
     config::{python_float, python_int},
-    cookies::{CookiePayload, cwa_cookie_user, signed_cookie_payload},
+    cookies::{
+        CookiePayload, cookie_name_ok, cwa_cookie_user, ordered_cookie_header,
+        reader_cookie_header, selected_simple_cookies, signed_cookie_payload, simple_cookie,
+    },
     persistence::authority_identity,
 };
 use serde_json::Value;
@@ -146,6 +149,62 @@ fn dispatch(line: &str) -> String {
                 Some(number) => ok_line(&number),
                 None => ok_line("null"),
             }
+        }
+        "simple_cookie" => {
+            let Some(value) = as_text(input) else {
+                return ERROR_LINE.to_owned();
+            };
+            match simple_cookie(value) {
+                Ok(pairs) => ok_line(&encoded(&pairs)),
+                Err(_) => ERROR_LINE.to_owned(),
+            }
+        }
+        "reader_cookie_header" => {
+            let Some(value) = as_text(input) else {
+                return ERROR_LINE.to_owned();
+            };
+            match reader_cookie_header(value) {
+                Ok(pairs) => ok_line(&encoded(&pairs)),
+                Err(_) => ERROR_LINE.to_owned(),
+            }
+        }
+        // The default CWA configured names, as in `auth` defaults.
+        "cwa_selected_cookies" => {
+            let Some(value) = as_text(input) else {
+                return ERROR_LINE.to_owned();
+            };
+            match selected_simple_cookies(value, &["session", "remember_token"]) {
+                Ok(pairs) => {
+                    let render = |sep: &str| {
+                        pairs
+                            .iter()
+                            .map(|(n, v)| format!("{n}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(sep)
+                    };
+                    ok_line(&encoded(&(render("; "), render("\0"))))
+                }
+                Err(_) => ERROR_LINE.to_owned(),
+            }
+        }
+        // [CWA ordered header, Kavita base header], each null when absent.
+        "reader_selected_cookies" => {
+            let Some(value) = as_text(input) else {
+                return ERROR_LINE.to_owned();
+            };
+            match reader_cookie_header(value) {
+                Ok(pairs) => ok_line(&encoded(&(
+                    ordered_cookie_header(&pairs, &["session", "remember_token"]),
+                    ordered_cookie_header(&pairs, &[".AspNetCore.Cookies"]),
+                ))),
+                Err(_) => ERROR_LINE.to_owned(),
+            }
+        }
+        "cookie_name_ok" => {
+            let Some(value) = as_text(input) else {
+                return ERROR_LINE.to_owned();
+            };
+            ok_line(&encoded(&cookie_name_ok(value)))
         }
         _ => ERROR_LINE.to_owned(),
     }

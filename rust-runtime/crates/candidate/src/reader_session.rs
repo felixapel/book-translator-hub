@@ -7,7 +7,7 @@ use crate::{
         positive_int, python_compressed, python_ip, read_bounded_body, wsgi_header,
     },
     config::{ConfigError, Environment},
-    cookies::{cookie_name_ok, cwa_cookie_user, reader_cookie_header},
+    cookies::{cookie_name_ok, cwa_cookie_user, ordered_cookie_header, reader_cookie_header},
     persistence::{Subject, python_strip},
     transport::Endpoint,
 };
@@ -411,14 +411,9 @@ impl Broker {
             if !authorization.is_empty() || cookies.is_empty() {
                 return Err(BrokerError::Rejected);
             }
-            let ordered: Vec<String> = ["session", "remember_token"]
-                .iter()
-                .filter_map(|name| value(name).map(|v| format!("{name}={v}")))
-                .collect();
-            if ordered.is_empty() {
-                return Err(BrokerError::Rejected);
-            }
-            return Ok((("cookie", ordered.join("; ")), prior));
+            let header = ordered_cookie_header(&cookies, &["session", "remember_token"])
+                .ok_or(BrokerError::Rejected)?;
+            return Ok((("cookie", header), prior));
         }
         let mut bearer = String::new();
         if !authorization.is_empty() {
@@ -479,11 +474,8 @@ impl Broker {
                 vec![KAVITA_COOKIE.to_owned()]
             }
         };
-        let header = ordered
-            .iter()
-            .map(|name| format!("{name}={}", value(name).expect("validated")))
-            .collect::<Vec<_>>()
-            .join("; ");
+        let ordered_refs: Vec<&str> = ordered.iter().map(String::as_str).collect();
+        let header = ordered_cookie_header(&cookies, &ordered_refs).expect("validated");
         Ok((("cookie", header), prior))
     }
 

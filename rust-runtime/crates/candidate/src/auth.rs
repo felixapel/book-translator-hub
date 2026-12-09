@@ -8,7 +8,7 @@
 use crate::{
     budget::{BudgetLimits, WorkBudget},
     config::{ConfigError, Environment},
-    cookies::{cwa_cookie_user, simple_cookie},
+    cookies::{cwa_cookie_user, selected_simple_cookies},
     persistence::{Subject, python_lower, python_strip, sha256_hex},
     provider::urlsplit,
     reader_session::{Broker, BrokerError, BrokerSettings},
@@ -1043,25 +1043,13 @@ impl Authenticator {
         headers: &HeaderMap,
     ) -> Result<Vec<(String, String)>, AuthError> {
         let raw = wsgi_header(headers, "cookie").unwrap_or_default();
-        if raw.is_empty() || raw.chars().count() > 8192 || raw.chars().any(control) {
-            return Err(AuthError::Rejected);
-        }
-        let parsed = simple_cookie(&raw).map_err(|_| AuthError::Rejected)?;
-        let selected: Vec<(String, String)> = cwa
+        let names: Vec<&str> = cwa
             .settings
             .cookie_names
             .iter()
-            .filter_map(|name| {
-                parsed
-                    .iter()
-                    .find(|(key, value)| key == name && !value.is_empty())
-                    .cloned()
-            })
+            .map(String::as_str)
             .collect();
-        if selected.is_empty() {
-            return Err(AuthError::Rejected);
-        }
-        Ok(selected)
+        selected_simple_cookies(&raw, &names).map_err(|_| AuthError::Rejected)
     }
 
     /// `_authenticate_cwa_session`: a user id proven by a single-cookie

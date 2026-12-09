@@ -15,7 +15,11 @@ docs/maintainers/rust-runtime-parity.md, "Randomized differential checks"):
 Fixed classes that no longer appear: ``python_float``/``python_int``
 (edge whitespace and exact big ints) and the cookie payload classes
 (``signed_cookie_payload``/``cwa_cookie_user``), whose Rust parser now
-accepts exactly what Python ``json.loads`` accepts.
+accepts exactly what Python ``json.loads`` accepts. The cookie header
+classes (``simple_cookie``/``reader_cookie_header``,
+``cwa_selected_cookies``/``reader_selected_cookies`` and
+``cookie_name_ok``) report no divergence at the pinned seed/N or at
+N=4000 per function; the pinned list above is unchanged.
 
 Regenerate the list after an intentional generator or divergence change
 with ``find_mismatches(20261209, 40, <binary>)`` from

@@ -268,6 +268,55 @@ pub fn simple_cookie(raw: &str) -> Result<Vec<(String, String)>, CookieRejected>
     Ok(cookies)
 }
 
+/// `auth._selected_cookies` selection over [`simple_cookie`]: the
+/// header pre-check (non-empty, at most 8192 chars, no control
+/// character), then the configured names in order, keeping only
+/// pairs whose coded value is non-empty. `Err` rejects exactly as
+/// the reference raises `AuthRejected` (including no selected pair).
+pub fn selected_simple_cookies(
+    raw: &str,
+    names: &[&str],
+) -> Result<Vec<(String, String)>, CookieRejected> {
+    if raw.is_empty() || raw.chars().count() > 8192 || raw.chars().any(CONTROL) {
+        return Err(CookieRejected);
+    }
+    let parsed = simple_cookie(raw)?;
+    let selected: Vec<(String, String)> = names
+        .iter()
+        .filter_map(|name| {
+            parsed
+                .iter()
+                .find(|(key, value)| key == name && !value.is_empty())
+                .cloned()
+        })
+        .collect();
+    if selected.is_empty() {
+        Err(CookieRejected)
+    } else {
+        Ok(selected)
+    }
+}
+
+/// The ordered `"; "`-joined header for `names` present in `cookies`,
+/// in `names` order (the `reader_session._credentials` CWA and Kavita
+/// ordered lists). `None` when no name is present.
+pub fn ordered_cookie_header(cookies: &[(String, String)], names: &[&str]) -> Option<String> {
+    let parts: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            cookies
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| format!("{name}={value}"))
+        })
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("; "))
+    }
+}
+
 /// `proxy.header_contract.COOKIE_NAME_RE`.
 pub fn cookie_name_ok(name: &str) -> bool {
     (1..=128).contains(&name.chars().count())
@@ -1110,5 +1159,45 @@ mod tests {
         for value in ["", ".", ".."] {
             assert_eq!(signed_cookie_payload(value), None, "{value:?}");
         }
+    }
+
+    #[test]
+    fn selected_simple_cookies_precheck_and_order() {
+        let names = ["session", "remember_token"];
+        // Configured order wins over header order; empty coded values skip.
+        assert_eq!(
+            selected_simple_cookies("remember_token=b; session=a", &names),
+            Ok(vec![
+                ("session".to_owned(), "a".to_owned()),
+                ("remember_token".to_owned(), "b".to_owned()),
+            ])
+        );
+        assert_eq!(
+            selected_simple_cookies("session=; remember_token=b", &names),
+            Ok(vec![("remember_token".to_owned(), "b".to_owned())])
+        );
+        for raw in [
+            "".to_owned(),
+            "other=x".to_owned(),
+            "session=a\tb".to_owned(),
+            format!("session={}", "x".repeat(8192)),
+        ] {
+            assert_eq!(selected_simple_cookies(&raw, &names), Err(CookieRejected));
+        }
+        assert!(selected_simple_cookies(&format!("session={}", "x".repeat(8184)), &names).is_ok());
+    }
+
+    #[test]
+    fn ordered_cookie_header_uses_name_order() {
+        let cookies = vec![
+            ("remember_token".to_owned(), "b".to_owned()),
+            ("session".to_owned(), "a".to_owned()),
+        ];
+        assert_eq!(
+            ordered_cookie_header(&cookies, &["session", "remember_token"]).as_deref(),
+            Some("session=a; remember_token=b")
+        );
+        assert_eq!(ordered_cookie_header(&cookies, &["other"]), None);
+        assert_eq!(ordered_cookie_header(&[], &["session"]), None);
     }
 }

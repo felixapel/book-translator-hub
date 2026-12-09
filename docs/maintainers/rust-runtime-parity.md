@@ -111,7 +111,19 @@ preserves both outcomes exactly. It covers only pure functions:
 `signed_cookie_payload` and `persistence::authority_identity`, plus
 `config::python_float` / `python_int` against the builtin
 `float(text)` / `int(text, 10)` operations named in their docstrings (a
-raised `ValueError` corresponds to Rust `None`). Outcomes are compared
+raised `ValueError` corresponds to Rust `None`) and the cookie header
+parsers: `cookies::simple_cookie` against `SimpleCookie().load(raw)`
+(insertion-ordered `(name, coded_value)` pairs, `CookieError` as
+rejection), `cookies::reader_cookie_header` against
+`reader_session._parse_cookie_header`, `cwa_selected_cookies`
+(`cookies::selected_simple_cookies` with the default configured
+`session,remember_token` names, rendered as the `("; ".join,
+"\0".join)` pair from `auth._selected_cookies`, invoked unbound),
+`reader_selected_cookies` (`cookies::ordered_cookie_header` over the
+reader parser for the `session`/`remember_token` CWA list and the
+`.AspNetCore.Cookies` Kavita base from `reader_session._credentials`),
+and `cookies::cookie_name_ok` against
+`proxy.header_contract.COOKIE_NAME_RE`. Outcomes are compared
 canonically (floats by exact bits, JSON payloads by a tagged encoding).
 
 ```bash
@@ -121,14 +133,18 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (14 records):
+unittest pins the exact mismatch set at N=40 per function (14 records,
+unchanged by the cookie classes below):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (20,000 cases, 1,626 mismatches, all in
+N=4000 per function (40,000 cases, 1,626 mismatches, all in
 `authority_identity` outside its already-validated domain; zero for
-`python_float`, `python_int`, `signed_cookie_payload` and `cwa_cookie_user`).
+`python_float`, `python_int`, `signed_cookie_payload`,
+`cwa_cookie_user`, `simple_cookie`, `reader_cookie_header`,
+`cwa_selected_cookies`, `reader_selected_cookies` and
+`cookie_name_ok`).
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -200,6 +216,31 @@ Notes on the classes:
   non-numeric or out-of-range user ids. At seed `20261209`, N=4000,
   `signed_cookie_payload` and `cwa_cookie_user` each report zero
   mismatches.
+- Cookie header classes report zero mismatches at seed `20261209`,
+  N=4000 per function (and at a second seed, `424242`, during
+  qualification): `simple_cookie`, `reader_cookie_header`,
+  `cwa_selected_cookies`, `reader_selected_cookies` and
+  `cookie_name_ok` each report zero. The generators cover quoted
+  values with backslash and octal escapes (including unterminated
+  quotes and trailing junk), `;` and `,` separators, spaces, tabs and
+  Unicode whitespace around `=` and `;`, empty values, illegal
+  characters in names and values, reserved attribute names in case
+  variants (`path`, `expires`, `max-age`, `secure`, ...), `$`-prefixed
+  names (`$Version`, `$Path`, ...), duplicate names, the `expires`
+  date shape, headers and names at the 8192/16384/128 bounds, and
+  non-ASCII (latin-1 and beyond) characters. Two helpers were made
+  `pub` for the harness and are now the production paths:
+  `cookies::selected_simple_cookies` (used by
+  `auth::selected_cookies`) and `cookies::ordered_cookie_header`
+  (used by `reader_session` credential ordering); their extraction
+  changed no behaviour. Scope limits: `reader_selected_cookies`
+  covers the CWA ordered list and the Kavita base name only — the
+  prior-plugin-cookie pop (a no-op for the selected names under the
+  default plugin cookie name) and the Kavita chunk-set validation in
+  `_credentials` stay outside this pure selection, and the proxy has
+  no separate Rust header parser (its session-cookie name validation
+  shares the `cookie_name_ok` predicate; the nginx extraction map
+  remains template-qualified in the proxy contract).
 
 ## API registry
 
