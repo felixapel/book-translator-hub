@@ -170,6 +170,20 @@ def doctor_ok(report: dict) -> None:
     )
 
 
+def doctor_deep_ok(report: dict) -> None:
+    """A deep doctor report: every check ok, including the provider probe."""
+    doctor_ok(report)
+    require(
+        any(
+            isinstance(item, dict)
+            and item.get("name") == "providers"
+            and item.get("status") == "ok"
+            for item in report["checks"]
+        ),
+        f"doctor deep report has no ok providers check: {report}",
+    )
+
+
 # -- data root inventory -----------------------------------------------------
 
 
@@ -234,6 +248,25 @@ def inventory_require_files(snapshot: dict[str, dict], paths: list[str]) -> None
         require(entry is not None and entry["type"] == "f", f"data root has no file {path}")
         if not path.endswith(".db"):
             require(entry["sha256"], f"{path} was not hashed")
+
+
+def inventory_after_uninstall(
+    before: dict[str, dict], after: dict[str, dict], removed_paths: list[str],
+) -> None:
+    """The ``after`` snapshot is ``before`` minus exactly the removed files.
+
+    Uninstall removes only owned credentials (the reader session keys) and
+    retains every other entry, so the retained inventory must compare equal
+    under the usual rules: same entries, owners, modes and non-database
+    bytes, with database contents and sidecars allowed to differ.
+    """
+    before_files, after_files = _comparable(before), _comparable(after)
+    for path in removed_paths:
+        entry = before_files.get(path)
+        require(entry is not None and entry["type"] == "f", f"baseline has no file {path} to remove")
+        require(path not in after_files, f"{path} is still present after uninstall")
+    retained = {path: entry for path, entry in before.items() if path not in removed_paths}
+    inventory_compare(retained, after)
 
 
 # -- authenticated API client ------------------------------------------------
@@ -461,6 +494,7 @@ def _parser() -> argparse.ArgumentParser:
     prior.add_argument("prior")
     prior.add_argument("--topology", choices=("split", "hub"), required=True)
     commands.add_parser("doctor-ok")
+    commands.add_parser("doctor-deep-ok")
     inv = commands.add_parser("inventory")
     inv.add_argument("root")
     compare = commands.add_parser("inventory-compare")
@@ -473,6 +507,10 @@ def _parser() -> argparse.ArgumentParser:
     absent.add_argument("tags", nargs="+", help="tags that must be gone")
     absent.add_argument("--present", nargs="*", default=[],
                         help="tags that must still be present")
+    uninstalled = commands.add_parser("inventory-after-uninstall")
+    uninstalled.add_argument("before")
+    uninstalled.add_argument("after")
+    uninstalled.add_argument("removed", nargs="+")
     return parser
 
 
@@ -496,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
             state_equals_prior(args.state, args.prior, args.topology)
         elif args.command == "doctor-ok":
             doctor_ok(json.load(sys.stdin))
+        elif args.command == "doctor-deep-ok":
+            doctor_deep_ok(json.load(sys.stdin))
         elif args.command == "inventory":
             _print(inventory(args.root))
         elif args.command == "inventory-compare":
@@ -504,6 +544,10 @@ def main(argv: list[str] | None = None) -> int:
             inventory_require_files(load_json(args.snapshot), args.paths)
         elif args.command == "verify-absent":
             _client(args).verify_absent(args.tags, args.present)
+        elif args.command == "inventory-after-uninstall":
+            inventory_after_uninstall(
+                load_json(args.before), load_json(args.after), args.removed,
+            )
     except SmokeFailure as failure:
         print(f"engine-smoke: {failure}", file=sys.stderr)
         return 1

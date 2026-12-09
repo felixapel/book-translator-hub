@@ -128,6 +128,24 @@ class StateAndJournalTests(unittest.TestCase):
             with self.subTest(report=report), self.assertRaises(tools.SmokeFailure):
                 tools.doctor_ok(report)
 
+    def test_deep_doctor_report_requires_an_ok_providers_check(self):
+        deep = {
+            "ok": True,
+            "checks": [
+                {"name": "runtime", "status": "ok"},
+                {"name": "providers", "status": "ok"},
+            ],
+        }
+        tools.doctor_deep_ok(deep)
+        for report in (
+            {"ok": True, "checks": [{"name": "runtime", "status": "ok"}]},
+            {"ok": True, "checks": [{"name": "providers", "status": "fail"}]},
+            {"ok": True, "checks": []},
+            {"ok": False, "checks": [{"name": "providers", "status": "ok"}]},
+        ):
+            with self.subTest(report=report), self.assertRaises(tools.SmokeFailure):
+                tools.doctor_deep_ok(report)
+
 
 class InventoryTests(unittest.TestCase):
     def setUp(self):
@@ -170,6 +188,46 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(tools.SmokeFailure):
             tools.inventory_require_files(self.before, ["./tenant_key"])
 
+    def test_after_uninstall_removes_only_the_named_keys(self):
+        for reader in ("cwa", "kavita"):
+            directory = self.root / reader
+            directory.mkdir()
+            (directory / "translations.db").write_bytes(b"db")
+            (directory / "reader_session_key").write_bytes(b"k" * 32)
+            (directory / "reader_session_key").chmod(0o600)
+            (directory / "tenant_key").write_bytes(b"t" * 32)
+            (directory / "tenant_key").chmod(0o600)
+        before = tools.inventory(str(self.root))
+        removed = ["./cwa/reader_session_key", "./kavita/reader_session_key"]
+        for path in removed:
+            (self.root / path).unlink()
+        (self.root / "cwa" / "translations.db").write_bytes(b"db-v2-longer")
+        after = tools.inventory(str(self.root))
+        tools.inventory_after_uninstall(before, after, removed)
+        # A key that survives, a retained file that vanishes or changes, and
+        # a removal the baseline never had must all fail.
+        (self.root / "cwa" / "reader_session_key").write_bytes(b"k" * 32)
+        (self.root / "cwa" / "reader_session_key").chmod(0o600)
+        with self.assertRaises(tools.SmokeFailure):
+            tools.inventory_after_uninstall(
+                before, tools.inventory(str(self.root)), removed)
+        (self.root / "cwa" / "reader_session_key").unlink()
+        (self.root / "kavita" / "tenant_key").unlink()
+        with self.assertRaises(tools.SmokeFailure):
+            tools.inventory_after_uninstall(
+                before, tools.inventory(str(self.root)), removed)
+        (self.root / "kavita" / "tenant_key").write_bytes(b"x" * 32)
+        (self.root / "kavita" / "tenant_key").chmod(0o600)
+        with self.assertRaises(tools.SmokeFailure):
+            tools.inventory_after_uninstall(
+                before, tools.inventory(str(self.root)), removed)
+        with self.assertRaises(tools.SmokeFailure):
+            tools.inventory_after_uninstall(
+                before, tools.inventory(str(self.root)), ["./cwa/tenant_key"])
+        with self.assertRaises(tools.SmokeFailure):
+            tools.inventory_after_uninstall(
+                before, tools.inventory(str(self.root)), ["./cwa/no-such-key"])
+
 
 class SmokeScriptContractTests(unittest.TestCase):
     def test_smokes_are_executable_valid_bash_with_strict_mode(self):
@@ -198,6 +256,19 @@ class SmokeScriptContractTests(unittest.TestCase):
         self.assertIn("{{.Id}}", source)
         self.assertNotRegex(source, r'(?m)^\s*"\$SMOKE_IMAGE(-rust)?"\s*\\?$')
         self.assertNotIn('--entrypoint python "$SMOKE_IMAGE"', source)
+
+    def test_hub_smoke_uninstalls_the_rust_switched_install_with_candidate(self):
+        source = (ROOT / "scripts" / "hub-engine-switch-smoke.sh").read_text()
+        failed_switch = source.index("assert_prior_restored switch-failed 3")
+        final_switch = source.index("assert_switched 4")
+        deep_doctor = source.index('doctor --env "$ENV_FILE" --deep --json')
+        uninstall = source.index('"${CANDIDATE_OPERATOR[@]}" uninstall')
+        self.assertLess(failed_switch, final_switch)
+        self.assertLess(final_switch, deep_doctor)
+        self.assertLess(deep_doctor, uninstall)
+        self.assertIn("doctor-deep-ok", source)
+        self.assertIn("inventory-after-uninstall", source)
+        self.assertNotIn('"${RELEASE_OPERATOR[@]}" uninstall', source)
 
     def test_release_rehearsal_uses_the_released_operator_and_tag(self):
         for name in ("engine-switch-smoke.sh", "hub-engine-switch-smoke.sh"):

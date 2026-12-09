@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Rehearse ADR-025 on one hub compose-existing install: released v2.5.3 ->
 # Rust candidate -> v2.5.3 -> Rust, then a failed switch that must restore the
-# v2.5.3 runtime, all on one data directory against a real Docker daemon.
+# v2.5.3 runtime, a final switch back to Rust whose deep doctor and uninstall
+# run through the candidate operator, all on one data directory against a
+# real Docker daemon.
 set -euo pipefail
 
 SMOKE_IMAGE="${1:?usage: hub-engine-switch-smoke.sh IMAGE PREFIX}"
@@ -465,8 +467,36 @@ assert_prior_restored switch-failed 3 v2 rust
 # path that recreates it from the recorded artifacts is the one exercised.
 test "$(journal_field phase)" = prior-removed || fail "the switch failed before the prior runtime was replaced"
 
-# The released operator manages the restored install again.
-"${RELEASE_OPERATOR[@]}" uninstall --env "$ENV_FILE" --yes --json | python3 -c \
+# -- h. forward to Rust again: deep doctor and uninstall run there --------------
+#
+# The candidate operator must manage a Rust-switched install end to end. Its
+# doctor and uninstall load with journaled engine resolution, so the journal
+# selects the Rust engine even though the env file still names the Python
+# candidate image; the deep provider probe and the reader-key removal then
+# run through /app/bt-admin (admin ABI 1) on the Python-free image. This
+# uninstall replaces the released operator's closing uninstall: only one
+# uninstall can end the install, and the released operator's recovery is
+# already proven above by its doctor and API checks on the restored install.
+
+"${CANDIDATE_OPERATOR[@]}" switch-engine --env "$ENV_FILE" --engine rust \
+    --accept-candidate-engine --yes --json >/dev/null
+assert_switched 4 v2 rust
+
+"${CANDIDATE_OPERATOR[@]}" doctor --env "$ENV_FILE" --deep --json \
+    | tools doctor-deep-ok
+
+"${CANDIDATE_OPERATOR[@]}" uninstall --env "$ENV_FILE" --yes --json | python3 -c \
     'import json,sys; assert json.load(sys.stdin)["status"] == "uninstalled"'
 
-echo "engine switch: v2.5.3 -> rust -> v2.5.3 -> rust, failed switch restore, and v2.5.3 operator recovery: OK"
+# The uninstaller never writes the engine-switch journal: it still records
+# the completed switch that authorized this Rust runtime.
+tools journal-check "$JOURNAL" --status switched --attempt 4 >/dev/null
+if docker container inspect "$HUB_CONTAINER" >/dev/null 2>&1; then
+    fail "$HUB_CONTAINER still exists after uninstall"
+fi
+data_inventory >"$WORK_DIR/inventory-uninstalled.json"
+tools inventory-after-uninstall "$WORK_DIR/inventory-baseline.json" \
+    "$WORK_DIR/inventory-uninstalled.json" \
+    ./cwa/reader_session_key ./kavita/reader_session_key
+
+echo "engine switch: v2.5.3 -> rust -> v2.5.3 -> rust, failed switch restore, rust deep doctor, and candidate uninstall on rust: OK"
