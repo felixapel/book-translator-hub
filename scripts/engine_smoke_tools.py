@@ -30,6 +30,7 @@ CHAPTER_ID = "chapter-1"
 DEFAULT_USER_AGENT = "Engine-Switch-Smoke-Browser/1.0"
 # The synthetic bearer token the Kavita auth fixture accepts.
 KAVITA_FIXTURE_TOKEN = "container-smoke-kavita-access"  # gitleaks:allow
+CWA_FIXTURE_USER = "3"
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _SIDECAR_RE = re.compile(r"\.db-(?:wal|shm|journal)$")
 _COOKIE_VALUE_RE = re.compile(r"^[A-Za-z0-9_.%=+~-]{16,4096}$")
@@ -283,7 +284,11 @@ class Client:
                 headers={"Authorization": f"Bearer {token}", "Origin": self.origin},
             )
         elif mode == "cwa":
-            headers, _ = self.call("GET", f"{self.base}/fixture/login")
+            # A numeric CWA user id gives the stable `cwa-user:` tenant keyed
+            # by the persisted cwa_tenant_key. The fixture default
+            # ("fixture-user") is not an id, so the tenant would follow the
+            # session cookie, which the fixture re-signs every second.
+            headers, _ = self.call("GET", f"{self.base}/fixture/login?user={CWA_FIXTURE_USER}")
         else:
             raise SmokeFailure(f"unknown login mode {mode!r}")
         cookies = headers.get_all("Set-Cookie") or []

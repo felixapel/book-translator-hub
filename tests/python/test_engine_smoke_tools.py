@@ -211,3 +211,32 @@ class SmokeScriptContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CwaLoginTests(unittest.TestCase):
+    def test_cwa_login_claims_a_numeric_user_for_a_stable_tenant(self):
+        """A per-cookie tenant would lose data across every container restart."""
+        from unittest import mock
+
+        from reader_session import _cwa_cookie_user
+        from tests.python.test_cwa_strong_fixture import create_cwa_strong_app
+
+        fixture = create_cwa_strong_app().test_client()
+        requested = []
+
+        def call(_self, method, url, **_kwargs):
+            requested.append(url)
+            path = url.split("http://app.test", 1)[1]
+            response = fixture.open(path, method=method, headers={"User-Agent": "ua"})
+            return response.headers, response.data
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(tools.Client, "call", call):
+            client = tools.Client("http://app.test", "http://app.test", "ua",
+                                  os.path.join(directory, "cookie"))
+            client.login("cwa")
+            name, _, value = client._cookie().partition("=")
+
+        self.assertEqual(requested, [f"http://app.test/fixture/login?user={tools.CWA_FIXTURE_USER}"])
+        self.assertEqual(name, "session")
+        self.assertEqual(_cwa_cookie_user(name, value), tools.CWA_FIXTURE_USER)
