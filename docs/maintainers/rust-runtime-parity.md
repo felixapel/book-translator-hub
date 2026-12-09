@@ -105,7 +105,13 @@ through the frozen Python reference functions (imported in-process from
 the verified archive tree) and through the Rust candidate's pure functions
 (via the `differential` example binary, JSON lines on stdin/stdout), and
 reports every mismatch with a character-deletion minimal input that
-preserves both outcomes exactly. It covers only pure functions:
+preserves both outcomes exactly. Reference modules are evicted from
+`sys.modules` unconditionally before import and every reference
+callable's identity against its freshly imported module is asserted
+(the compiled `COOKIE_NAME_RE` pattern is a `re.Pattern` with no
+`__module__` naming its frozen module, so it is covered by attribute
+identity), so a doctored `__file__` cannot shadow the archive. It
+covers only pure functions:
 `reader_session._cwa_cookie_user` / `_signed_cookie_payload` /
 `_authority_identity` against `cookies::cwa_cookie_user` /
 `signed_cookie_payload` and `persistence::authority_identity`, plus
@@ -148,23 +154,32 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (0 records):
+unittest pins the exact mismatch set at N=400 per function (0 records):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (96,000 cases, 1 mismatch, a parse-layer
-`custom_endpoint` case (non-public IP literal) that startup vetting
-rejects; seeds 1 and 42 give 1 and 2 such cases; zero
+N=4000 per function (96,000 cases, 2 mismatches, parse-layer
+`custom_endpoint` cases (non-public IP literals) that startup vetting
+rejects; seeds 1 and 42 give 1 such case each; zero
 for every other function, including `authority_identity` and the number,
 cookie payload, cookie header and validation functions). The generators
 bias toward acceptance (exactly-valid origin, URL and selected-cookie
-shapes a substantial fraction of the time), so at this seed every
-function is Python-accepted on at least 32% of cases (`cors_origin`
-2,189/4,000, previously 18/4,000; headers carrying both `session` and
-`remember_token` in 1,415 `cwa_selected_cookies` cases, previously
-none) and an always-reject or wrong-separator candidate fails the
-pinned N=40 gate.
+shapes a substantial fraction of the time, plus a single-defect share
+that starts from an exactly-valid shape and mutates one aspect: path,
+port, mask/prefix, host character, scheme, IPv6 zone, query/fragment
+marker, cookie separator, ...), so at this seed every function is
+Python-accepted on at least 30% of cases (`hub_origin` 1,226/4,000;
+`cors_origin` 2,045/4,000; headers carrying both `session` and
+`remember_token` in 2,278 `cwa_selected_cookies` cases). Cookie
+payloads include raw duplicate-key JSON for the looked-up keys
+(`_user_id`/`user`, with differing values/types and `\uXXXX`-escaped
+spellings), and empty/whitespace-only selected-cookie headers still
+occur (36 at the pinned seed/N), so one-clause regressions (first-wins
+duplicate keys, a clamped proxy prefix, a dropped endpoint path check,
+U+001C number trimming, always-reject CORS, a wrong cookie separator)
+fail the pinned gate; each was mutation-verified at seed `20261209`,
+N=400.
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -196,7 +211,7 @@ so the glibc example binary runs in the slim Python image.
 | `authority_identity` | Rust rejected a validator-accepted spelling (fixed) | `http://u@host/p` | `http://host:80/p` | `http://host:80/p` | 0 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
-| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 1 |
+| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:443/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 2 |
 
 Notes on the classes:
 
@@ -248,8 +263,8 @@ Notes on the classes:
   `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
-  match the reference. The remaining `custom_endpoint` mismatch at
-  this seed (1 at N=4000) is
+  match the reference. The remaining `custom_endpoint` mismatches at
+  this seed (2 at N=4000) are
   parse-layer only: Python's `_resolve_custom_endpoint` rejects a
   non-public IP literal at validation time, while the candidate parses
   it syntactically and rejects it at startup in
@@ -295,7 +310,10 @@ Notes on the classes:
   `1e400` overflow to `inf`, lone-surrogate escapes, and ints above
   u64, plus 57 `cwa_cookie_user` mismatches where such a payload hid
   a valid user id). The parser also matches Python on duplicate keys
-  (last value wins), nesting rejection at the recursion boundary
+  (last value wins; the generators emit duplicated `_user_id`/`user`
+  keys with differing values/types and `\uXXXX`-escaped spellings, the
+  only shape that separates last-wins from a first-wins lookup),
+  nesting rejection at the recursion boundary
   (990 containers, the differential harness's stack depth; Python's
   own boundary is stack-dependent), the 4300-digit int conversion
   limit, space/tab/LF/CR-only whitespace, and trailing-data

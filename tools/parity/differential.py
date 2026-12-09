@@ -72,6 +72,14 @@ Functions compared (pure functions only):
 Outcomes are canonicalized before comparison (floats by exact bits, JSON
 payloads by a tagged encoding), so representation differences alone never
 count as mismatches.
+
+Generators emit a substantial single-defect share per function: an
+exactly-valid shape with exactly one aspect mutated (path, port,
+mask/prefix, host character, scheme, IPv6 zone, query/fragment marker,
+cookie separator, ...), so a one-clause regression in the candidate still
+diverges at the pinned seed and N. Cookie payloads also carry raw JSON
+with duplicated lookup keys (``_user_id``/``user``), which ``json.dumps``
+of a dict cannot emit.
 """
 from __future__ import annotations
 
@@ -183,12 +191,12 @@ def _import_reference(root):
     environment, not the validation logic under comparison.
     """
     root = Path(root).resolve()
+    # Evict unconditionally, namespace package included: gating eviction
+    # on __file__ lets a module seeded in sys.modules with a doctored
+    # __file__ under the frozen root survive and shadow the archive.
     for name in _REFERENCE_MODULES:
-        module = sys.modules.get(name)
-        if module is not None:
-            loaded = getattr(module, '__file__', '') or ''
-            if not _under_root(loaded, root):
-                del sys.modules[name]
+        sys.modules.pop(name, None)
+    sys.modules.pop('proxy', None)
     saved = {}
     for name in ('BT_API_TOKEN', 'BT_CACHE_DIR', 'BT_TRUSTED_PROXIES',
                  'BT_ALLOWED_ORIGINS', 'BT_PUBLIC_ORIGIN', 'BT_AUTH_MODE',
@@ -244,15 +252,18 @@ def _import_reference(root):
         'edge_trusted': edge_trust.parse_edge_trusted_proxies,
         'identity_header_validate': header_contract.validate_reader_identity_header,
     }
-    # Every loaded frozen module, and every reference callable's defining
-    # module, must resolve inside the verified archive tree: a stale
-    # in-process import from another checkout must fail loudly instead of
-    # silently comparing against the wrong reference. The compiled
-    # COOKIE_NAME_RE pattern carries no defining file; its module
-    # (proxy.header_contract) is asserted with the rest. The namespace
-    # package proxy has no __file__ (and its __path__ is recomputed from
-    # sys.path, which no longer holds the frozen root here), so it is
-    # covered through its asserted submodules.
+    # Every loaded frozen module must resolve inside the verified archive
+    # tree, and every reference callable must be the very object its
+    # freshly imported module defines: a stale in-process import from
+    # another checkout must fail loudly instead of silently comparing
+    # against the wrong reference. The compiled COOKIE_NAME_RE pattern
+    # is a re.Pattern instance: it carries no __module__ naming
+    # proxy.header_contract (the type lives in re), which is why the old
+    # callable loop silently skipped it; attribute identity on the
+    # asserted module covers it instead. The namespace package proxy has
+    # no __file__ (and its __path__ is recomputed from sys.path, which no
+    # longer holds the frozen root here), so it is covered through its
+    # asserted submodules.
     for name in _REFERENCE_MODULES:
         module = sys.modules.get(name)
         if module is None:
@@ -262,15 +273,41 @@ def _import_reference(root):
             continue
         if not _under_root(loaded, root):
             raise RuntimeError(f'reference module escaped the frozen tree: {name}')
-    for value in reference.values():
-        module_name = getattr(value, '__module__', None)
-        if module_name is None or module_name not in _REFERENCE_MODULES:
-            continue
-        module = sys.modules.get(module_name)
-        loaded = getattr(module, '__file__', None) if module is not None else None
-        if not _under_root(loaded, root):
-            raise RuntimeError(
-                f'reference callable module escaped the frozen tree: {module_name}')
+    if reference['translator_module'] is not sys.modules.get('translator'):
+        raise RuntimeError('reference translator module identity mismatch')
+    identity_checks = {
+        'cwa_cookie_user': ('reader_session', '_cwa_cookie_user'),
+        'signed_cookie_payload': ('reader_session', '_signed_cookie_payload'),
+        'authority_identity': ('reader_session', '_authority_identity'),
+        'parse_cookie_header': ('reader_session', '_parse_cookie_header'),
+        'broker_rejected': ('reader_session', 'BrokerRejected'),
+        'auth_rejected': ('auth', 'AuthRejected'),
+        'selected_cookies': ('auth', 'RequestAuthenticator._selected_cookies'),
+        'cookie_name_re': ('proxy.header_contract', 'COOKIE_NAME_RE'),
+        'cwa_validate_http_url': ('auth', '_validate_http_url'),
+        'reader_validate_auth_url': ('reader_session', '_validate_auth_url'),
+        'clean_origin': ('reader_session', '_clean_origin'),
+        'cors_validate': ('server', '_validate_cors_origin'),
+        'cors_configure': ('server', '_configured_cors_origins'),
+        'public_configure': ('server', '_configured_public_origin'),
+        'custom_validate': ('translator', '_validate_custom_endpoint'),
+        'provider_spec': ('translator', '_provider_spec'),
+        'hub_origin': ('hub_runtime', '_origin'),
+        'render_base_url': ('proxy.render_config', '_validated_base_url'),
+        'render_header_name': ('proxy.render_config', '_validated_header_name'),
+        'edge_trusted': ('proxy.edge_trust', 'parse_edge_trusted_proxies'),
+        'identity_header_validate': (
+            'proxy.header_contract', 'validate_reader_identity_header'),
+    }
+    for ref_name, (module_name, attr) in identity_checks.items():
+        expected = sys.modules.get(module_name)
+        for part in attr.split('.'):
+            expected = getattr(expected, part)
+        # selected_cookies is a bound method; compare its underlying
+        # function, not the per-instance method object.
+        actual = getattr(reference[ref_name], '__func__', reference[ref_name])
+        if actual is not expected:
+            raise RuntimeError(f'reference callable identity mismatch: {ref_name}')
     return reference
 
 
@@ -825,7 +862,74 @@ _EXOTIC_PAYLOADS = [
 ]
 
 
+def _json_escape_key(rng, key):
+    """JSON string literal for ``key``, sometimes with \\uXXXX escapes.
+
+    ``json.loads`` decodes plain and escaped spellings to the same key,
+    so both must match a dict lookup (and ``CookiePayload::get``).
+    """
+    style = rng.random()
+    if style < 0.45:
+        return json.dumps(key, ensure_ascii=True)
+    parts = []
+    escaped_any = False
+    for index, char in enumerate(key):
+        if style < 0.65:
+            use_escape = index == 0
+        elif style < 0.85:
+            use_escape = True
+        else:
+            use_escape = rng.random() < 0.5
+        if use_escape:
+            escaped_any = True
+            parts.append('\\u%04X' % ord(char) if rng.random() < 0.5
+                         else '\\u%04x' % ord(char))
+        else:
+            parts.append(char)
+    if not escaped_any:
+        parts[0] = '\\u%04x' % ord(key[0])
+    return '"' + ''.join(parts) + '"'
+
+
+def _gen_duplicate_key_payload(rng, key):
+    """Raw JSON with ``key`` twice: different values/types, varied order.
+
+    ``json.dumps`` of a dict cannot emit duplicate keys, so build the
+    text directly. A decoy entry may sit before, between or after the
+    pair, and either spelling may use ``\\uXXXX`` escapes. Python keeps
+    the last value; a first-wins lookup diverges as soon as the values
+    differ in the looked-up outcome.
+    """
+    valid = rng.randrange(1, 1_000_000)
+    other_valid = valid + rng.randrange(1, 100_000)
+    invalids = ['bad', '', '12a', '١٢٣', '0', 1.5, 100.0, True, None, [1, 2], {'n': 1}, -5]
+    style = rng.random()
+    if style < 0.35:
+        first, last = rng.choice(invalids), valid
+    elif style < 0.70:
+        first, last = valid, rng.choice(invalids)
+    else:
+        first, last = valid, other_valid
+    entries = [(key, first), (key, last)]
+    if rng.random() < 0.45:
+        decoy = (rng.choice(['x', 'iat', 'exp']), rng.choice([1, 'abc', None, [1]]))
+        entries.insert(rng.randrange(3), decoy)
+    joiner = rng.choice([', ', ',', ', '])
+    text = '{' + joiner.join(
+        f'{_json_escape_key(rng, entry_key)}: '
+        f'{json.dumps(entry_value, ensure_ascii=True)}'
+        for entry_key, entry_value in entries) + '}'
+    return text.encode('utf-8')
+
+
 def _payload_bytes(rng, *, bias_user):
+    if bias_user and rng.random() < 0.30:
+        # Duplicated name-matched keys with differing values/types: the
+        # only shape that exposes a first-wins CookiePayload::get.
+        return _gen_duplicate_key_payload(rng, rng.choice(['_user_id', 'user']))
+    if not bias_user and rng.random() < 0.10:
+        return _gen_duplicate_key_payload(
+            rng, rng.choice(['_user_id', 'user', 'x']))
     if bias_user and rng.random() < 0.06:
         return rng.choice([
             b'{"_user_id": 123, "x": NaN}',
@@ -1053,6 +1157,11 @@ _SELECTED_COOKIE_DECOYS = ['other=x1', 'sid=abc', 'bt-session=prior', 'theme=dar
 
 
 def _gen_selected_cookie_header(rng):
+    if rng.random() < 0.06:
+        # Empty/whitespace-only headers reject the selection on both
+        # sides; keep the branch exercised at the pinned N.
+        return rng.choice(['', ' ', '  ', '\t', ' \t '])
+
     def value():
         return rng.choice(_SELECTED_COOKIE_VALUES)
 
@@ -1079,12 +1188,523 @@ def _gen_blended_cookie_header(rng):
     return _gen_cookie_header(rng)
 
 
+# ---------------------------------------------------------------------------
+# Single-defect generators: an exactly-valid shape with exactly one aspect
+# mutated. A regression confined to one validation clause (endpoint path,
+# prefix range, separator, zone spelling, ...) still diverges because the
+# remaining aspects stay valid, unlike the free-form generators above
+# where a second defect would mask it.
+
+_SINGLE_DEFECT_SHARE = 0.45
+
+
+def _mutate_host_char(rng, host):
+    if host.startswith('['):
+        bracketed = host.endswith(']')
+        inner = host[1:-1] if bracketed else host[1:]
+        if not inner:
+            return host + rng.choice('ab01')
+        positions = [i for i, char in enumerate(inner) if char != '%']
+        position = rng.choice(positions) if positions else rng.randrange(len(inner))
+        replacement = rng.choice('0123456789abcdefABCDEF:.')
+        inner = inner[:position] + replacement + inner[position + 1:]
+        return f'[{inner}]' if bracketed else f'[{inner}'
+    if not host:
+        return rng.choice(['a', '1', '-'])
+    if rng.random() < 0.20:
+        return host[:-1] if host.endswith('.') else host + '.'
+    position = rng.randrange(len(host))
+    replacement = rng.choice('abcdefghijklmnopqrstuvwxyz0123456789-_')
+    return host[:position] + replacement + host[position + 1:]
+
+
+def _assemble_url(parts):
+    return (f"{parts['scheme']}://{parts['userinfo']}{parts['host']}"
+            f"{parts['port']}{parts['path']}{parts['query']}{parts['fragment']}")
+
+
+def _mutate_url_parts(rng, parts, *, path_variants, aspects):
+    aspect = rng.choice(aspects)
+    if aspect == 'scheme':
+        pool = [s for s in ['http', 'https', 'HTTP', 'Http', 'HTTPS', 'ftp', 'ws', '']
+                if s != parts['scheme']]
+        parts['scheme'] = rng.choice(pool or ['http'])
+    elif aspect == 'host':
+        parts['host'] = _mutate_host_char(rng, parts['host'])
+    elif aspect == 'port':
+        parts['port'] = rng.choice(_PORT_POOL)
+    elif aspect == 'path':
+        parts['path'] = rng.choice(path_variants)
+    elif aspect == 'query':
+        parts['query'] = rng.choice(['?', '?x=1', '?='])
+    elif aspect == 'fragment':
+        parts['fragment'] = rng.choice(['#', '#f'])
+    elif aspect == 'userinfo':
+        parts['userinfo'] = rng.choice(['user@', 'user:pass@', '@', ':pass@'])
+    elif aspect == 'zone':
+        host = parts['host']
+        if host.startswith('[') and host.endswith(']'):
+            inner = host[1:-1]
+            if '%25' in inner:
+                parts['host'] = '[' + inner.replace('%25', '%', 1) + ']'
+            elif '%' in inner:
+                name, zone = inner.split('%', 1)
+                if rng.random() < 0.5:
+                    parts['host'] = f'[{name}%25{zone}]'
+                else:
+                    parts['host'] = f'[{name}%{zone.swapcase()}]'
+            else:
+                parts['host'] = f'[{inner}%25eth0]'
+        else:
+            parts['scheme'] = rng.choice(['HTTP', 'ftp'])
+    return parts
+
+
+def _gen_url_single_defect(rng, *, schemes, hosts, ports, path, path_variants, aspects):
+    parts = {
+        'scheme': rng.choice(schemes),
+        'userinfo': '',
+        'host': rng.choice(hosts),
+        'port': rng.choice(ports),
+        'path': path,
+        'query': '',
+        'fragment': '',
+    }
+    return _assemble_url(_mutate_url_parts(
+        rng, parts, path_variants=path_variants, aspects=aspects))
+
+
+def _sd_authority_identity(rng):
+    return _gen_url_single_defect(
+        rng,
+        schemes=['http', 'https'],
+        hosts=['example.com', 'EXAMPLE.COM', '127.0.0.1', 'münchen.example',
+               '[::1]', '[2001:db8::1]', '[fe80::1%25eth0]', '[::ffff:1.2.3.4]',
+               'xn--mnchen-3ya.example'],
+        ports=['', '', ':8080', ':443'],
+        path='/p',
+        path_variants=['/p', '/a b', '/', '', '/üñï-path'],
+        aspects=['scheme', 'host', 'host', 'port', 'path', 'query', 'fragment',
+                 'userinfo', 'zone'])
+
+
+def _gen_origin_single_defect(rng, *, schemes=('https', 'https', 'http')):
+    return _gen_url_single_defect(
+        rng,
+        schemes=list(schemes),
+        hosts=['example.com', 'books.example.test', 'calibre-web', '127.0.0.1',
+               'localhost', 'münchen.example', '8.8.8.8', '[2001:db8::1]', '[::1]'],
+        ports=['', '', ':443', ':8083', ':5000'],
+        path='',
+        path_variants=['/', '/x', '//'],
+        aspects=['scheme', 'host', 'host', 'port', 'port', 'path', 'query',
+                 'fragment', 'userinfo', 'zone'])
+
+
+def _sd_cwa_auth_url(rng):
+    return _gen_url_single_defect(
+        rng,
+        schemes=['https', 'https', 'http'],
+        hosts=['example.com', 'calibre-web', '127.0.0.1', 'münchen.example',
+               '[2001:db8::1]', 'books.example.test'],
+        ports=['', '', ':8083', ':443'],
+        path='/ajax/emailstat',
+        path_variants=['/ajax/emailstat/', '/ajax/emailstatx', '/AJAX/emailstat',
+                       '/ajax/%65mailstat', '', '/', '/ajax/emailstat;x'],
+        aspects=['scheme', 'host', 'port', 'path', 'path', 'query', 'fragment',
+                 'userinfo', 'zone'])
+
+
+def _sd_reader_auth_url(rng):
+    reader_type = 'kavita' if rng.random() < 0.35 else 'cwa'
+    exact = '/api/Account' if reader_type == 'kavita' else '/ajax/emailstat'
+    other = '/ajax/emailstat' if reader_type == 'kavita' else '/api/Account'
+    url = _gen_url_single_defect(
+        rng,
+        schemes=['https', 'https', 'http'],
+        hosts=['example.com', 'kavita' if reader_type == 'kavita' else 'calibre-web',
+               '127.0.0.1', 'münchen.example', '[2001:db8::1]', 'books.example.test'],
+        ports=['', '', ':5000', ':8083', ':443'],
+        path=exact,
+        path_variants=[exact + '/', exact.lower(), other, '', '/'],
+        aspects=['scheme', 'host', 'port', 'path', 'path', 'query', 'fragment',
+                 'userinfo', 'zone'])
+    return {'type': reader_type, 'url': url}
+
+
+_ENDPOINT_PATH_VARIANTS = ['/v1/chat/completions/', '/v1/chat/completion',
+                           '/v1/chat/completions/x', '', '/',
+                           '/V1/chat/completions']
+
+
+def _sd_custom_endpoint(rng):
+    return _gen_url_single_defect(
+        rng,
+        schemes=['https'],
+        hosts=['example.com', '8.8.8.8', '93.184.216.34', '[2606:4700:4700::1111]',
+               'münchen.example', 'books.example.test'],
+        ports=['', '', ':8443', ':1234'],
+        path='/v1/chat/completions',
+        path_variants=_ENDPOINT_PATH_VARIANTS,
+        aspects=['path', 'path', 'path', 'scheme', 'host', 'port', 'port',
+                 'query', 'fragment', 'userinfo'])
+
+
+def _sd_local_url(rng):
+    return _gen_url_single_defect(
+        rng,
+        schemes=['http', 'https'],
+        hosts=['127.0.0.1', 'localhost', 'example.com', '[::1]', '8.8.8.8'],
+        ports=['', '', ':8443', ':1234'],
+        path='/v1/chat/completions',
+        path_variants=_ENDPOINT_PATH_VARIANTS,
+        aspects=['path', 'path', 'path', 'scheme', 'host', 'port', 'port',
+                 'query', 'fragment', 'userinfo'])
+
+
+def _sd_cors_origins(rng):
+    roll = rng.random()
+    if roll < 0.15:
+        return rng.choice(_VALID_ORIGINS) + ','
+    if roll < 0.40:
+        pair = [rng.choice(_VALID_ORIGINS), rng.choice(_VALID_ORIGINS)]
+        return rng.choice([',', ', ']).join(pair)
+    return _gen_origin_single_defect(rng)
+
+
+def _sd_hub_origin(rng):
+    return {'url': _gen_origin_single_defect(rng),
+            'up': 1 if rng.random() < 0.35 else 0}
+
+
+def _ascii_digits(rng, count):
+    return ''.join(rng.choice('0123456789') for _ in range(count))
+
+
+def _sd_number_text(rng, *, integer):
+    if integer:
+        core = rng.choice(['', '+', '-']) + _ascii_digits(rng, rng.randint(1, 12))
+    else:
+        mantissa = _ascii_digits(rng, rng.randint(1, 6))
+        if rng.random() < 0.6:
+            mantissa += '.' + _ascii_digits(rng, rng.randint(1, 4))
+        if rng.random() < 0.4:
+            mantissa += (rng.choice('eE') + rng.choice(['', '-', '+'])
+                         + _ascii_digits(rng, rng.randint(1, 3)))
+        core = rng.choice(['', '+', '-']) + mantissa
+    aspect = rng.random()
+    if aspect < 0.35:
+        # Separator padding: bare float()/int() reject U+001C..U+001F, so
+        # trimming them too (a one-range regression) diverges here.
+        pad = rng.choice(['\x1c', '\x1c', '\x1d', '\x1e', '\x1f'])
+        side = rng.random()
+        if side < 0.4:
+            return pad + core
+        if side < 0.8:
+            return core + pad
+        return pad + core + pad
+    if aspect < 0.50:
+        pad = rng.choice([' ', '\t', '\xa0', '\u2003'])
+        return pad + core + (pad if rng.random() < 0.5 else '')
+    if aspect < 0.70:
+        # Underscore aspect: between digits valid, at an edge invalid.
+        position = rng.randrange(len(core) + 1)
+        return core[:position] + '_' + core[position:]
+    if aspect < 0.85:
+        position = rng.randrange(len(core) + 1)
+        return core[:position] + rng.choice(['x', '\x00', '.', 'e']) + core[position:]
+    # Sign aspect: flip or duplicate the leading sign.
+    if core.startswith(('+', '-')):
+        if rng.random() < 0.5:
+            return rng.choice(['+', '-', '']) + core[1:]
+        return core[0] + core
+    return rng.choice(['+', '-', '++', '--']) + core
+
+
+def _sd_python_float(rng):
+    return _sd_number_text(rng, integer=False)
+
+
+def _sd_python_int(rng):
+    return _sd_number_text(rng, integer=True)
+
+
+def _sd_trusted_proxies(rng):
+    items = [rng.choice(_VALID_PROXY_ITEMS) for _ in range(rng.randint(1, 3))]
+    index = rng.randrange(len(items))
+    address, separator, mask = items[index].partition('/')
+    is_v6 = ':' in address
+    maximum = 128 if is_v6 else 32
+    aspect = rng.random()
+    if aspect < 0.45:
+        # Prefix aspect: mostly overflow (a clamp-to-max regression
+        # accepts these), sometimes in-range or a dotted mask.
+        overflow = [str(maximum + 1), str(maximum + 8), '999', '0' + str(maximum + 1)]
+        choices = overflow + overflow + [str(rng.randrange(0, maximum + 1)),
+                                         '0', str(maximum)]
+        if not is_v6:
+            choices += ['255.255.255.0', '0.0.0.255', '255.0.255.0']
+        items[index] = address + '/' + rng.choice(choices)
+    elif aspect < 0.65:
+        # Host-digit aspect: change one digit of the address.
+        digit_positions = [i for i, char in enumerate(address) if char.isdigit()]
+        if digit_positions:
+            position = rng.choice(digit_positions)
+            mutated = (address[:position] + rng.choice('0123456789')
+                       + address[position + 1:])
+            items[index] = mutated + (separator + mask if separator else '')
+    elif aspect < 0.80:
+        # Mask-presence aspect: drop or add the mask.
+        if separator:
+            items[index] = address
+        else:
+            items[index] = address + ('/128' if is_v6 else '/32')
+    else:
+        # Malformed-mask spellings of the one item.
+        items[index] = address + rng.choice(['/', '/abc', '/-1', '/3a'])
+    return rng.choice([',', ', ']).join(items)
+
+
+def _sd_edge_trusted_proxies(rng):
+    items = [rng.choice(_VALID_EDGE_ITEMS) for _ in range(rng.randint(1, 3))]
+    index = rng.randrange(len(items))
+    address = items[index].partition('/')[0]
+    aspect = rng.random()
+    if aspect < 0.45:
+        items[index] = address + '/' + rng.choice(['32', '33', '24', '0', '128', 'abc', ''])
+    elif aspect < 0.70:
+        digit_positions = [i for i, char in enumerate(address) if char.isdigit()]
+        if digit_positions:
+            position = rng.choice(digit_positions)
+            items[index] = (address[:position] + rng.choice('0123456789')
+                            + address[position + 1:])
+    elif aspect < 0.85:
+        items[index] = address
+    else:
+        items.insert(index, rng.choice(_VALID_EDGE_ITEMS))
+    return ', '.join(items)
+
+
+def _sd_header(rng):
+    name = rng.choice(_VALID_HEADER_NAMES)
+    aspect = rng.random()
+    if aspect < 0.40:
+        position = rng.randrange(len(name))
+        return name[:position] + rng.choice(' _/:\t.-9é') + name[position + 1:]
+    if aspect < 0.60:
+        position = rng.randrange(len(name) + 1)
+        return name[:position] + rng.choice('aA9-_ ') + name[position:]
+    if aspect < 0.75:
+        return name.swapcase()
+    if aspect < 0.90:
+        return 'A' * rng.choice([63, 64, 65])
+    return name[:-1] if len(name) > 1 else name + 'x'
+
+
+def _sd_cookie_name(rng):
+    name = rng.choice(['session', 'remember_token', '.AspNetCore.Cookies',
+                       'a' * 64, 'a' * 128, 'x', 'session-id_1', 'a.b', 'A' * 63])
+    aspect = rng.random()
+    if aspect < 0.35:
+        position = rng.randrange(len(name) + 1)
+        illegal = rng.choice([' ', '/', ',', '"', '=', ';', 'é', '\x7f', '\xa0', ':'])
+        return name[:position] + illegal + name[position:]
+    if aspect < 0.55:
+        position = rng.randrange(len(name))
+        illegal = rng.choice([' ', '/', 'é', '\x01', '"'])
+        return name[:position] + illegal + name[position + 1:]
+    if aspect < 0.80:
+        return 'a' * rng.choice([0, 1, 63, 64, 65, 127, 128, 129])
+    return name[:-1] if name else 'a'
+
+
+def _join_cookie_parts(parts, separators):
+    header = parts[0]
+    for separator, part in zip(separators, parts[1:]):
+        header += separator + part
+    return header
+
+
+def _sd_cookie_header(rng):
+    parts = [
+        f"session={rng.choice(['a', 'tok123', 'x-y_z.123'])}",
+        f"remember_token={rng.choice(['b1', 'tok456', ''])}",
+    ]
+    if rng.random() < 0.4:
+        parts.append(rng.choice(_SELECTED_COOKIE_DECOYS))
+    rng.shuffle(parts)
+    separators = ['; '] * (len(parts) - 1)
+    aspect = rng.random()
+    if aspect < 0.40 and separators:
+        # Separator aspect: split semantics differ per separator.
+        separators[rng.randrange(len(separators))] = rng.choice(
+            [',', ';', ' ; ', ' ', '', ',', ', '])
+    elif aspect < 0.60:
+        index = rng.randrange(len(parts))
+        name, _, value = parts[index].partition('=')
+        position = rng.randrange(len(name))
+        parts[index] = (name[:position] + rng.choice('aA09_-.')
+                        + name[position + 1:] + '=' + value)
+    elif aspect < 0.75:
+        index = rng.randrange(len(parts))
+        name, _, value = parts[index].partition('=')
+        parts[index] = name + rng.choice([' = ', '= ', ' =', '\t=\t']) + value
+    elif aspect < 0.90:
+        parts.append(parts[rng.randrange(len(parts))])
+        separators.append('; ')
+    else:
+        index = rng.randrange(len(parts))
+        name, _, value = parts[index].partition('=')
+        parts[index] = f'{name}="{value}"'
+    return _join_cookie_parts(parts, separators)
+
+
+def _sd_selected_cookie_header(rng):
+    aspect = rng.random()
+    if aspect < 0.18:
+        # Empty/whitespace-only aspect: the selection rejects on both sides.
+        return rng.choice(['', ' ', '  ', '\t', ' \t '])
+    parts = [
+        f"session={rng.choice(_SELECTED_COOKIE_VALUES)}",
+        f"remember_token={rng.choice(_SELECTED_COOKIE_VALUES)}",
+    ]
+    if rng.random() < 0.3:
+        parts.append(rng.choice(_SELECTED_COOKIE_DECOYS))
+    rng.shuffle(parts)
+    separators = ['; '] * (len(parts) - 1)
+    if aspect < 0.55:
+        separators[rng.randrange(len(separators))] = rng.choice(
+            [',', ';', ' ; ', ' ', '', ', '])
+    elif aspect < 0.75:
+        index = rng.randrange(len(parts))
+        name, _, value = parts[index].partition('=')
+        if name:
+            position = rng.randrange(len(name))
+            parts[index] = (name[:position] + rng.choice('aA09')
+                            + name[position + 1:] + '=' + value)
+    elif aspect < 0.90:
+        parts.append(f"{rng.choice(['session', 'remember_token'])}="
+                     f"{rng.choice(_SELECTED_COOKIE_VALUES)}")
+        separators.append('; ')
+    return _join_cookie_parts(parts, separators)
+
+
+def _encode_cookie_payload(rng, raw):
+    if rng.random() < 0.30:
+        return '.' + base64.urlsafe_b64encode(zlib.compress(raw)).decode('ascii')
+    return base64.urlsafe_b64encode(raw).decode('ascii')
+
+
+def _sd_cwa_cookie_user(rng):
+    name = rng.choice(['session', 'remember_token'])
+    key = '_user_id' if name == 'session' else 'user'
+    value = rng.randrange(1, 1_000_000)
+    aspect = rng.choice([
+        'valid', 'valid', 'duplicate', 'duplicate', 'duplicate',
+        'escaped_key', 'wrong_key', 'value_type', 'decoy', 'name_case',
+        'exotic_decoy'])
+    if aspect == 'duplicate':
+        raw = _gen_duplicate_key_payload(rng, key)
+    elif aspect == 'escaped_key':
+        spelled = _json_escape_key(rng, key)
+        if '\\u' not in spelled:
+            spelled = '"\\u%04x%s"' % (ord(key[0]), key[1:])
+        raw = ('{' + spelled + ': ' + json.dumps(value) + '}').encode('utf-8')
+    elif aspect == 'wrong_key':
+        other = 'user' if key == '_user_id' else '_user_id'
+        raw = json.dumps({other: value}).encode('utf-8')
+    elif aspect == 'value_type':
+        typed = rng.choice([str(value), float(value), True, None, [value]])
+        raw = json.dumps({key: typed}, ensure_ascii=True).encode('utf-8')
+    elif aspect == 'decoy':
+        raw = json.dumps(
+            {key: value, 'x': rng.choice([1, 'abc', [1, 2]])}).encode('utf-8')
+    elif aspect == 'exotic_decoy':
+        raw = ('{"%s": %d, "x": %s}' % (
+            key, value, rng.choice(['NaN', 'Infinity', '1e400']))).encode('utf-8')
+    elif aspect == 'name_case':
+        name = name.upper() if rng.random() < 0.5 else name.capitalize()
+        raw = json.dumps({key: value}).encode('utf-8')
+    else:
+        raw = json.dumps({key: value}).encode('utf-8')
+    encoded = _encode_cookie_payload(rng, raw)
+    if rng.random() < 0.15:
+        suffix = base64.urlsafe_b64encode(zlib.compress(b'timestamp')).decode('ascii')
+        encoded += '.' + suffix
+    return {'name': name, 'value': encoded}
+
+
+def _sd_signed_cookie_payload(rng):
+    aspect = rng.choice(['valid', 'valid', 'duplicate', 'escaped_key',
+                         'exotic', 'nested', 'truncate', 'strip_padding'])
+    if aspect == 'duplicate':
+        raw = _gen_duplicate_key_payload(
+            rng, rng.choice(['_user_id', 'user', 'x', 'iat']))
+    elif aspect == 'escaped_key':
+        key = rng.choice(['_user_id', 'user', 'x'])
+        raw = ('{"\\u%04x%s": %s}' % (
+            ord(key[0]), key[1:],
+            json.dumps(rng.choice([1, 's', None])))).encode('utf-8')
+    elif aspect == 'exotic':
+        raw = rng.choice(_EXOTIC_PAYLOADS)
+    elif aspect == 'nested':
+        raw = json.dumps({'x': [1, {'y': [True, None, 1.5]}]}).encode('utf-8')
+    else:
+        payload = {rng.choice(['_user_id', 'user', 'x']): rng.choice(
+            [1, 'abc', 1.5, True, None, [1, 2], {'n': 1}])}
+        raw = json.dumps(payload).encode('utf-8')
+    encoded = _encode_cookie_payload(rng, raw)
+    if aspect == 'strip_padding':
+        encoded = encoded.rstrip('=')
+    elif aspect == 'truncate':
+        encoded = encoded[:-1] if len(encoded) > 2 else encoded
+    elif rng.random() < 0.15:
+        encoded += '.sig'
+    return encoded
+
+
+_SINGLE_DEFECT_GENERATORS = {
+    'cwa_cookie_user': _sd_cwa_cookie_user,
+    'signed_cookie_payload': _sd_signed_cookie_payload,
+    'authority_identity': _sd_authority_identity,
+    'python_float': _sd_python_float,
+    'python_int': _sd_python_int,
+    'simple_cookie': _sd_cookie_header,
+    'reader_cookie_header': _sd_cookie_header,
+    'cwa_selected_cookies': _sd_selected_cookie_header,
+    'reader_selected_cookies': _sd_selected_cookie_header,
+    'cookie_name_ok': _sd_cookie_name,
+    'cwa_auth_url': _sd_cwa_auth_url,
+    'reader_auth_url': _sd_reader_auth_url,
+    'public_origin_reader': _gen_origin_single_defect,
+    'public_origin_server': _gen_origin_single_defect,
+    'cors_origin': _gen_origin_single_defect,
+    'cors_origins': _sd_cors_origins,
+    'trusted_proxies': _sd_trusted_proxies,
+    'custom_endpoint': _sd_custom_endpoint,
+    'local_url': _sd_local_url,
+    'edge_trusted_proxies': _sd_edge_trusted_proxies,
+    'identity_header': _sd_header,
+    'identity_header_proxy': _sd_header,
+    'reader_upstream_base': _gen_origin_single_defect,
+    'hub_origin': _sd_hub_origin,
+}
+
+
+def _gen_case(rng, function, general):
+    if rng.random() < _SINGLE_DEFECT_SHARE:
+        return _SINGLE_DEFECT_GENERATORS[function](rng)
+    return general(rng)
+
+
 def generate_cases(seed, n_per_function):
     """Deterministic case lists per function for one seed and count."""
     rng = random.Random(seed)
     cases = {function: [] for function in FUNCTIONS}
     for _ in range(n_per_function):
-        if rng.random() < 0.40:
+        if rng.random() < _SINGLE_DEFECT_SHARE:
+            cases['cwa_cookie_user'].append(_sd_cwa_cookie_user(rng))
+        elif rng.random() < 0.40:
             # Exactly-valid signed payloads under the matching cookie
             # name (session -> _user_id, remember_token -> user).
             name = rng.choice(['session', 'remember_token'])
@@ -1103,33 +1723,48 @@ def generate_cases(seed, n_per_function):
                 'value': _gen_cookie_value(rng, bias_user=True),
             })
     for _ in range(n_per_function):
-        cases['signed_cookie_payload'].append(_gen_cookie_value(rng))
+        cases['signed_cookie_payload'].append(
+            _gen_case(rng, 'signed_cookie_payload', _gen_cookie_value))
     for _ in range(n_per_function):
-        cases['authority_identity'].append(_gen_authority_url(rng))
+        cases['authority_identity'].append(
+            _gen_case(rng, 'authority_identity', _gen_authority_url))
     for _ in range(n_per_function):
-        cases['python_float'].append(_gen_float_text(rng))
+        cases['python_float'].append(_gen_case(rng, 'python_float', _gen_float_text))
     for _ in range(n_per_function):
-        cases['python_int'].append(_gen_int_text(rng))
+        cases['python_int'].append(_gen_case(rng, 'python_int', _gen_int_text))
     for _ in range(n_per_function):
-        cases['simple_cookie'].append(_gen_cookie_header(rng))
+        cases['simple_cookie'].append(
+            _gen_case(rng, 'simple_cookie', _gen_cookie_header))
     for _ in range(n_per_function):
-        cases['reader_cookie_header'].append(_gen_cookie_header(rng))
+        cases['reader_cookie_header'].append(
+            _gen_case(rng, 'reader_cookie_header', _gen_cookie_header))
     for _ in range(n_per_function):
-        cases['cwa_selected_cookies'].append(_gen_blended_cookie_header(rng))
+        cases['cwa_selected_cookies'].append(
+            _gen_case(rng, 'cwa_selected_cookies', _gen_blended_cookie_header))
     for _ in range(n_per_function):
-        cases['reader_selected_cookies'].append(_gen_blended_cookie_header(rng))
+        cases['reader_selected_cookies'].append(
+            _gen_case(rng, 'reader_selected_cookies', _gen_blended_cookie_header))
     for _ in range(n_per_function):
-        cases['cookie_name_ok'].append(_gen_cookie_name(rng))
-        cases['cwa_auth_url'].append(_gen_cwa_auth_url(rng))
+        cases['cookie_name_ok'].append(
+            _gen_case(rng, 'cookie_name_ok', _gen_cookie_name))
+        cases['cwa_auth_url'].append(
+            _gen_case(rng, 'cwa_auth_url', _gen_cwa_auth_url))
     for _ in range(n_per_function):
-        cases['reader_auth_url'].append(_gen_reader_auth_case(rng))
+        cases['reader_auth_url'].append(
+            _gen_case(rng, 'reader_auth_url', _gen_reader_auth_case))
     for _ in range(n_per_function):
-        cases['public_origin_reader'].append(_gen_origin_like(rng))
+        cases['public_origin_reader'].append(
+            _gen_case(rng, 'public_origin_reader', _gen_origin_like))
     for _ in range(n_per_function):
-        cases['public_origin_server'].append(_gen_origin_like(rng))
+        cases['public_origin_server'].append(
+            _gen_case(rng, 'public_origin_server', _gen_origin_like))
     for _ in range(n_per_function):
-        cases['cors_origin'].append(_gen_origin_like(rng))
+        cases['cors_origin'].append(
+            _gen_case(rng, 'cors_origin', _gen_origin_like))
     for _ in range(n_per_function):
+        if rng.random() < _SINGLE_DEFECT_SHARE:
+            cases['cors_origins'].append(_sd_cors_origins(rng))
+            continue
         roll = rng.random()
         if roll < 0.05:
             cases['cors_origins'].append('*')
@@ -1140,22 +1775,35 @@ def generate_cases(seed, n_per_function):
                 text += ','
             cases['cors_origins'].append(text)
     for _ in range(n_per_function):
-        cases['trusted_proxies'].append(_gen_trusted_proxies(rng))
+        cases['trusted_proxies'].append(
+            _gen_case(rng, 'trusted_proxies', _gen_trusted_proxies))
     for _ in range(n_per_function):
-        cases['custom_endpoint'].append(_gen_provider_url(rng, https_bias=True))
+        cases['custom_endpoint'].append(_gen_case(
+            rng, 'custom_endpoint',
+            lambda r: _gen_provider_url(r, https_bias=True)))
     for _ in range(n_per_function):
-        cases['local_url'].append(_gen_provider_url(rng, https_bias=False))
+        cases['local_url'].append(_gen_case(
+            rng, 'local_url',
+            lambda r: _gen_provider_url(r, https_bias=False)))
     for _ in range(n_per_function):
-        cases['edge_trusted_proxies'].append(_gen_edge_trusted_proxies(rng))
+        cases['edge_trusted_proxies'].append(
+            _gen_case(rng, 'edge_trusted_proxies', _gen_edge_trusted_proxies))
     for _ in range(n_per_function):
-        cases['identity_header'].append(_gen_header(rng))
+        cases['identity_header'].append(
+            _gen_case(rng, 'identity_header', _gen_header))
     for _ in range(n_per_function):
-        cases['identity_header_proxy'].append(_gen_header(rng))
+        cases['identity_header_proxy'].append(
+            _gen_case(rng, 'identity_header_proxy', _gen_header))
     for _ in range(n_per_function):
-        cases['reader_upstream_base'].append(_gen_origin_like(rng))
+        cases['reader_upstream_base'].append(
+            _gen_case(rng, 'reader_upstream_base', _gen_origin_like))
     for _ in range(n_per_function):
-        cases['hub_origin'].append(
-            {'url': _gen_origin_like(rng), 'up': 1 if rng.random() < 0.35 else 0})
+        if rng.random() < _SINGLE_DEFECT_SHARE:
+            cases['hub_origin'].append(_sd_hub_origin(rng))
+        else:
+            cases['hub_origin'].append(
+                {'url': _gen_origin_like(rng),
+                 'up': 1 if rng.random() < 0.35 else 0})
     return cases
 
 

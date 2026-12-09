@@ -36,8 +36,12 @@ compare accept/reject only: Rust reports the bare setting name where
 Python raises a sentence (the candidate's M1 convention).
 
 Regenerate the list after an intentional generator or divergence change
-with ``find_mismatches(20261209, 40, <binary>)`` from
-``tools.parity.differential``, sorted ``json.dumps`` lines.
+with ``find_mismatches(20261209, 400, <binary>)`` from
+``tools.parity.differential``, sorted ``json.dumps`` lines. A substantial
+share of cases per function is single-defect (an exactly-valid shape with
+one aspect mutated) and cookie payloads include raw duplicate-key JSON,
+so one-clause candidate regressions diverge at this seed/N instead of
+hiding behind a second defect or an absent shape.
 
 ``BT_DIFFERENTIAL_BINARY`` supplies a prebuilt example binary (CI builds it
 in the pinned Rust image and passes it in); ``BT_REQUIRE_DIFFERENTIAL=1``
@@ -58,7 +62,7 @@ from tools.parity import differential
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = differential.DEFAULT_SEED
-N_PER_FUNCTION = 40
+N_PER_FUNCTION = 400
 
 _KNOWN_TEXT = ""
 KNOWN_DIVERGENCES = [json.loads(line) for line in _KNOWN_TEXT.splitlines() if line]
