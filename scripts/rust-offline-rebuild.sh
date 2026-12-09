@@ -153,6 +153,14 @@ if [ -f "$RETAINED/SHA256SUMS" ] && [ -f "$RETAINED/vendor.tar.gz" ]; then
         echo "retained bundle checksums FAILED: $RETAINED" >&2; exit 1; }
     python3 "$HELPER" check "$RETAINED/oci/rust-builder" \
         "$RETAINED/oci/alpine-runtime" >/dev/null
+    # A reused bundle must match the pins Dockerfile.rust declares now.
+    for want in "builder=$BUILDER_REF" "runtime=$RUNTIME_REF" "apk_pins=$APK_PINS_JOINED"; do
+        if ! grep -qxF -- "$want" "$RETAINED/base-images.txt"; then
+            echo "retained bundle does not match current pin: $want" >&2
+            echo "use a fresh BTH_RETAINED_DIR for these pins" >&2
+            exit 1
+        fi
+    done
     reuse=1
     echo "retained bundle verified, reusing it"
 elif [ -e "$RETAINED" ] && [ -n "$(ls -A "$RETAINED" 2>/dev/null)" ]; then
@@ -507,6 +515,9 @@ fi
     echo "  both digest-pinned base images as OCI layouts, fetched apk"
     echo "  packages for every Dockerfile.rust pin (plus dependencies),"
     echo "  cargo source-replacement config, base-images.txt, SHA256SUMS."
+    echo "trust: retained .apk files are installed with --allow-untrusted;"
+    echo "  their integrity rests on SHA256SUMS (record its own hash below)."
+    echo "scope: the four binaries are compared, not the whole runtime image."
     echo "not retained: the buildx/buildkit frontend image and the docker"
     echo "  daemon itself (assumed on the rebuild host); the rustfmt/clippy"
     echo "  components named in rust-toolchain.toml (the builder OCI"
