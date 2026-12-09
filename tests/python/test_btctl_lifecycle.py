@@ -644,6 +644,13 @@ class LifecycleTests(unittest.TestCase):
             self.assertTrue(Path(config.data_dir).is_dir())
             self.assertTrue(Path(config.backup_dir).parent.is_dir())
             self.assertEqual(StateStore(Path(config.state_dir)).load(), state)
+            # The image is inspected right before the key removal so an
+            # admin-ABI (Rust) runtime is served through bt-admin.
+            removal = next(
+                index for index, call in enumerate(docker.calls)
+                if call[0] == "remove_data_credential"
+            )
+            self.assertEqual(docker.calls[removal - 1], ("inspect_image", config.image))
             for role in ("proxy", "api"):
                 name = str(plan.resources[role]["name"])
                 stop_index = docker.calls.index(("stop_container", name))

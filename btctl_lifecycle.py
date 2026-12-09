@@ -624,6 +624,9 @@ class RuntimeUninstaller:
                             data_dir, data_metadata
                         )
                         store.save(current)
+                        # Learn whether the image declares the admin ABI (a
+                        # Python-free runtime after an engine switch).
+                        self.docker.inspect_image(config.image)
                         self.docker.remove_data_credential(
                             config.image,
                             data_dir,

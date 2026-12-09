@@ -803,6 +803,67 @@ class HubBtctlTests(unittest.TestCase):
                 docker.calls,
             )
 
+    def test_hub_doctor_probes_an_admin_abi_runtime_through_bt_admin(self):
+        """A Python-free runtime (after an engine switch) is never sent python -c."""
+        from btctl_docker import ADMIN_COMMAND, DockerCLI
+
+        image_id = "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            config = HubInstallConfig.from_mapping(
+                hub_values(Path(directory)), IDENTITY
+            )
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state.resources["hub"]["image_id"] = image_id
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(state_dir / "hub.env", dict(config.environment))
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            calls = []
+
+            def docker_run(arguments, **_kwargs):
+                calls.append(arguments)
+                if arguments[1:3] == ["image", "inspect"]:
+                    payload = {"Id": image_id, "Config": {"Labels": {
+                        "io.book-translator.engine": "rust",
+                        "io.book-translator.admin-abi": "1",
+                    }}}
+                elif arguments[1:3] == ["container", "inspect"]:
+                    payload = {"Id": "c" * 64, "Image": image_id}
+                else:
+                    return mock.Mock(returncode=0, stdout="", stderr="")
+                return mock.Mock(returncode=0, stdout=json.dumps([payload]), stderr="")
+
+            docker = DockerCLI()
+
+            def verify_hub(_self, config, *_args, **_kwargs):
+                docker.inspect_container(config.install_name)
+
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub", verify_hub),
+                mock.patch("subprocess.run", side_effect=docker_run),
+            ):
+                report = HubDoctor(docker).run(config, plan)
+
+            self.assertTrue(report.ok, report.to_dict())
+            probes = [call for call in calls if call[1] in {"exec", "run"}]
+            self.assertTrue(probes)
+            for call in probes:
+                self.assertNotIn("python", call)
+            self.assertTrue(all(ADMIN_COMMAND in call for call in probes))
+            verify = [call for call in probes if "verify-hub-data" in call]
+            self.assertEqual(len(verify), 1)
+            self.assertIn(image_id, verify[0])
+
     def test_hub_doctor_deep_probes_only_after_structural_success(self):
         class Docker:
             def __init__(self):
@@ -810,6 +871,10 @@ class HubBtctlTests(unittest.TestCase):
 
             def require_available(self):
                 self.calls.append(("available",))
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
 
             def probe_hub_providers(self, container):
                 self.calls.append(("probe_hub_providers", container))
@@ -1303,6 +1368,10 @@ class HubBtctlTests(unittest.TestCase):
             def inspect_container(self, _name):
                 return None
 
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
+
             def remove_hub_data_credentials(self, _image, path, readers):
                 self.calls.append(tuple(readers))
                 for reader in readers:
@@ -1339,7 +1408,11 @@ class HubBtctlTests(unittest.TestCase):
 
             self.assertEqual(removed.status, "uninstalled")
             self.assertEqual(repeated, removed)
-            self.assertEqual(docker.calls, [("cwa", "kavita")])
+            # The image is inspected first so an admin-ABI (Rust) runtime is
+            # served through bt-admin rather than python -c.
+            self.assertEqual(
+                docker.calls, [("inspect_image", config.image), ("cwa", "kavita")]
+            )
             for reader in ("cwa", "kavita"):
                 self.assertFalse(
                     (Path(config.data_dir) / reader / "reader_session_key").exists()
@@ -1352,6 +1425,9 @@ class HubBtctlTests(unittest.TestCase):
     def test_hub_uninstall_reconciles_only_exact_committed_install_attempt(self):
         class Docker:
             def inspect_container(self, _name):
+                return None
+
+            def inspect_image(self, _name):
                 return None
 
             def remove_hub_data_credentials(self, _image, _path, _readers):
@@ -1459,6 +1535,9 @@ class HubBtctlTests(unittest.TestCase):
                                 "Networks": {evidence["network"]: {}}
                             },
                         }
+                return None
+
+            def inspect_image(self, _name):
                 return None
 
             def remove_hub_data_credentials(self, _image, _path, _readers):

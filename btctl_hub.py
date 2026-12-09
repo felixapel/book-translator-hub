@@ -1035,17 +1035,23 @@ class HubDoctor:
         installer = HubInstaller(self.docker)
         check("docker", self.docker.require_available)
         check("external-readers", lambda: installer._verify_readers(config))
-        check(
-            "runtime",
-            lambda: installer._verify_hub(
+        recorded_image_id = str(
+            holder["state"].resources.get("hub", {}).get("image_id", "")
+        )
+
+        def verify_runtime() -> None:
+            # Inspect the recorded image before the container so a runtime
+            # image that declares the admin ABI (the Python-free Rust image
+            # after a recorded engine switch) is probed through bt-admin.
+            self.docker.inspect_image(recorded_image_id or config.image)
+            installer._verify_hub(
                 config,
                 holder["state"].install_id,
                 require_healthy=True,
-                expected_image_id=str(
-                    holder["state"].resources.get("hub", {}).get("image_id", "")
-                ),
-            ),
-        )
+                expected_image_id=recorded_image_id,
+            )
+
+        check("runtime", verify_runtime)
         check("runtime-dependencies", lambda: installer._probe(config))
 
         def verify_artifacts() -> None:
@@ -1090,7 +1096,7 @@ class HubDoctor:
         check(
             "data-isolation",
             lambda: self.docker.verify_hub_data_directory(
-                config.image,
+                recorded_image_id or config.image,
                 Path(config.data_dir),
                 tuple(reader.name for reader in config.runtime.readers),
             ),
@@ -1205,6 +1211,9 @@ class HubUninstaller:
             if resource.get("removed") is not True:
                 pending_credentials.append(reader)
         if pending_credentials:
+            # Learn whether the image declares the admin ABI (a Python-free
+            # runtime after an engine switch).
+            self.docker.inspect_image(config.image)
             self.docker.remove_hub_data_credentials(
                 config.image,
                 Path(config.data_dir),
