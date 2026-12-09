@@ -648,29 +648,43 @@ fn request_body(payload: &Value) -> Vec<u8> {
         .into_bytes()
 }
 
-/// Header values exactly as the reference HTTP stack would accept them.
+/// Header values exactly as the reference HTTP stack would accept them,
+/// split by the two stages that judge them.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HeaderProblem {
-    /// `requests` InvalidHeader: a RequestException that is not retryable.
+    /// `requests` `prepare_headers` (`check_header_validity`):
+    /// `InvalidHeader`, a definitive `RequestException`.
     Invalid,
-    /// http.client latin-1 encoding failure: a ValueError.
+    /// http.client `putheader` latin-1 encode failure
+    /// (`UnicodeEncodeError`, a fallback-eligible `ValueError`).
     Encoding,
 }
 
+/// `requests` `_VALID_HEADER_VALUE_RE_STR` (`^\S[^\r\n]*\Z|^\Z`): the
+/// value is empty, or its first character is not Unicode whitespace
+/// and it contains no CR or LF. Other controls (NUL, VT, FF, DEL, ...)
+/// pass this stage and are sent raw by the reference stack.
 pub fn header_value_check(value: &str) -> Result<(), HeaderProblem> {
-    // http.client rejects CR/LF; other controls cannot be framed by the
-    // candidate's HTTP stack and are treated the same way.
-    if value
-        .chars()
-        .any(|c| (c as u32) < 0x20 && c != '\t' || c == '\u{7f}')
+    if value.chars().next().is_some_and(python_whitespace)
+        || value.bytes().any(|b| matches!(b, b'\r' | b'\n'))
     {
         return Err(HeaderProblem::Invalid);
     }
-    // Latin-1 is sent as raw obs-text bytes; anything wider fails encoding.
-    if value.chars().any(|c| (c as u32) > 0xff) {
-        return Err(HeaderProblem::Encoding);
-    }
     Ok(())
+}
+
+/// http.client `putheader` encoding: a `str` value is encoded latin-1
+/// strict, one byte per codepoint; any wider character fails.
+pub fn header_value_latin1(value: &str) -> Result<Vec<u8>, HeaderProblem> {
+    let mut bytes = Vec::with_capacity(value.len());
+    for c in value.chars() {
+        let cp = c as u32;
+        if cp > 0xFF {
+            return Err(HeaderProblem::Encoding);
+        }
+        bytes.push(cp as u8);
+    }
+    Ok(bytes)
 }
 
 pub struct WireRequest {
@@ -1019,6 +1033,82 @@ pub fn retry_after_seconds(raw: Option<&str>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Oracle: live `requests` pipeline (reference deadline adapter,
+    /// loopback listener) sweep over header-value bytes 0x00-0xFF in
+    /// leading/middle/trailing positions plus selected non-Latin-1
+    /// chars. `prepare_headers` rejects only a leading-whitespace or
+    /// CR/LF-bearing value (`InvalidHeader`); every other Latin-1
+    /// value reaches the wire byte-for-byte (one byte per codepoint);
+    /// a non-Latin-1 char fails the later `putheader` latin-1 encode
+    /// (`Encoding`) unless the value already failed `prepare_headers`.
+    #[test]
+    fn header_value_sweep_matches_live_oracle() {
+        const LEAD_INVALID: &[u32] = &[
+            0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x85, 0xA0,
+        ];
+        for i in 0u32..=0xFF {
+            let ch = char::from_u32(i).unwrap();
+            for (lead, value) in [
+                (false, format!("a{ch}b")),
+                (true, format!("{ch}ab")),
+                (false, format!("ab{ch}")),
+            ] {
+                let oracle_invalid = LEAD_INVALID.contains(&i) && lead || matches!(i, 0x0A | 0x0D);
+                let expected = if oracle_invalid {
+                    Err(HeaderProblem::Invalid)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(header_value_check(&value), expected, "U+{i:04X} {value:?}");
+                if expected.is_ok() {
+                    // The `putheader` encode is one byte per codepoint;
+                    // the transport separately refuses C0/DEL bytes
+                    // hyper cannot represent (documented divergence).
+                    let wire: Vec<u8> = value.chars().map(|c| c as u32 as u8).collect();
+                    assert_eq!(header_value_latin1(&value), Ok(wire), "U+{i:04X} wire");
+                }
+            }
+        }
+        // Non-Latin-1: validity passes (except a leading Unicode
+        // whitespace char, rejected by `prepare_headers`); the
+        // `putheader` encode fails everywhere else.
+        for cp in [
+            0x100u32, 0x17F, 0x1C0, 0x300, 0x391, 0x5D0, 0x627, 0x901, 0x2603, 0x20AC, 0xFFFD,
+            0x1F600, 0x200B, 0xFEFF, 0x180E,
+        ] {
+            let ch = char::from_u32(cp).unwrap();
+            for value in [format!("a{ch}b"), format!("{ch}ab"), format!("ab{ch}")] {
+                assert_eq!(header_value_check(&value), Ok(()), "U+{cp:04X} {value:?}");
+                assert_eq!(
+                    header_value_latin1(&value),
+                    Err(HeaderProblem::Encoding),
+                    "U+{cp:04X} {value:?}"
+                );
+            }
+        }
+        for cp in [0x2028u32, 0x2029] {
+            let ch = char::from_u32(cp).unwrap();
+            assert_eq!(
+                header_value_check(&format!("{ch}ab")),
+                Err(HeaderProblem::Invalid),
+                "U+{cp:04X} lead"
+            );
+            for value in [format!("a{ch}b"), format!("ab{ch}")] {
+                assert_eq!(header_value_check(&value), Ok(()), "U+{cp:04X} {value:?}");
+                assert_eq!(
+                    header_value_latin1(&value),
+                    Err(HeaderProblem::Encoding),
+                    "U+{cp:04X} {value:?}"
+                );
+            }
+        }
+        // Empty value is valid; a lone tab is leading whitespace.
+        assert_eq!(header_value_check(""), Ok(()));
+        assert_eq!(header_value_latin1(""), Ok(Vec::new()));
+        assert_eq!(header_value_check("\t"), Err(HeaderProblem::Invalid));
+        assert_eq!(header_value_check(" Bearer"), Err(HeaderProblem::Invalid));
+    }
 
     fn env(pairs: &[(&str, &str)]) -> Environment {
         pairs

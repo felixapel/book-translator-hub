@@ -50,14 +50,32 @@ pub enum TransportError {
     /// (`requests.exceptions.InvalidURL` from urllib3's host parsing).
     InvalidUrl,
     /// A plain `ValueError` from the reference stack: the stdlib
-    /// `urlparse` in `prepare_cookies`, or the stdlib port read in
-    /// `_urllib3_request_context`. Definitive but fallback-eligible
-    /// in the reference retry policy.
+    /// `urlparse` in `prepare_cookies`. Definitive but
+    /// fallback-eligible in the reference retry policy.
     LocationValue,
+    /// `requests.exceptions.InvalidHeader` from `prepare_headers`
+    /// (`check_header_validity`): definitive, no fallback.
+    InvalidHeader,
+    /// http.client `putheader` latin-1 encoding failure
+    /// (`UnicodeEncodeError`): a plain `ValueError`, definitive but
+    /// fallback-eligible.
+    HeaderEncoding,
+    /// A header value that passes `check_header_validity` and the
+    /// latin-1 encode but holds bytes hyper cannot represent (C0
+    /// controls other than tab, or DEL). Documented divergence: the
+    /// reference stack sends those bytes verbatim; the candidate
+    /// refuses before connecting. Definitive, no fallback, so a
+    /// local-only request can never fall back to a cloud provider.
+    UnrepresentableHeader,
 }
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("provider transport failure")
+        match self {
+            Self::UnrepresentableHeader => {
+                f.write_str("header value contains bytes the HTTP stack cannot represent")
+            }
+            _ => f.write_str("provider transport failure"),
+        }
     }
 }
 impl StdError for TransportError {}
@@ -550,7 +568,8 @@ async fn post_with_tls(
 /// authority resolver pool of the reference.
 pub struct GetRequest<'a> {
     pub endpoint: &'a Endpoint,
-    /// Lowercase names; latin-1 text values, already validated by the caller.
+    /// Lowercase names; text values validated and latin-1 encoded by
+    /// `exchange` at the reference stages.
     pub headers: &'a [(&'static str, String)],
     pub timeout: Duration,
     pub budget: &'a WorkBudget,
@@ -615,12 +634,48 @@ async fn exchange(
         resolver,
     } = request;
     budget.ensure_active().map_err(TransportError::Budget)?;
-    // The reference prepares the original URL (`requests` `prepare_url`,
-    // then urllib3 `parse_url` and pool host normalisation) before any
-    // DNS or connect step; the resulting pool host drives resolution,
-    // TLS and the Host header. Vetting above used the `urlsplit` hostname.
-    let wire = wire_authority_from_url(&endpoint.url)?;
+    // The reference staging, exactly: `prepare_url` on the original URL,
+    // then `prepare_headers` (`check_header_validity` on every value),
+    // then `prepare_cookies`/adapter/pool derivation of the wire
+    // authority, then http.client `putheader` latin-1 encoding — all
+    // before any DNS or connect step; the resulting pool host drives
+    // resolution, TLS and the Host header. Vetting above used the
+    // `urlsplit` hostname.
+    let prepared = prepare_url_stage(&endpoint.url)?;
+    for (_, value) in leading.iter().chain(headers.iter()) {
+        crate::provider::header_value_check(value).map_err(|_| TransportError::InvalidHeader)?;
+    }
+    let wire = wire_authority_from_prepared(&prepared)?;
     let wire_host = &wire.host;
+    let encode =
+        |pairs: &[(&'static str, String)]| -> Result<Vec<(&'static str, Vec<u8>)>, TransportError> {
+            pairs
+                .iter()
+                .map(|(name, value)| {
+                    crate::provider::header_value_latin1(value)
+                        .map(|bytes| (*name, bytes))
+                        .map_err(|_| TransportError::HeaderEncoding)
+                })
+                .collect()
+        };
+    let encoded_leading = encode(leading)?;
+    let encoded_headers = encode(headers)?;
+    // Documented divergence, fail closed: hyper's `HeaderValue` cannot
+    // represent some bytes the reference stack sends verbatim (C0
+    // controls other than tab, and DEL). Refuse before DNS or connect
+    // with a definitive error, so no socket is opened and a
+    // local-only request can never fall back to a cloud provider.
+    let hyper_representable = encoded_leading
+        .iter()
+        .chain(&encoded_headers)
+        .all(|(_, bytes)| {
+            bytes
+                .iter()
+                .all(|&b| b == b'\t' || (b >= 0x20 && b != 0x7F))
+        });
+    if !hyper_representable {
+        return Err(TransportError::UnrepresentableHeader);
+    }
     if pinned.is_some()
         && crate::persistence::casefold(wire_host) != crate::persistence::casefold(&endpoint.host)
     {
@@ -698,16 +753,17 @@ async fn exchange(
             HOST,
             wire_authority(wire_host, wire.scheme, wire.port).as_str(),
         );
-    for (name, value) in leading {
-        builder = builder.header(HeaderName::from_static(name), value.as_str());
+    for (name, bytes) in &encoded_leading {
+        let value =
+            HeaderValue::from_bytes(bytes).map_err(|_| TransportError::UnrepresentableHeader)?;
+        builder = builder.header(HeaderName::from_static(name), value);
     }
     if let Some(body) = &body {
         builder = builder.header(CONTENT_LENGTH, body.len());
     }
-    for (name, value) in headers {
-        // Values were checked by the caller; latin-1 is the reference encoding.
-        let bytes: Vec<u8> = value.chars().map(|c| c as u32 as u8).collect();
-        let value = HeaderValue::from_bytes(&bytes).map_err(|_| TransportError::Connect)?;
+    for (name, bytes) in &encoded_headers {
+        let value =
+            HeaderValue::from_bytes(bytes).map_err(|_| TransportError::UnrepresentableHeader)?;
         builder = builder.header(HeaderName::from_static(name), value);
     }
     let request = builder
@@ -16103,18 +16159,19 @@ fn idna_encode_label(label: &str) -> Option<String> {
 /// The pool (`_dns_host`) authority the reference stack derives from
 /// the original configured URL, following the `requests` stage order
 /// exactly: `prepare_url` (its `parse_url`, IDNA and label rules,
-/// netloc reconstruction and `requote_uri`), `prepare_headers` and
-/// `prepare_body` (the candidate's fixed internal headers and JSON
-/// payload cannot fail those stages), `prepare_cookies` (a stdlib
-/// `urlparse` of the prepared URL whose plain `ValueError` is
-/// fallback-eligible: `LocationValue`), then `Session.send` adapter
-/// selection (the `http://`/`https://` prefix match on the prepared
-/// URL; `InvalidSchema` is a definitive `RequestException`:
-/// `InvalidUrl`), then `_urllib3_request_context` (the stdlib
-/// `hostname`/`port` of the prepared URL; a port `ValueError` escapes
-/// raw: `LocationValue`) and finally pool host normalisation of that
-/// unbracketed stdlib hostname (`LocationParseError` becomes
-/// `InvalidURL`: `InvalidUrl`).
+/// netloc reconstruction and `requote_uri`), then `prepare_headers`
+/// (modelled by the caller stage in `exchange`: `check_header_validity`
+/// on every header value, raising `InvalidHeader` before the cookie
+/// stage), `prepare_cookies` (a stdlib `urlparse` of the prepared URL
+/// whose plain `ValueError` is fallback-eligible: `LocationValue`),
+/// `Session.send` adapter selection (the `http://`/`https://` prefix
+/// match on the prepared URL; `InvalidSchema` is a definitive
+/// `RequestException`: `InvalidUrl`), then
+/// `_urllib3_request_context` (the stdlib `hostname`/`port` of the
+/// prepared URL; a port `ValueError` is wrapped as `InvalidURL` by
+/// `get_connection_with_tls_context`: `InvalidUrl`) and finally pool
+/// host normalisation of that unbracketed stdlib hostname
+/// (`LocationParseError` becomes `InvalidURL`: `InvalidUrl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WireAuthority {
     host: String,
@@ -16122,11 +16179,15 @@ struct WireAuthority {
     scheme: Scheme,
 }
 
-pub(crate) fn validate_wire_url(endpoint: &Endpoint) -> Result<(), TransportError> {
-    wire_authority_from_url(&endpoint.url).map(|_| ())
+#[cfg(test)]
+fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportError> {
+    let prepared = prepare_url_stage(original)?;
+    wire_authority_from_prepared(&prepared)
 }
 
-fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportError> {
+/// Stage `prepare_url` only: the caller runs `prepare_headers` next,
+/// before the cookie/adapter/pool stages.
+fn prepare_url_stage(original: &str) -> Result<String, TransportError> {
     // Stage `prepare_url`: `url.lstrip()`, then no preparation at all
     // when the URL has a colon and does not start with "http" after
     // lowering (the prepared URL is the lstripped original).
@@ -16170,13 +16231,16 @@ fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportErr
         }
         format!("{scheme1}://{}/", requote_netloc(&netloc))
     };
-    // Stage `prepare_headers`: the caller's fixed internal headers
-    // (already checked by the caller after this validation, before
-    // sending, as `prepare` runs before `send`).
+    Ok(prepared)
+}
+
+/// The stages after `prepare_headers`: `prepare_cookies`, adapter
+/// selection, `_urllib3_request_context` and pool normalisation.
+fn wire_authority_from_prepared(prepared: &str) -> Result<WireAuthority, TransportError> {
     // Stage `prepare_cookies`: `MockRequest` parses the prepared URL
     // with stdlib `urlparse`; its plain `ValueError` (bracketed-host
     // or NFKC netloc checks) is fallback-eligible.
-    let netloc = stdlib_netloc(&prepared);
+    let netloc = stdlib_netloc(prepared);
     if !stdlib_netloc_ok(&netloc) {
         return Err(TransportError::LocationValue);
     }
@@ -16188,7 +16252,7 @@ fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportErr
     // for URLs `prepare_url` skipped (leading C0 controls, embedded
     // tab/CR/LF in the scheme): no retry, no fallback, exactly as
     // `_call_provider` classifies it.
-    let lowered = crate::persistence::python_lower(&prepared);
+    let lowered = crate::persistence::python_lower(prepared);
     let (scheme, default_port) = if lowered.starts_with("https://") {
         (Scheme::Https, 443)
     } else if lowered.starts_with("http://") {
@@ -16197,11 +16261,11 @@ fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportErr
         return Err(TransportError::InvalidUrl);
     };
     // Stage `HTTPAdapter.send`: `_urllib3_request_context` reads the
-    // stdlib `hostname`/`port` of the prepared URL. A port
-    // `ValueError` escapes the adapter raw (only `LocationValueError`
-    // becomes `InvalidURL`), so it stays fallback-eligible.
+    // stdlib `hostname`/`port` of the prepared URL, and
+    // `get_connection_with_tls_context` wraps its port `ValueError`
+    // as `InvalidURL` — definitive, with no fallback.
     let (stdlib_host, stdlib_port) =
-        stdlib_hostname_port(&netloc).ok_or(TransportError::LocationValue)?;
+        stdlib_hostname_port(&netloc).ok_or(TransportError::InvalidUrl)?;
     let stdlib_host = stdlib_host.ok_or(TransportError::InvalidUrl)?;
     // Stage pool creation: `_normalize_host` on the unbracketed stdlib
     // hostname (`_dns_host`); `LocationParseError` becomes
@@ -18192,5 +18256,189 @@ mod tests {
             head.contains(&format!("host: 0x7f000001:{listen_port}\r\n")),
             "captured request head: {head:?}"
         );
+    }
+
+    async fn post_value(
+        url: &str,
+        header: &'static str,
+        value: &str,
+        b: &WorkBudget,
+    ) -> Result<UpstreamResponse, TransportError> {
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Http,
+            "127.0.0.1",
+            Some(9),
+            "/v1/chat/completions",
+            url,
+        );
+        post(PostRequest {
+            endpoint: &endpoint,
+            headers: &[(header, value.to_owned())],
+            body: Vec::new(),
+            timeout: Duration::from_secs(2),
+            budget: b,
+            pinned: None,
+        })
+        .await
+    }
+
+    /// Oracle: live `Session` + deadline adapter stage sweep.
+    /// `prepare_url` failures win over every header defect;
+    /// `InvalidHeader` wins over the `prepare_cookies` `ValueError`;
+    /// the cookie stage wins over the `putheader` encode and over
+    /// the candidate-only unrepresentable-bytes refusal.
+    #[tokio::test]
+    async fn header_stage_order_matches_reference() {
+        let b = budget(Duration::from_secs(5));
+        for (url, value) in [
+            ("http://127.0.0.1:99999/v1/chat/completions", "Bearer a\nb"),
+            (
+                "http://127.0.0.1:99999/v1/chat/completions",
+                "Bearer a\u{2603}b",
+            ),
+            ("http://127.0.0.1:99999/v1/chat/completions", "Bearer abc"),
+            (
+                "http://127.0.0.1:99999/v1/chat/completions",
+                "Bearer a\u{b}b",
+            ),
+            ("http://127.0.0.1:abc/v1/chat/completions", "Bearer a\nb"),
+            (
+                "http://\u{2603}.example:9/v1/chat/completions",
+                "Bearer a\nb",
+            ),
+            (
+                "http://\u{2603}.example:9/v1/chat/completions",
+                "Bearer a\u{2603}b",
+            ),
+        ] {
+            let result = post_value(url, "authorization", value, &b).await;
+            assert!(
+                matches!(result, Err(TransportError::InvalidUrl)),
+                "{url} {value:?}: {:?}",
+                result.err()
+            );
+        }
+        let cookie_fail = "http://[::ffff:999.1.1.1]:9/v1/chat/completions";
+        for (value, expected) in [
+            ("Bearer a\nb", TransportError::InvalidHeader),
+            ("Bearer a\rb", TransportError::InvalidHeader),
+            (" Bearer abc", TransportError::InvalidHeader),
+            ("\u{b}abc", TransportError::InvalidHeader),
+            ("Bearer abc", TransportError::LocationValue),
+            ("Bearer a\u{2603}b", TransportError::LocationValue),
+            ("Bearer a\u{b}b", TransportError::LocationValue),
+            ("Bearer a\u{7f}b", TransportError::LocationValue),
+        ] {
+            let result = post_value(cookie_fail, "authorization", value, &b).await;
+            assert!(
+                matches!(&result, Err(e) if *e == expected),
+                "{value:?}: {:?}",
+                result.err()
+            );
+        }
+    }
+
+    /// Header defects at the `prepare_headers` and `putheader` stages
+    /// fail before any socket is opened (oracle: listener accepts 0);
+    /// the encode and the unrepresentable-bytes refusal also precede
+    /// DNS. The reference sends C0/DEL bytes verbatim; the candidate
+    /// refuses them pre-connect (documented divergence).
+    #[tokio::test]
+    async fn header_defects_never_open_a_socket() {
+        let b = budget(Duration::from_secs(5));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        for (value, expected) in [
+            ("Bearer a\nb", TransportError::InvalidHeader),
+            ("\u{b}abc", TransportError::InvalidHeader),
+            ("\tabc", TransportError::InvalidHeader),
+            ("Bearer a\u{2603}b", TransportError::HeaderEncoding),
+            ("Bearer a\u{1F600}b", TransportError::HeaderEncoding),
+            ("Bearer a\u{0}b", TransportError::UnrepresentableHeader),
+            ("Bearer a\u{b}b", TransportError::UnrepresentableHeader),
+            ("Bearer a\u{c}b", TransportError::UnrepresentableHeader),
+            ("Bearer a\u{1f}b", TransportError::UnrepresentableHeader),
+            ("Bearer a\u{7f}b", TransportError::UnrepresentableHeader),
+            ("\u{7f}abc", TransportError::UnrepresentableHeader),
+            ("Bearer abc\u{0}", TransportError::UnrepresentableHeader),
+        ] {
+            let result = post_value(&url, "authorization", value, &b).await;
+            assert!(
+                matches!(&result, Err(e) if *e == expected),
+                "{value:?}: {:?}",
+                result.err()
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err(),
+                "{value:?} must not reach the connect step"
+            );
+        }
+        assert!(
+            TransportError::UnrepresentableHeader
+                .to_string()
+                .contains("cannot represent"),
+            "refusal must carry a clear message"
+        );
+        // Encode and refusal before DNS: defects against an
+        // unresolvable host still fail at the header stages.
+        for (value, expected) in [
+            ("Bearer a\u{2603}b", TransportError::HeaderEncoding),
+            ("Bearer a\u{0}b", TransportError::UnrepresentableHeader),
+        ] {
+            let result = post_value(
+                "http://nonexistent.invalid:9/v1/chat/completions",
+                "authorization",
+                value,
+                &b,
+            )
+            .await;
+            assert!(
+                matches!(&result, Err(e) if *e == expected),
+                "{value:?}: {:?}",
+                result.err()
+            );
+        }
+    }
+
+    /// The GET probe path runs the same prepare-stage header checks
+    /// before connecting.
+    #[tokio::test]
+    async fn get_probe_header_defect_fails_before_connect() {
+        let b = budget(Duration::from_secs(5));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let endpoint = Endpoint::new(
+            Scheme::Http,
+            "127.0.0.1",
+            Some(port),
+            "/v1/chat/completions",
+        );
+        for (value, expected) in [
+            ("session=a\nb", TransportError::InvalidHeader),
+            ("session=a\u{0}b", TransportError::UnrepresentableHeader),
+            ("session=a\u{2603}b", TransportError::HeaderEncoding),
+        ] {
+            let result = get(GetRequest {
+                endpoint: &endpoint,
+                headers: &[("cookie", value.to_owned())],
+                timeout: Duration::from_secs(2),
+                budget: &b,
+            })
+            .await;
+            assert!(
+                matches!(&result, Err(e) if *e == expected),
+                "{value:?}: {:?}",
+                result.err()
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err(),
+                "probe header defect must not reach the connect step"
+            );
+        }
     }
 }

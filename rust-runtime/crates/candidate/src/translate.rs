@@ -10,9 +10,9 @@ use crate::{
         python_strip,
     },
     provider::{
-        CUSTOM_PROVIDER_ID, HeaderProblem, Protocol, Provider, Providers, ReasoningFilter,
-        ResponseError, StreamEvent, TranslatorSettings, completion_request, header_value_check,
-        literal_host, parse_completion, parse_stream_line, python_is_global, retry_after_seconds,
+        CUSTOM_PROVIDER_ID, Protocol, Provider, Providers, ReasoningFilter, ResponseError,
+        StreamEvent, TranslatorSettings, completion_request, literal_host, parse_completion,
+        parse_stream_line, python_is_global, retry_after_seconds,
     },
     transport::{
         self, PostRequest, ResolveError, TransportError, UpstreamResponse, bounded_resolve, dedupe,
@@ -308,12 +308,15 @@ impl From<TransportError> for Failure {
                 transport: true,
                 retry_after: None,
             },
-            TransportError::Protocol | TransportError::InvalidUrl => Self::Request {
+            TransportError::Protocol
+            | TransportError::InvalidUrl
+            | TransportError::InvalidHeader
+            | TransportError::UnrepresentableHeader => Self::Request {
                 status: 0,
                 transport: false,
                 retry_after: None,
             },
-            TransportError::LocationValue => Self::Value,
+            TransportError::LocationValue | TransportError::HeaderEncoding => Self::Value,
         }
     }
 }
@@ -511,21 +514,9 @@ impl Translator {
         pinned: Option<&[IpAddr]>,
     ) -> Result<UpstreamResponse, Failure> {
         let wire = completion_request(p, user, system, max_tokens, stream);
-        // `PreparedRequest.prepare` validates the URL before headers.
-        transport::validate_wire_url(&p.spec.endpoint)?;
-        for (_, value) in &wire.headers {
-            match header_value_check(value) {
-                Ok(()) => {}
-                Err(HeaderProblem::Invalid) => {
-                    return Err(Failure::Request {
-                        status: 0,
-                        transport: false,
-                        retry_after: None,
-                    });
-                }
-                Err(HeaderProblem::Encoding) => return Err(Failure::Value),
-            }
-        }
+        // The transport stages `prepare_url`, `prepare_headers`, the
+        // cookie/adapter/pool derivation and the `putheader` encode in
+        // reference order (see `transport::exchange`).
         let response = transport::post(PostRequest {
             endpoint: &p.spec.endpoint,
             headers: &wire.headers,
@@ -1606,21 +1597,34 @@ mod tests {
 
     #[test]
     fn wire_url_failures_keep_the_reference_classes() {
-        // `InvalidURL`/`InvalidSchema` are definitive
-        // `RequestException`s; a plain `ValueError` from the stdlib
-        // URL checks (`prepare_cookies`, adapter port read) is
-        // definitive but fallback-eligible.
-        assert!(matches!(
-            Failure::from(TransportError::InvalidUrl),
-            Failure::Request {
-                transport: false,
-                ..
-            }
-        ));
-        assert!(matches!(
-            Failure::from(TransportError::LocationValue),
-            Failure::Value
-        ));
+        // `InvalidURL`/`InvalidSchema`/`InvalidHeader` are definitive
+        // `RequestException`s, as is the candidate-only refusal of
+        // header bytes hyper cannot represent (`UnrepresentableHeader`:
+        // non-retryable and never fallback-eligible, so a local-only
+        // request cannot fall back to a cloud provider); a plain
+        // `ValueError` from the stdlib URL checks (`prepare_cookies`)
+        // or the `putheader` latin-1 encode is definitive but
+        // fallback-eligible.
+        for error in [
+            TransportError::InvalidUrl,
+            TransportError::InvalidHeader,
+            TransportError::UnrepresentableHeader,
+        ] {
+            assert!(matches!(
+                Failure::from(error),
+                Failure::Request {
+                    status: 0,
+                    transport: false,
+                    retry_after: None,
+                }
+            ));
+        }
+        for error in [
+            TransportError::LocationValue,
+            TransportError::HeaderEncoding,
+        ] {
+            assert!(matches!(Failure::from(error), Failure::Value));
+        }
     }
 
     #[test]

@@ -282,7 +282,11 @@ Notes on the classes:
   reference does: `requests` `prepare_url` (leading-whitespace strip,
   the non-HTTP early return, first `parse_url`, the IDNA and
   `*`/`.`-label rules, netloc reconstruction with a zero port dropped,
-  `requote_uri`), `prepare_cookies` (a stdlib `urlparse` of the
+  `requote_uri`), `prepare_headers` (each value checked with
+  `requests`' validity rule — empty, or first character not Unicode
+  whitespace and no CR/LF anywhere — raising definitive
+  `InvalidHeader` between the URL and cookie stages),
+  `prepare_cookies` (a stdlib `urlparse` of the
   prepared URL), `Session.send` adapter selection on the prepared
   URL, `_urllib3_request_context` (the stdlib hostname/port of the
   prepared URL) and pool host normalisation of that unbracketed
@@ -301,7 +305,18 @@ Notes on the classes:
   fallback, as in the reference; a prepared bracketed host the
   stdlib check rejects (embedded-IPv4 range, second-`%` zone) fails
   `prepare_cookies` as a plain `ValueError` (definitive, but
-  fallback-eligible). A custom
+  fallback-eligible); a port the stdlib read rejects on the prepared
+  URL is wrapped as `InvalidURL` by the adapter's pool-key
+  construction (definitive, no fallback). Accepted header values are
+  latin-1 encoded at the `putheader` stage — after the pool stages,
+  before DNS or connect — while any wider character fails as a
+  fallback-eligible `UnicodeEncodeError` before a socket opens. One
+  documented divergence sits at the same stage: header values holding
+  bytes hyper cannot represent (C0 controls other than tab, and DEL)
+  are refused before connecting as a definitive, non-retryable error
+  with no fallback, where the reference sends those bytes verbatim;
+  no raw second HTTP client is kept for bytes real API keys never
+  contain. A custom
   endpoint with a non-ASCII host is vetted but then fails the
   pinned-host check on both sides ("custom endpoint host differs from
   pinned resolution"), because the reference compares the punycode
@@ -338,7 +353,13 @@ Notes on the classes:
   scoped-literal forms, ports; oracle the full live `requests`
   pipeline with the reference deadline adapter over stubbed
   loopback DNS) found 402 error-class or wire mismatches before
-  this staging and none after. The Rust regeneration test
+  this staging and none after. A header-stage sweep (842 cases:
+  every byte 0x00-0xFF in leading, middle and trailing value
+  positions, selected non-Latin-1 characters, and stage-failing URL
+  combinations; same live oracle) found no error-class or wire
+  mismatches apart from the C0/DEL cases above (85 cases, each
+  refused pre-connect as a definitive error where the reference
+  sends the bytes verbatim or fails later at DNS). The Rust regeneration test
   fails when `BT_REQUIRE_DIFFERENTIAL=1` is set without a reference
   interpreter, but no CI job currently runs it under that flag: the
   `rust-candidate` job lacks the pinned interpreter and the
