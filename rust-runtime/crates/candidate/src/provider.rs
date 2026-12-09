@@ -239,7 +239,12 @@ pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
             port = Some(value as u16);
         }
         if !host.is_empty() {
-            hostname = Some(python_lower(host));
+            // `.hostname` lowercases only the part before the first `%`
+            // (the IPv6 zone separator); the rest stays verbatim.
+            hostname = Some(match host.split_once('%') {
+                Some((name, zone)) => format!("{}%{zone}", python_lower(name)),
+                None => python_lower(host),
+            });
         }
     }
     Ok(SplitUrl {
