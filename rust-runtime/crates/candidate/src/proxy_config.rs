@@ -315,15 +315,16 @@ fn urlsplit(value: &str) -> Result<Origin, ()> {
     })
 }
 
-struct Upstream {
-    url: String,
-    scheme: String,
-    host: String,
-    netloc: String,
-    is_ip: bool,
+pub struct Upstream {
+    pub url: String,
+    pub scheme: String,
+    pub host: String,
+    pub netloc: String,
+    pub is_ip: bool,
 }
 
-fn validated_base_url(name: &str, raw: &str) -> Result<Upstream, ProxyError> {
+/// Public because the differential example binary calls it directly.
+pub fn validated_base_url(name: &str, raw: &str) -> Result<Upstream, ProxyError> {
     let value = required(name, raw)?;
     let exact = || format!("{name} must be an exact http(s) origin");
     let Ok(parsed) = urlsplit(value) else {
@@ -404,7 +405,8 @@ fn validated_version(env: &Environ, name: &str) -> Result<String, ProxyError> {
     Ok(value.to_owned())
 }
 
-fn validated_header_name(env: &Environ) -> Result<String, ProxyError> {
+/// Public because the differential example binary calls it directly.
+pub fn validated_header_name(env: &Environ) -> Result<String, ProxyError> {
     let name = "BT_CWA_IDENTITY_HEADER";
     let value = required(name, var(env, name))?;
     let alnum = |c: char| c.is_ascii_alphanumeric();

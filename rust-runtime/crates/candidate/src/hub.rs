@@ -165,7 +165,7 @@ const PROVIDERS: [&str; 10] = [
 /// Code points above U+007F whose NFKC form contains one of `/?#@:`; Python's
 /// `urlsplit` rejects a netloc holding any of them (`_checknetloc`). Derived
 /// from `unicodedata` 14.0.0 of the reference interpreter.
-const NFKC_URL_DELIMITERS: [u32; 19] = [
+pub(crate) const NFKC_URL_DELIMITERS: [u32; 19] = [
     0x2047, 0x2048, 0x2049, 0x2100, 0x2101, 0x2105, 0x2106, 0x2a74, 0xfe13, 0xfe16, 0xfe55, 0xfe56,
     0xfe5f, 0xfe6b, 0xff03, 0xff0f, 0xff1a, 0xff1f, 0xff20,
 ];
@@ -507,7 +507,8 @@ fn ip_is_loopback(text: &str) -> Option<bool> {
 
 /// `_origin`: one exact http(s) origin, optionally an upstream connection
 /// target (`upstream_port`), normalised exactly as the reference does.
-fn origin(name: &str, raw: &str, upstream_port: Option<u16>) -> Result<String, HubError> {
+/// Public because the differential example binary calls it directly.
+pub fn origin(name: &str, raw: &str, upstream_port: Option<u16>) -> Result<String, HubError> {
     let raw = required(name, raw)?;
     let exact = || HubError::Config(format!("{name} must be one exact http(s) origin"));
     let parsed = urlsplit(raw).map_err(|()| exact())?;
@@ -585,7 +586,8 @@ fn connector_id(name: &str, raw: &str) -> Result<String, HubError> {
 }
 
 /// `validate_reader_identity_header`.
-fn identity_header(value: &str) -> Result<String, String> {
+/// Public because the differential example binary calls it directly.
+pub fn identity_header(value: &str) -> Result<String, String> {
     const MANAGED: [&str; 18] = [
         "authorization",
         "connection",

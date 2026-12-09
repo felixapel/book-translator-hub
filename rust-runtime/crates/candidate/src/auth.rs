@@ -137,12 +137,17 @@ fn safe_token(value: &str) -> bool {
         && value.chars().all(|c| ('!'..='~').contains(&c))
 }
 
-/// `ipaddress.ip_address(text)` acceptance (no scope id, no leading zeros).
+/// `ipaddress.ip_address(text)` acceptance (no leading zeros). An IPv6
+/// scope id is dropped: the candidate has no scoped address type, and
+/// `ipaddress` loopback/containment ignore the scope.
 pub fn python_ip(text: &str) -> Option<IpAddr> {
-    if text.contains('%') {
-        return None;
+    match text.split_once('%') {
+        None => text.parse().ok(),
+        Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => {
+            address.parse::<IpAddr>().ok().filter(IpAddr::is_ipv6)
+        }
+        Some(_) => None,
     }
-    text.parse().ok()
 }
 
 /// `ipaddress.ip_network(text, strict=False)`.
@@ -241,6 +246,9 @@ pub fn python_compressed(address: IpAddr) -> String {
 
 /// The reference `_validate_http_url` / `_validate_auth_url` URL view: an
 /// exact http(s) endpoint path, no credentials, query or fragment.
+/// Neither reference checks the hostname charset (only `_validate_http_url`
+/// rejects whitespace in it, applied by its caller below), so a Unicode
+/// or space-bearing hostname passes here exactly as in the reference.
 pub(crate) fn authority_endpoint(value: &str, path: &str) -> Result<Endpoint, bool> {
     // `Err(true)`: urlsplit/port raised; `Err(false)`: a shape rejection.
     let parts = urlsplit(value).map_err(|_| true)?;
@@ -249,8 +257,9 @@ pub(crate) fn authority_endpoint(value: &str, path: &str) -> Result<Endpoint, bo
         .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""))
         .is_some_and(|netloc| netloc.contains('['));
     let host = parts.hostname.clone().ok_or(false)?;
-    if bracketed && !matches!(python_ip(&host), Some(IpAddr::V6(_))) {
-        // Python 3.11.15 rejects a bracketed non-IPv6 host in urlsplit.
+    if bracketed && crate::proxy_config::check_bracketed_host(&host).is_err() {
+        // Python 3.11.15 urlsplit rejects a bracketed host that is neither
+        // an IPv6 literal (zone allowed) nor a vFuture name.
         return Err(true);
     }
     if !matches!(parts.scheme.as_str(), "http" | "https")
@@ -258,8 +267,6 @@ pub(crate) fn authority_endpoint(value: &str, path: &str) -> Result<Endpoint, bo
         || parts.has_query
         || parts.has_fragment
         || parts.path != path
-        || !host.is_ascii()
-        || host.chars().any(char::is_whitespace)
     {
         return Err(false);
     }
@@ -388,6 +395,12 @@ impl AuthSettings {
                     "BT_CWA_AUTH_URL must target the exact /ajax/emailstat http(s) endpoint"
                 })
             })?;
+            // `_validate_http_url` alone rejects whitespace in the hostname.
+            if endpoint.host.chars().any(char::is_whitespace) {
+                return Err(ConfigError(
+                    "BT_CWA_AUTH_URL must target the exact /ajax/emailstat http(s) endpoint",
+                ));
+            }
             let mut names: Vec<String> = Vec::new();
             for name in cookie_names {
                 if !names.contains(&name) {

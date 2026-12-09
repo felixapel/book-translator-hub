@@ -212,7 +212,8 @@ fn origins(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
 }
 
 /// `_validate_cors_origin` for one exact origin (no normalization).
-pub(crate) fn cors_origin(origin: &str) -> Result<String, ConfigError> {
+/// Public because the differential example binary calls it directly.
+pub fn cors_origin(origin: &str) -> Result<String, ConfigError> {
     let err = ConfigError("BT_ALLOWED_ORIGINS");
     if origin.is_empty()
         || origin != py_trim(origin)
@@ -221,15 +222,18 @@ pub(crate) fn cors_origin(origin: &str) -> Result<String, ConfigError> {
     {
         return Err(err);
     }
-    let (scheme, authority) = origin.split_once("://").ok_or_else(|| err.clone())?;
-    if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        || authority.is_empty()
-        || authority.contains(['/', '?', '#', '@', '\\'])
+    // The reference view is `urlsplit` plus `.port`: the WHATWG parser
+    // additionally rejects spellings urlsplit accepts as a hostname
+    // (an out-of-range dotted quad, an empty query/fragment marker), so
+    // reuse the candidate's urlsplit rather than `url::Url`.
+    let parsed = crate::provider::urlsplit(origin).map_err(|_| err.clone())?;
+    if !matches!(parsed.scheme.as_str(), "http" | "https")
+        || parsed.hostname.is_none()
+        || parsed.has_userinfo
+        || !parsed.path.is_empty()
+        || parsed.has_query
+        || parsed.has_fragment
     {
-        return Err(err);
-    }
-    let parsed = url::Url::parse(origin).map_err(|_| err.clone())?;
-    if parsed.host().is_none() || parsed.username() != "" || parsed.password().is_some() {
         return Err(err);
     }
     // Preserve configured spelling. Never normalize the match value.
@@ -917,6 +921,29 @@ mod tests {
 
     fn env_with(name: &str, value: &str) -> Environment {
         Environment::from([(name.to_owned(), value.to_owned())])
+    }
+
+    #[test]
+    fn cors_origin_matches_urlsplit_hostname_rules() {
+        // `urlsplit` accepts these as hostnames and empty query/fragment
+        // markers; the WHATWG parser rejects the out-of-range quad.
+        for origin in [
+            "http://999.1.1.1:?",
+            "http://01.2.3.4:?",
+            "https://books.example.test#",
+            "https://books.example.test?#",
+            "https://books.example.test:0",
+        ] {
+            assert_eq!(cors_origin(origin).unwrap(), origin, "{origin:?}");
+        }
+        for origin in [
+            "https://books.example.test?x=1",
+            "https://books.example.test#f",
+            "https://books.example.test#?",
+            "https://books.example.test/",
+        ] {
+            assert!(cors_origin(origin).is_err(), "{origin:?}");
+        }
     }
 
     #[test]

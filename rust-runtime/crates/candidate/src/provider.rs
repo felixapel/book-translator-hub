@@ -142,12 +142,18 @@ pub struct SplitUrl {
     pub has_fragment: bool,
 }
 
-/// `urllib.parse.urlsplit` for the validated provider shapes. Inputs that the
-/// reference would silently rewrite (tab/CR/LF removal) are rejected.
+/// `urllib.parse.urlsplit` for the validated provider shapes, including
+/// its leading-C0-strip and tab/CR/LF removal preprocessing.
 pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
-    if url.chars().any(|c| matches!(c, '\t' | '\r' | '\n')) {
-        return Err(());
-    }
+    // Python 3.11.15 `urlsplit` preprocessing: strip leading C0 controls
+    // and space, then remove every tab/CR/LF anywhere in the string.
+    // Validators that forbid those characters check before this view.
+    let cleaned: String = url
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
+        .collect();
+    let url = cleaned.as_str();
     let (scheme, rest) = match url.find(':') {
         Some(i)
             if url[..i]
@@ -182,6 +188,13 @@ pub(crate) fn urlsplit(url: &str) -> Result<SplitUrl, ()> {
     let mut has_userinfo = false;
     if let Some(netloc) = netloc {
         if netloc.contains('[') != netloc.contains(']') {
+            return Err(());
+        }
+        // `_checknetloc`: an NFKC expansion must not create a delimiter.
+        if netloc
+            .chars()
+            .any(|c| crate::hub::NFKC_URL_DELIMITERS.contains(&(c as u32)))
+        {
             return Err(());
         }
         let hostinfo = match netloc.rsplit_once('@') {
@@ -1123,6 +1136,28 @@ mod tests {
                 .unwrap()
                 .authority,
             "[::1]:8080"
+        );
+    }
+
+    #[test]
+    fn urlsplit_preprocessing_matches_python_3_11_15() {
+        // Leading C0 controls strip and tab/CR/LF removal happen inside
+        // urlsplit; an NFKC-dangerous netloc raises like `_checknetloc`.
+        for url in [
+            "\u{0}http://127.0.0.1/v1/chat/completions",
+            "\tHTTP://LOCALHOST/v1/chat/completions\t",
+            "http://127.0.0.1/v1/chat/com\tpletions",
+            "http://[v1.x]/v1/chat/completions",
+        ] {
+            assert!(exact_endpoint(url, &["http", "https"]).is_ok(), "{url:?}");
+        }
+        assert_eq!(
+            exact_endpoint("http://\u{2100}ost.example/v1/chat/completions", &["http"]),
+            Err(true)
+        );
+        assert_eq!(
+            exact_endpoint("http://[1::2::3]/v1/chat/completions", &["http"]),
+            Err(true)
         );
     }
 

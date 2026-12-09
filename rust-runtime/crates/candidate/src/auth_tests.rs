@@ -419,21 +419,21 @@ fn startup_messages_and_precedence_match_the_frozen_reference() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The one startup difference from the reference this crate documents: the
-/// reference accepts an IPv6 zone id (`fe80::1%eth0`) in a trusted-proxy list
-/// (Python 3.11 `ipaddress`); `std::net` and `ipnet` cannot represent one,
-/// so the candidate refuses to start. The loopback-only candidate listener
-/// can never present such a peer, so no request outcome differs.
+/// Python 3.11 `ipaddress` accepts an IPv6 zone id (`fe80::1%eth0`) in a
+/// trusted-proxy list and containment ignores the scope, so the candidate
+/// accepts it too, dropping the scope `IpNet` cannot represent.
 #[test]
-fn ipv6_zone_id_proxy_entries_are_a_documented_stricter_startup() {
+fn ipv6_zone_id_proxy_entries_match_the_reference() {
     let result = AuthSettings::parse(&env(&[
         ("BT_API_TOKEN", "correct-horse"),
         ("BT_IDENTITY_TRUSTED_PROXIES", "fe80::1%eth0"),
     ]));
-    assert_eq!(
-        result.err().map(|e| e.0),
-        Some("BT_IDENTITY_TRUSTED_PROXIES contains an invalid IP or CIDR")
-    );
+    assert!(result.is_ok());
+    let network = python_ip_network("fe80::1%eth0/32").expect("scoped network");
+    let peer: std::net::IpAddr = "fe80::2".parse().unwrap();
+    assert!(network.contains(&peer));
+    assert!(python_ip("fe80::1%eth0").is_some());
+    assert!(python_ip("1.2.3.4%eth0").is_none());
 }
 
 /// test_auth.py::AuthenticationConfigTests::test_disabled_mode_must_be_explicit

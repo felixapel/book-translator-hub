@@ -2551,6 +2551,155 @@ const CONFIG_CASES: &[ConfigRow] = &[
         &[("BT_PUBLIC_ORIGIN", "https://:")],
         Err("BT_PUBLIC_ORIGIN must be one http(s) origin"),
     ),
+    // Formerly documented stricter candidate rejections; the candidate now
+    // matches the reference `urlsplit` view (leading-C0 strip, tab/CR/LF
+    // removal, IPv6 zones, vFuture hosts, unchecked reader hostnames).
+    (
+        Base::Kavita,
+        &[("BT_PUBLIC_ORIGIN", "http://[fe80::1%25eth0]")],
+        Err("reader sessions require HTTPS outside loopback development"),
+    ),
+    (
+        Base::Kavita,
+        &[("BT_PUBLIC_ORIGIN", "https://[v1.x]")],
+        Err("BT_PUBLIC_ORIGIN must contain one exact authority"),
+    ),
+    (
+        Base::Kavita,
+        &[("BT_PUBLIC_ORIGIN", "https://[::1%25eth0]")],
+        Ok(Expect {
+            origin: "https://[::1%25eth0]",
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Kavita,
+        &[("BT_PUBLIC_ORIGIN", "http://[::1%25eth0]:8385")],
+        Ok(Expect {
+            origin: "http://[::1%25eth0]:8385",
+            secure: false,
+            cookie: "bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "http://cal ibre/ajax/emailstat")],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "http://a b/ajax/emailstat")],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[(
+            "BT_READER_AUTH_URL",
+            "http://[fe80::1%25eth0]:8083/ajax/emailstat",
+        )],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[(
+            "BT_READER_AUTH_URL",
+            "http://[::1%eth0]:8083/ajax/emailstat",
+        )],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "http://[v1.x]:8083/ajax/emailstat")],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "http://cal\nibre/ajax/emailstat")],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "http://calibre\t/ajax/emailstat")],
+        Ok(Expect {
+            origin: ORIGIN,
+            secure: true,
+            cookie: "__Host-bt-session",
+            ttl: 300,
+            max_entries: 10000,
+            timeout: 2.0,
+            max_response: 262144,
+        }),
+    ),
+    (
+        Base::Cwa,
+        &[(
+            "BT_READER_AUTH_URL",
+            "http://calibre-web:8083/ajax/emailstat\n",
+        )],
+        Err("BT_READER_AUTH_URL must target exact /ajax/emailstat"),
+    ),
+    (
+        Base::Cwa,
+        &[("BT_READER_AUTH_URL", "\thttp://calibre/ajax/emailstat")],
+        Err("BT_READER_AUTH_URL must target exact /ajax/emailstat"),
+    ),
 ];
 
 #[test]
@@ -2595,123 +2744,6 @@ fn config_matrix_matches_the_frozen_reference_exactly() {
         CONFIG_CASES.len(),
         failures.join("\n")
     );
-}
-
-/// Reference-accepted or differently-worded inputs the candidate refuses at
-/// startup (documented adaptation: no tab/CR/LF, whitespace, scope-id or
-/// IPvFuture host; the candidate fails closed with the message shown). The
-/// last column is the frozen reference outcome.
-const STRICTER_CASES: &[(Base, &str, &str, &str, &str)] = &[
-    (
-        Base::Kavita,
-        "BT_PUBLIC_ORIGIN",
-        "http://[fe80::1%25eth0]",
-        "BT_PUBLIC_ORIGIN must be one http(s) origin",
-        "Err(reader sessions require HTTPS outside loopback development)",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://cal ibre/ajax/emailstat",
-        "BT_READER_AUTH_URL must target exact /ajax/emailstat",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://calibre-web:8083/ajax/emailstat\n",
-        "BT_READER_AUTH_URL is invalid",
-        "Err(BT_READER_AUTH_URL must target exact /ajax/emailstat)",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://[fe80::1%25eth0]:8083/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://[::1%eth0]:8083/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://[v1.x]:8083/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://calibre-web:8083/ajax/emailstat\n",
-        "BT_READER_AUTH_URL is invalid",
-        "Err(BT_READER_AUTH_URL must target exact /ajax/emailstat)",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://cal\nibre/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "\thttp://calibre/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "Err(BT_READER_AUTH_URL must target exact /ajax/emailstat)",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://calibre\t/ajax/emailstat",
-        "BT_READER_AUTH_URL is invalid",
-        "accepted",
-    ),
-    (
-        Base::Cwa,
-        "BT_READER_AUTH_URL",
-        "http://a b/ajax/emailstat",
-        "BT_READER_AUTH_URL must target exact /ajax/emailstat",
-        "accepted",
-    ),
-    (
-        Base::Kavita,
-        "BT_PUBLIC_ORIGIN",
-        "https://[v1.x]",
-        "BT_PUBLIC_ORIGIN must be one http(s) origin",
-        "Err(BT_PUBLIC_ORIGIN must contain one exact authority)",
-    ),
-    (
-        Base::Kavita,
-        "BT_PUBLIC_ORIGIN",
-        "https://[::1%25eth0]",
-        "BT_PUBLIC_ORIGIN must be one http(s) origin",
-        "accepted",
-    ),
-    (
-        Base::Kavita,
-        "BT_PUBLIC_ORIGIN",
-        "http://[::1%25eth0]:8385",
-        "BT_PUBLIC_ORIGIN must be one http(s) origin",
-        "accepted",
-    ),
-];
-
-#[test]
-fn documented_stricter_config_rejections_fail_closed() {
-    for (base, name, value, message, reference) in STRICTER_CASES {
-        let actual = BrokerSettings::parse(&env_with(*base, &[(name, value)]));
-        assert_eq!(
-            actual.err().map(|e| e.to_string()).as_deref(),
-            Some(*message),
-            "{name}={value:?} (reference: {reference})"
-        );
-    }
 }
 
 fn config_error(base: Base, overrides: &[(&str, &str)]) -> String {

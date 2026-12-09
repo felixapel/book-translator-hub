@@ -59,8 +59,9 @@ fn clean_origin(value: &str) -> Result<(String, bool), ConfigError> {
     let shape = ConfigError("BT_PUBLIC_ORIGIN must be one http(s) origin");
     let parts = crate::provider::urlsplit(value).map_err(|_| shape.clone())?;
     let host = parts.hostname.clone().ok_or(shape.clone())?;
-    if value.contains('[') && !matches!(python_ip(&host), Some(IpAddr::V6(_))) {
-        // Python 3.11.15 `urlsplit` rejects a bracketed non-IPv6 host.
+    if value.contains('[') && crate::proxy_config::check_bracketed_host(&host).is_err() {
+        // Python 3.11.15 `urlsplit` rejects a bracketed host that is
+        // neither an IPv6 literal (zone allowed) nor a vFuture name.
         return Err(shape);
     }
     if !matches!(parts.scheme.as_str(), "http" | "https")
