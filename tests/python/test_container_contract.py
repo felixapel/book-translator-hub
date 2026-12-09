@@ -118,6 +118,41 @@ class ContainerContractTests(unittest.TestCase):
         self.assertNotIn("USER appuser", dockerfile)
         self.assertNotIn("docker-entrypoint.sh", dockerfile)
 
+    def test_operator_image_copies_every_local_module_it_imports(self):
+        import ast
+
+        dockerfile = (ROOT / "Dockerfile.btctl").read_text()
+        copied = set()
+        for line in dockerfile.splitlines():
+            if line.startswith("COPY ") and "--from" not in line:
+                *sources, destination = line.split()[1:]
+                copied.update(sources)
+
+        def local_modules(path):
+            found = set()
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+                for name in names:
+                    candidate = ROOT / (name.replace(".", "/") + ".py")
+                    if candidate.is_file():
+                        found.add(candidate.relative_to(ROOT).as_posix())
+            return found
+
+        pending = ["btctl.py", "btctl_container.py"]
+        required = set()
+        while pending:
+            module = pending.pop()
+            if module in required:
+                continue
+            required.add(module)
+            pending.extend(local_modules(ROOT / module))
+        self.assertIn("btctl_engine_switch.py", required)
+        self.assertEqual(set(), required - copied)
+
     def test_bootstrap_smoke_shares_only_its_private_tmpdir_with_sibling_docker(self):
         smoke = (ROOT / "scripts" / "btctl-bootstrap-smoke.sh").read_text()
         self.assertIn(
