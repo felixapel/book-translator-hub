@@ -208,11 +208,6 @@ class SmokeScriptContractTests(unittest.TestCase):
                 self.assertIn('RELEASE_OPERATOR=(python3 "$RELEASE_DIR/btctl.py" --repository "$RELEASE_DIR")', source)
                 self.assertIn("--accept-candidate-engine", source)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CwaLoginTests(unittest.TestCase):
     def test_cwa_login_claims_a_numeric_user_for_a_stable_tenant(self):
         """A per-cookie tenant would lose data across every container restart."""
@@ -240,3 +235,7 @@ class CwaLoginTests(unittest.TestCase):
         self.assertEqual(requested, [f"http://app.test/fixture/login?user={tools.CWA_FIXTURE_USER}"])
         self.assertEqual(name, "session")
         self.assertEqual(_cwa_cookie_user(name, value), tools.CWA_FIXTURE_USER)
+
+
+if __name__ == "__main__":
+    unittest.main()

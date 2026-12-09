@@ -91,13 +91,21 @@ class CIContractTests(unittest.TestCase):
             source = workflow.read_text()
             with self.subTest(workflow=workflow.name):
                 job = source.split("\n  rust-audit:\n", 1)[1].split("\n  frontend:", 1)[0]
-                self.assertIn(
-                    "cargo install --locked cargo-audit --version 0.23.0", job)
+                self.assertRegex(
+                    job, r"(?m)^\s*run: cargo install --locked cargo-audit --version 0\.23\.0\s*$")
                 self.assertRegex(
                     job, r"(?m)^\s*working-directory: rust-runtime\n"
-                    r"\s*run: cargo audit\s*$")
-                self.assertNotIn("continue-on-error", job)
-                self.assertNotIn("--ignore", job)
+                    r"\s*run: cargo audit --deny yanked\s*$")
+                self.assertIn(
+                    "image: rust:1.96.1-bookworm@sha256:"
+                    "a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663", job)
+                self.assertIn("persist-credentials: false", job)
+                for weakening in ("continue-on-error", "--ignore", "if:"):
+                    self.assertNotIn(weakening, job)
+        # An audit config could ignore advisories outside the workflow.
+        for config in (".cargo/audit.toml", "rust-runtime/.cargo/audit.toml",
+                       "audit.toml", "rust-runtime/audit.toml"):
+            self.assertFalse((ROOT / config).exists(), config)
 
     def test_frontend_browser_gate_is_required(self):
         for workflow in FRONTEND_WORKFLOWS:

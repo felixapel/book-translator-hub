@@ -588,8 +588,10 @@ def _latency_tolerant(expected, actual):
     Scheduler load can only add latency, so a loaded runner may push a request
     into a slower bucket. The total must match and, at every edge, no more
     requests may finish within it than were recorded; anything that ran
-    faster than the frozen observation still fails. Returns ``actual`` with
-    the recorded histogram when the shift is tolerated.
+    faster than the frozen observation still fails. The tolerance is bounded:
+    no request may move past 5 s (``over_5000``) unless it was recorded there,
+    so a candidate that stalls translations still fails. Returns ``actual``
+    with the recorded histogram when the shift is tolerated.
     """
     try:
         recorded = expected['metrics']['translation_latency_ms_buckets']
@@ -604,18 +606,21 @@ def _latency_tolerant(expected, actual):
         observed_within += observed[bucket]
         if observed_within > recorded_within:
             return actual
-    if observed_within != recorded_within:
+    if observed_within != recorded_within or observed['over_5000'] != recorded['over_5000']:
         return actual
     return {**actual, 'metrics': {**actual['metrics'], 'translation_latency_ms_buckets': recorded}}
 
 
 def _compare(name, expected, actual):
-    actual = [_latency_tolerant(e, a) for e, a in zip(expected, actual)] + actual[len(expected):]
-    if expected != actual:
-        for index, (e, a) in enumerate(zip(expected, actual)):
+    tolerated = [_latency_tolerant(e, a) for e, a in zip(expected, actual)] + actual[len(expected):]
+    if expected != tolerated:
+        for index, (e, a) in enumerate(zip(expected, tolerated)):
             if e != a:
+                # Report the observation as measured, not with the histogram
+                # substituted, so a latency shift is visible next to the real
+                # difference.
                 raise AssertionError(f'{name} step {index}:\nexpected {json.dumps(e, ensure_ascii=False)[:3000]}'
-                                     f'\nactual   {json.dumps(a, ensure_ascii=False)[:3000]}')
+                                     f'\nactual   {json.dumps(actual[index], ensure_ascii=False)[:3000]}')
         raise AssertionError(f'{name}: observation count differs')
 
 

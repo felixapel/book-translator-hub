@@ -13,7 +13,32 @@ class LatencyBucketComparison(unittest.TestCase):
     def test_a_request_slowed_by_runner_load_still_matches(self):
         # Run 9216: one of three requests recorded in up_to_250 landed in up_to_5000.
         _compare('s', [metrics(up_to_250=3)], [metrics(up_to_250=2, up_to_5000=1)])
-        _compare('s', [metrics(up_to_250=1, up_to_2500=2)], [metrics(up_to_2500=2, over_5000=1)])
+        _compare('s', [metrics(up_to_250=1, up_to_2500=2)], [metrics(up_to_2500=2, up_to_5000=1)])
+
+    def test_a_request_pushed_past_five_seconds_fails(self):
+        # Bounded tolerance: a stalled candidate must not pass as "runner load".
+        with self.assertRaisesRegex(AssertionError, 's step 0'):
+            _compare('s', [metrics(up_to_250=3)], [metrics(over_5000=3)])
+        with self.assertRaisesRegex(AssertionError, 's step 0'):
+            _compare('s', [metrics(up_to_250=3)], [metrics(up_to_250=2, over_5000=1)])
+        _compare('s', [metrics(up_to_250=1, over_5000=1)], [metrics(up_to_5000=1, over_5000=1)])
+
+    def test_a_failure_reports_the_measured_histogram(self):
+        actual = metrics(up_to_250=2, up_to_5000=1)
+        actual['metrics']['cache_hits'] = 2
+        with self.assertRaises(AssertionError) as raised:
+            _compare('s', [metrics(up_to_250=3)], [actual])
+        self.assertIn('"up_to_5000": 1', str(raised.exception).split('actual', 1)[1])
+
+    def test_unexpected_histogram_shapes_are_compared_exactly(self):
+        missing_key = metrics(up_to_250=3)
+        del missing_key['metrics']['translation_latency_ms_buckets']['over_5000']
+        extra_key = metrics(up_to_250=2, up_to_500=1)
+        extra_key['metrics']['translation_latency_ms_buckets']['up_to_100'] = 0
+        no_metrics = {'status': 200}
+        for actual in (missing_key, extra_key, no_metrics):
+            with self.subTest(actual=actual), self.assertRaisesRegex(AssertionError, 's step 0'):
+                _compare('s', [metrics(up_to_250=3)], [actual])
 
     def test_a_request_faster_than_recorded_fails(self):
         with self.assertRaisesRegex(AssertionError, 's step 0'):

@@ -122,11 +122,25 @@ class ContainerContractTests(unittest.TestCase):
         import ast
 
         dockerfile = (ROOT / "Dockerfile.btctl").read_text()
-        copied = set()
+        destinations = {}
         for line in dockerfile.splitlines():
             if line.startswith("COPY ") and "--from" not in line:
                 *sources, destination = line.split()[1:]
-                copied.update(sources)
+                for source in sources:
+                    destinations[source] = destination
+
+        def candidates(path, node, name):
+            """Files an import may load: absolute from the root, relative to
+            the importing package, or a bare sibling when run as a script."""
+            here = path.parent
+            if isinstance(node, ast.ImportFrom) and node.level:
+                base = here
+                for _ in range(node.level - 1):
+                    base = base.parent
+                yield base / (name.replace(".", "/") + ".py")
+                return
+            yield ROOT / (name.replace(".", "/") + ".py")
+            yield here / (name.replace(".", "/") + ".py")
 
         def local_modules(path):
             found = set()
@@ -134,12 +148,15 @@ class ContainerContractTests(unittest.TestCase):
                 names = []
                 if isinstance(node, ast.Import):
                     names = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                    names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    module = node.module or ""
+                    names = [module] if module else []
+                    names += [f"{module}.{alias.name}" if module else alias.name
+                              for alias in node.names]
                 for name in names:
-                    candidate = ROOT / (name.replace(".", "/") + ".py")
-                    if candidate.is_file():
-                        found.add(candidate.relative_to(ROOT).as_posix())
+                    for candidate in candidates(path, node, name):
+                        if candidate.is_file():
+                            found.add(candidate.resolve().relative_to(ROOT).as_posix())
             return found
 
         pending = ["btctl.py", "btctl_container.py"]
@@ -151,7 +168,13 @@ class ContainerContractTests(unittest.TestCase):
             required.add(module)
             pending.extend(local_modules(ROOT / module))
         self.assertIn("btctl_engine_switch.py", required)
-        self.assertEqual(set(), required - copied)
+        self.assertIn("proxy/edge_trust.py", required)
+        self.assertEqual(set(), required - set(destinations))
+        for module in sorted(required):
+            folder = Path(module).parent.as_posix()
+            expected = "./" if folder == "." else f"./{folder}/"
+            with self.subTest(module=module):
+                self.assertEqual(destinations[module], expected)
 
     def test_bootstrap_smoke_shares_only_its_private_tmpdir_with_sibling_docker(self):
         smoke = (ROOT / "scripts" / "btctl-bootstrap-smoke.sh").read_text()
