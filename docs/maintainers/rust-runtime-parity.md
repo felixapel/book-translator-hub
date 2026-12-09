@@ -274,22 +274,38 @@ Notes on the classes:
   vetted per attempt in Rust and at startup in Python by design.
 - Non-ASCII (IDNA) and zoned hosts sit outside this pure-function
   comparison (custom-endpoint DNS is stubbed here and transport is not
-  exercised); the transport now follows the reference stack step by step.
-  DNS lookups encode the host with CPython's stdlib `idna` codec
-  (IDNA2003 nameprep, as `socket.getaddrinfo` does), while the DNS node,
-  TLS SNI and `Host` header use urllib3's IDNA2008 strict encoding, so
-  `faß.example` resolves as `fass.example` but goes on the wire as
-  `xn--fa-hia.example`. A reader auth URL with an IDNA host therefore
-  connects on both sides. A custom endpoint with a non-ASCII host is
-  vetted but then fails the pinned-host check on both sides ("custom
-  endpoint host differs from pinned resolution"), because the
-  reference compares the punycode wire host with the raw hostname; the
-  same holds for `%25`-zoned literals, which are vetted by `is_global`
-  without DNS, as `ipaddress` does. Zoned hosts follow urllib3's IPv6
-  and zone-id rules: the connection keeps the scope id, the `Host`
-  header drops the zone as `http.client` does, and only scoped IPv6
-  literals re-resolve before a pinned connect. An unresolvable
-  custom-endpoint hostname now reports Python's distinct
+  exercised); the transport follows the reference stack step by step.
+  Configuration validation still uses the `urlsplit` view (the vetting
+  identity, including per-attempt custom-endpoint DNS vetting and
+  pinning), but `Endpoint` also carries the original configured URL and
+  the transport derives the wire authority from it exactly as the
+  reference does: `requests` `prepare_url` (leading-whitespace strip,
+  the non-HTTP early return, first `parse_url`, the IDNA and
+  `*`/`.`-label rules, netloc reconstruction with a zero port dropped,
+  `requote_uri`), then urllib3 `parse_url` on the prepared URL and
+  pool host normalisation. DNS lookups encode the host with CPython's
+  stdlib `idna` codec (IDNA2003 nameprep, as `socket.getaddrinfo`
+  does), while the DNS node, TLS SNI and `Host` header use the derived
+  pool host (urllib3 IDNA2008 strict per label), so `faß.example`
+  resolves as `fass.example` but goes on the wire as
+  `xn--fa-hia.example`. Spellings `urlsplit` accepts but the wire
+  stack rejects — a tab/CR/LF in the host, a bracketed vFuture name
+  (`[v1.fe80]`), a non-ASCII label the strict encoder rejects after
+  lowering (the Kelvin-sign case), a `*`- or `.`-led host — fail
+  definitively as `InvalidURL` before DNS; a leading C0 control skips
+  `requests` preparation and fails the pool parse as a `ValueError`
+  (definitive, but fallback-eligible, as in the reference). A custom
+  endpoint with a non-ASCII host is vetted but then fails the
+  pinned-host check on both sides ("custom endpoint host differs from
+  pinned resolution"), because the reference compares the punycode
+  pool host with the raw `urlsplit` hostname; the same holds for
+  `%25`-zoned literals, vetted by `is_global` without DNS, as
+  `ipaddress` does. Zoned hosts follow urllib3's IPv6 and zone-id
+  rules: the `Host` header drops the zone as `http.client` does, a
+  pinned scoped literal keeps its scope into the connect, and an
+  unpinned scoped literal drops it (`item[4][0]` in `deadline_http`),
+  so the connect fails as a connection error. An unresolvable
+  custom-endpoint hostname reports Python's distinct
   `upstream DNS failed` (or the timeout/capacity variant) instead of
   the non-public-address message; Python raises it as an import-time
   traceback (exit 1) where the candidate exits 78 with the same
@@ -297,12 +313,24 @@ Notes on the classes:
   encoder tables are generated from the reference interpreter by
   `tools/parity/gen_idna_tables.py` (stringprep and NFKC decompositions
   from Unicode 3.2, `idna` 3.18 data and Unicode 14 properties from
-  CPython 3.11.15), and an exhaustive sweep over every scalar value,
-  context forms and 300,000 random hosts finds no IDNA2003 difference.
-  Two residues remain: a bare `@` host normalises to `""` in urllib3
-  and to no host in the candidate (both then reject it), and rustls
-  cannot send an IP-literal SNI, so a scoped HTTPS host goes without SNI
-  where OpenSSL sends `fe80::1%eth0` verbatim.
+  CPython 3.11.15). A production-composition sweep (every scalar in
+  wire and IDNA2003 positions, context forms and 300,000 random hosts;
+  Rust fed the original URL, oracle `prepare_url` + `parse_url` + pool
+  normalisation) found 657 reachable wire-host mismatches before this
+  derivation and none after, on 4,665,353 cases with no IDNA2003
+  difference in either state; the only after-state accepts beyond the
+  oracle are 545 hosts `urlsplit` already rejects at configuration
+  time, which never reach the transport. The Rust regeneration test
+  fails when `BT_REQUIRE_DIFFERENTIAL=1` is set without a reference
+  interpreter, but no CI job currently runs it under that flag: the
+  `rust-candidate` job lacks the pinned interpreter and the
+  differential step runs only the Python unittest, so covering it
+  needs a CI change (run the built test binary's table test in the
+  pinned-interpreter container with `BT_IDNA_REF_PYTHON` pointing at
+  its venv, or run `gen_idna_tables.py --check` there directly).
+  One residue remains: rustls cannot send an IP-literal SNI, so a
+  scoped HTTPS host goes without SNI where OpenSSL sends
+  `fe80::1%eth0` verbatim.
 - Cookie payload classes are fixed and no longer diverge: the
   candidate parser accepts exactly what Python `json.loads` accepts
   on the bounded payload (the first run had 318

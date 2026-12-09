@@ -313,6 +313,7 @@ impl From<TransportError> for Failure {
                 transport: false,
                 retry_after: None,
             },
+            TransportError::LocationValue => Self::Value,
         }
     }
 }
@@ -510,6 +511,8 @@ impl Translator {
         pinned: Option<&[IpAddr]>,
     ) -> Result<UpstreamResponse, Failure> {
         let wire = completion_request(p, user, system, max_tokens, stream);
+        // `PreparedRequest.prepare` validates the URL before headers.
+        transport::validate_wire_url(&p.spec.endpoint)?;
         for (_, value) in &wire.headers {
             match header_value_check(value) {
                 Ok(()) => {}
@@ -1600,6 +1603,24 @@ mod behavior_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_url_failures_keep_the_reference_classes() {
+        // `InvalidURL` is a definitive `RequestException`; a pool
+        // `LocationParseError` after the `requests` early return is a
+        // `ValueError` (definitive but fallback-eligible).
+        assert!(matches!(
+            Failure::from(TransportError::InvalidUrl),
+            Failure::Request {
+                transport: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Failure::from(TransportError::LocationValue),
+            Failure::Value
+        ));
+    }
 
     #[test]
     fn segment_envelope_is_fail_closed() {

@@ -49,6 +49,10 @@ pub enum TransportError {
     /// The URL host cannot be prepared by the reference HTTP stack
     /// (`requests.exceptions.InvalidURL` from urllib3's host parsing).
     InvalidUrl,
+    /// urllib3 `LocationParseError` escaping after `requests` skipped
+    /// URL preparation (non-HTTP prefix): a `ValueError` in the
+    /// reference retry policy, definitive but fallback-eligible.
+    LocationValue,
 }
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -63,7 +67,10 @@ pub enum Scheme {
     Https,
 }
 
-/// One validated provider URL. `host` is the URL hostname without brackets.
+/// One validated provider URL. `host` is the `urlsplit` hostname without
+/// brackets (the vetting identity); `url` is the original configured URL
+/// verbatim, from which the transport derives the wire authority exactly
+/// as `requests` + urllib3 do (see `wire_authority_from_url`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     pub scheme: Scheme,
@@ -72,10 +79,44 @@ pub struct Endpoint {
     pub path: String,
     /// Host header value as the reference HTTP stack renders it.
     pub authority: String,
+    /// The original configured URL these fields were validated from.
+    pub url: String,
 }
 
 impl Endpoint {
     pub fn new(scheme: Scheme, host: &str, explicit_port: Option<u16>, path: &str) -> Self {
+        let bracketed = if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let port_suffix = match explicit_port {
+            Some(port) => format!(":{port}"),
+            None => String::new(),
+        };
+        let path_part = if path.is_empty() || path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("/{path}")
+        };
+        let scheme_text = if scheme == Scheme::Https {
+            "https"
+        } else {
+            "http"
+        };
+        let url = format!("{scheme_text}://{bracketed}{port_suffix}{path_part}");
+        Self::new_with_url(scheme, host, explicit_port, path, &url)
+    }
+
+    /// An endpoint validated from `url`, carried verbatim to the wire
+    /// derivation. `host`/`port`/`path` are the `urlsplit` view of it.
+    pub fn new_with_url(
+        scheme: Scheme,
+        host: &str,
+        explicit_port: Option<u16>,
+        path: &str,
+        url: &str,
+    ) -> Self {
         let default = if scheme == Scheme::Https { 443 } else { 80 };
         let port = explicit_port.unwrap_or(default);
         let bracketed = if host.contains(':') {
@@ -94,6 +135,7 @@ impl Endpoint {
             port,
             path: path.to_owned(),
             authority,
+            url: url.to_owned(),
         }
     }
 }
@@ -572,26 +614,30 @@ async fn exchange(
         resolver,
     } = request;
     budget.ensure_active().map_err(TransportError::Budget)?;
-    // The reference prepares the URL (urllib3 `_normalize_host`, the `idna`
-    // package per label) before any DNS or connect step; the resulting pool
-    // host drives resolution, TLS and the Host header.
-    let wire_host = wire_host_encode(&endpoint.host).ok_or(TransportError::InvalidUrl)?;
+    // The reference prepares the original URL (`requests` `prepare_url`,
+    // then urllib3 `parse_url` and pool host normalisation) before any
+    // DNS or connect step; the resulting pool host drives resolution,
+    // TLS and the Host header. Vetting above used the `urlsplit` hostname.
+    let wire = wire_authority_from_url(&endpoint.url)?;
+    let wire_host = &wire.host;
     if pinned.is_some()
-        && crate::persistence::casefold(&wire_host) != crate::persistence::casefold(&endpoint.host)
+        && crate::persistence::casefold(wire_host) != crate::persistence::casefold(&endpoint.host)
     {
-        // `deadline_http` pinned path: the pool host must casefold-match the
-        // urlsplit hostname the addresses were vetted for. Any host the
-        // IDNA2008 wire encoding rewrites (punycode, `%25` unquoting) fails
-        // here with a connection error, exactly as in the reference.
+        // `deadline_http` pinned path: the pool host (`_dns_host`) must
+        // casefold-match the urlsplit hostname the addresses were vetted
+        // for. Any host the IDNA2008 wire encoding rewrites (punycode,
+        // `%25` unquoting) fails here with a connection error, exactly
+        // as in the reference.
         return Err(TransportError::Connect);
     }
     // Scoped IPv6 literals (the only wire hosts with both ':' and '%'
-    // after wire validation) carry their zone into the connect: the
-    // reference re-resolves the scoped address string through
-    // getaddrinfo on every connect path, pinned or not, so an unknown
-    // zone fails here and the interface index is honoured. Every other
-    // host connects straight to the pinned (or freshly resolved)
-    // addresses, percent escapes included.
+    // after wire validation) keep their zone only on the pinned path:
+    // the vetted address strings carry the scope into `create_connection`.
+    // The unpinned paths (`deadline_http` provider/authority branches)
+    // keep only `item[4][0]`, dropping the scope id, so the connect
+    // fails EINVAL for a link-local literal. Every other host connects
+    // straight to the pinned (or freshly resolved) addresses, percent
+    // escapes included.
     let scoped = wire_host.contains(':') && wire_host.contains('%');
     let resolve_err = |e: ResolveError| match e {
         ResolveError::Budget(b) => TransportError::Budget(b),
@@ -599,46 +645,36 @@ async fn exchange(
     };
     let targets: Vec<SocketAddr> = match pinned {
         Some(_) if scoped => dedupe_socket_addrs(
-            &bounded_resolve_socket_addrs(&wire_host, endpoint.port, Some(budget), resolver)
+            &bounded_resolve_socket_addrs(wire_host, wire.port, Some(budget), resolver)
                 .await
                 .map_err(resolve_err)?,
         ),
         Some(pinned) => pinned
             .iter()
-            .map(|ip| SocketAddr::new(*ip, endpoint.port))
+            .map(|ip| SocketAddr::new(*ip, wire.port))
             .collect(),
         None => match wire_host.parse::<IpAddr>() {
-            Ok(ip) => vec![SocketAddr::new(ip, endpoint.port)],
-            Err(_) => dedupe_socket_addrs(
-                &bounded_resolve_socket_addrs(&wire_host, endpoint.port, Some(budget), resolver)
-                    .await
-                    .map_err(resolve_err)?,
-            ),
+            Ok(ip) => vec![SocketAddr::new(ip, wire.port)],
+            Err(_) => {
+                let resolved =
+                    bounded_resolve_socket_addrs(wire_host, wire.port, Some(budget), resolver)
+                        .await
+                        .map_err(resolve_err)?;
+                if scoped {
+                    // Mirror `item[4][0]`: connect to the bare address.
+                    drop_socket_scopes(&resolved)
+                } else {
+                    dedupe_socket_addrs(&resolved)
+                }
+            }
         },
     };
     let tcp = connect_any(&targets, timeout, budget).await?;
     let io = DeadlineIo::new(tcp, budget.clone(), timeout);
-    let stream: Box<dyn Stream> = match endpoint.scheme {
+    let stream: Box<dyn Stream> = match wire.scheme {
         Scheme::Http => Box::new(io),
         Scheme::Https => {
-            // Certificate/SNI name is the pool host without trailing dots
-            // (`HTTPConnection.host` strips them in the reference).
-            let host = wire_host.trim_end_matches('.');
-            // Scoped IPv6: OpenSSL sends the zone-bearing literal verbatim
-            // as SNI (`fe80::1%eth0`, verified by packet capture), but
-            // rustls cannot express an IP-literal SNI at all -- an
-            // `IpAddress` ServerName sends none, exactly as it does for
-            // the unscoped literal, where OpenSSL also sends none.
-            // Stripping the zone is the closest rustls allows; the
-            // certificate still verifies against the address.
-            let host = if host.contains(':') {
-                match host.split_once('%') {
-                    Some((addr, _)) => addr,
-                    None => host,
-                }
-            } else {
-                host
-            };
+            let host = tls_name_host(wire_host);
             let name = rustls::pki_types::ServerName::try_from(host.to_owned())
                 .map_err(|_| TransportError::Tls)?;
             let tls = TlsConnector::from(tls)
@@ -657,7 +693,10 @@ async fn exchange(
     let mut builder = Request::builder()
         .method(method)
         .uri(endpoint.path.as_str())
-        .header(HOST, wire_authority(&wire_host, endpoint).as_str());
+        .header(
+            HOST,
+            wire_authority(wire_host, wire.scheme, wire.port).as_str(),
+        );
     for (name, value) in leading {
         builder = builder.header(HeaderName::from_static(name), value.as_str());
     }
@@ -690,6 +729,17 @@ async fn exchange(
     })
 }
 
+/// `item[4][0]` for a resolved scoped literal: the bare address with
+/// no scope id, first-seen order.
+fn drop_socket_scopes(addresses: &[SocketAddr]) -> Vec<SocketAddr> {
+    dedupe_socket_addrs(
+        &addresses
+            .iter()
+            .map(|addr| SocketAddr::new(addr.ip(), addr.port()))
+            .collect::<Vec<_>>(),
+    )
+}
+
 /// First-seen order, as `dict.fromkeys` in the reference.
 fn dedupe_socket_addrs(addresses: &[SocketAddr]) -> Vec<SocketAddr> {
     let mut seen: Vec<SocketAddr> = Vec::with_capacity(addresses.len());
@@ -712,36 +762,39 @@ pub fn dedupe(addresses: &[IpAddr]) -> Vec<IpAddr> {
     seen
 }
 
+/// Certificate/SNI name for the wire host: pool host without trailing
+/// dots (`HTTPConnection.host` strips them in the reference), with the
+/// zone dropped for a colon-bearing literal. Scoped IPv6: OpenSSL sends
+/// the zone-bearing literal verbatim as SNI (`fe80::1%eth0`, verified by
+/// packet capture), but rustls cannot express an IP-literal SNI at all --
+/// an `IpAddress` ServerName sends none, exactly as it does for the
+/// unscoped literal, where OpenSSL also sends none. Stripping the zone
+/// is the closest rustls allows; the certificate still verifies against
+/// the address.
+fn tls_name_host(wire_host: &str) -> &str {
+    let host = wire_host.trim_end_matches('.');
+    if host.contains(':') {
+        host.split_once('%').map_or(host, |(addr, _)| addr)
+    } else {
+        host
+    }
+}
+
 /// Host header value for the wire host: pool host without trailing dots,
 /// bracketed when it contains a colon, `:port` only for a non-default port
 /// (`http.client` rendering in the reference).
-fn wire_authority(wire_host: &str, endpoint: &Endpoint) -> String {
-    let host = wire_host.trim_end_matches('.');
-    // `http.client` drops the zone from the Host header of a scoped IPv6
-    // literal (`[fe80::1%eth0]` is sent as `[fe80::1]`:8083); hosts
-    // without a colon keep their percent escapes verbatim.
-    let host = if host.contains(':') {
-        match host.split_once('%') {
-            Some((addr, _)) => addr,
-            None => host,
-        }
-    } else {
-        host
-    };
+fn wire_authority(wire_host: &str, scheme: Scheme, port: u16) -> String {
+    let host = tls_name_host(wire_host);
     let bracketed = if host.contains(':') {
         format!("[{host}]")
     } else {
         host.to_owned()
     };
-    let default = if endpoint.scheme == Scheme::Https {
-        443
-    } else {
-        80
-    };
-    if endpoint.port == default {
+    let default = if scheme == Scheme::Https { 443 } else { 80 };
+    if port == default {
         bracketed
     } else {
-        format!("{bracketed}:{}", endpoint.port)
+        format!("{bracketed}:{port}")
     }
 }
 
@@ -15585,22 +15638,46 @@ fn expand_decomp(text: &str, table: &[(u32, &str)]) -> Vec<u32> {
     out
 }
 
-/// Canonical ordering by Unicode 14 combining class.
+/// Canonical ordering by Unicode 14 combining class: a stable counting
+/// sort by class within each run between starters (ccc 0), which is the
+/// order insertion bubbling produces, without its quadratic worst case
+/// on long hostile combining sequences.
 fn canonical_order(cps: &mut [u32]) {
-    for i in 1..cps.len() {
-        let cc = ccc14(cps[i]);
-        if cc == 0 {
+    if cps.len() < 2 {
+        return;
+    }
+    let classes: Vec<u8> = cps.iter().map(|&cp| ccc14(cp)).collect();
+    let mut start = 0;
+    while start < cps.len() {
+        if classes[start] == 0 {
+            start += 1;
             continue;
         }
-        let mut j = i;
-        while j > 0 {
-            let prev = ccc14(cps[j - 1]);
-            if prev == 0 || prev <= cc {
-                break;
-            }
-            cps.swap(j - 1, j);
-            j -= 1;
+        let mut end = start + 1;
+        while end < cps.len() && classes[end] != 0 {
+            end += 1;
         }
+        if end - start > 1 {
+            let mut counts = [0usize; 256];
+            for &cc in &classes[start..end] {
+                counts[cc as usize] += 1;
+            }
+            let mut offsets = [0usize; 256];
+            let mut acc = 0usize;
+            for (cc, count) in counts.iter().enumerate() {
+                offsets[cc] = acc;
+                acc += count;
+            }
+            let mut ordered = vec![0u32; end - start];
+            let mut placed_at = offsets;
+            for index in start..end {
+                let cc = classes[index] as usize;
+                ordered[placed_at[cc]] = cps[index];
+                placed_at[cc] += 1;
+            }
+            cps[start..end].copy_from_slice(&ordered);
+        }
+        start = end;
     }
 }
 
@@ -15999,7 +16076,7 @@ fn valid_zone_content(content: &str) -> bool {
                 return false;
             }
             i += 3;
-        } else if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'\\' | b'-' | b'~') {
+        } else if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'~') {
             i += 1;
         } else {
             return false;
@@ -16022,106 +16099,520 @@ fn idna_encode_label(label: &str) -> Option<String> {
     }
 }
 
-/// urllib3 `_normalize_host` for an unbracketed host: the pool/`_dns_host`
-/// value the reference resolves, presents in TLS, and sends as Host.
-fn wire_host_encode(host: &str) -> Option<String> {
-    if host.chars().any(|c| (c as u32) <= 0x20 || c == '\u{7f}') {
-        return None;
+/// The pool (`_dns_host`) authority the reference stack derives from
+/// the original configured URL: `requests` `prepare_url` (its
+/// `parse_url`, IDNA and label rules, netloc reconstruction and
+/// `requote_uri`), then urllib3 `parse_url` on the prepared URL and
+/// pool host normalisation. Failures in the first stage are
+/// `InvalidURL`; a failure only the second parse can see (the
+/// `requests` early return for non-HTTP prefixes) is `LocationValue`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct WireAuthority {
+    host: String,
+    port: u16,
+    scheme: Scheme,
+}
+
+pub(crate) fn validate_wire_url(endpoint: &Endpoint) -> Result<(), TransportError> {
+    wire_authority_from_url(&endpoint.url).map(|_| ())
+}
+
+fn wire_authority_from_url(original: &str) -> Result<WireAuthority, TransportError> {
+    // `prepare_url`: `url.lstrip()`, then no preparation at all when the
+    // URL has a colon and does not start with "http" after lowering.
+    let lstripped = original.trim_start_matches(crate::persistence::python_whitespace);
+    if lstripped.contains(':') && !crate::persistence::python_lower(lstripped).starts_with("http") {
+        return wire_from_prepared(lstripped, true);
     }
-    // urllib3 re-parses the whole URL: userinfo ends at the last `@`, and
-    // the netloc ends at the first `\`, `/`, `?` or `#`. (Only `\` is
-    // reachable in a urlsplit hostname; the rest is cut here as the
-    // reference's URL parser would.)
-    // An `@` after a colon is inside the bracketed literal for urllib3
-    // (its zone/address patterns admit no `@`), which rejects the host;
-    // only `@` before any colon can separate userinfo.
-    if let Some(at) = host.rfind('@')
-        && host[..at].contains(':')
-    {
-        return None;
-    }
-    let host = match host.rfind('@') {
-        Some(at) => &host[at + 1..],
-        None => host,
+    let parsed1 = parse_url_urllib3(lstripped).map_err(|_| TransportError::InvalidUrl)?;
+    let scheme1 = parsed1.scheme.clone().ok_or(TransportError::InvalidUrl)?;
+    let host1 = parsed1
+        .host
+        .clone()
+        .filter(|h| !h.is_empty())
+        .ok_or(TransportError::InvalidUrl)?;
+    let host1 = if !host1.is_ascii() {
+        uts46_encode_host(&host1).ok_or(TransportError::InvalidUrl)?
+    } else if host1.starts_with('*') || host1.starts_with('.') {
+        return Err(TransportError::InvalidUrl);
+    } else {
+        host1
     };
-    // A colon-bearing host reaches the reference parser as a bracketed
-    // IPv6 literal: urllib3 accepts only the `_IPV6_ADDRZ_RE` form
-    // (address matching `_IPV6_PAT`, optional `_ZONE_ID_PAT` zone), and
-    // URL delimiters can only truncate that form into one urllib3
-    // rejects, so the untruncated host is validated here.
-    if host.contains(':') {
-        if host
-            .chars()
-            .any(|c| matches!(c, '\\' | '[' | ']' | '/' | '?' | '#'))
-        {
-            return None;
-        }
-        // IPv6 branch: zone ids have the `%25` separator unquoted.
-        let (addr, rest) = match host.split_once('%') {
-            None => (host, None),
-            Some((addr, _)) => (addr, Some(&host[addr.len()..])),
+    // Reconstruct the netloc as `prepare_url` does (a zero port drops
+    // out), requote it, and let the second parse see a terminated
+    // authority. Path/query/fragment cannot affect the authority split
+    // once the netloc is requoted, so they are not modelled; the
+    // userinfo is encoded exactly as `parse_url` encodes it, because
+    // raw auth bytes reaching `requote_uri` would change its fallback.
+    let mut netloc = String::new();
+    if let Some(auth) = &parsed1.auth {
+        netloc.push_str(auth);
+        netloc.push('@');
+    }
+    netloc.push_str(&host1);
+    if let Some(port) = parsed1.port
+        && port != 0
+    {
+        netloc.push_str(&format!(":{port}"));
+    }
+    let prepared = format!("{scheme1}://{}/", requote_netloc(&netloc));
+    wire_from_prepared(&prepared, false)
+}
+
+fn wire_from_prepared(url: &str, location_value: bool) -> Result<WireAuthority, TransportError> {
+    let error = if location_value {
+        TransportError::LocationValue
+    } else {
+        TransportError::InvalidUrl
+    };
+    let parsed = parse_url_urllib3(url).map_err(|_| error.clone())?;
+    let host_raw = parsed
+        .host
+        .clone()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| error.clone())?;
+    let host =
+        pool_normalize_host(&host_raw, parsed.scheme.as_deref()).ok_or_else(|| error.clone())?;
+    if host.is_empty() {
+        return Err(error);
+    }
+    let (scheme, default_port) = match parsed.scheme.as_deref() {
+        Some("https") => (Scheme::Https, 443),
+        _ => (Scheme::Http, 80),
+    };
+    Ok(WireAuthority {
+        host,
+        port: parsed.port.unwrap_or(default_port) as u16,
+        scheme,
+    })
+}
+
+/// `requests` `_get_idna_encoded_host`: `idna.encode(host, uts46=True)`.
+/// For http/https this branch is unreachable (the first `parse_url`
+/// already ASCII-fies the host or raises) and configuration rejects
+/// every other scheme before the transport; mirror it with the strict
+/// encoder on the lowercased host.
+fn uts46_encode_host(host: &str) -> Option<String> {
+    idna2008_encode(&crate::persistence::python_lower(host))
+}
+
+struct ParsedUrl {
+    scheme: Option<String>,
+    auth: Option<String>,
+    host: Option<String>,
+    port: Option<u32>,
+}
+
+/// urllib3 `parse_url` authority handling (2.8.0): URI splitting, the
+/// `_HOST_PORT_RE` host/port validation and `_normalize_host`. Path,
+/// query and fragment normalisation is omitted: it cannot change the
+/// authority derived from the URL.
+fn parse_url_urllib3(url: &str) -> Result<ParsedUrl, ()> {
+    if url.is_empty() {
+        return Ok(ParsedUrl {
+            scheme: None,
+            auth: None,
+            host: None,
+            port: None,
+        });
+    }
+    let prepended;
+    let work_url: &str = if scheme_re_matches(url) {
+        url
+    } else {
+        prepended = format!("//{url}");
+        &prepended
+    };
+    let (scheme_raw, authority, _path, _query, _fragment) = split_uri(work_url);
+    let scheme = scheme_raw.map(|s| crate::persistence::python_lower(&s));
+    let normalize_uri = scheme.is_none() || matches!(scheme.as_deref(), Some("http" | "https"));
+    let mut auth = None;
+    let mut host_raw = None;
+    let mut port = None;
+    if let Some(authority) = authority.filter(|a| !a.is_empty()) {
+        let (auth_raw, host_port) = match authority.rfind('@') {
+            Some(at) => (
+                Some(authority[..at].to_owned()),
+                authority[at + 1..].to_owned(),
+            ),
+            None => (None, authority.clone()),
         };
-        if !valid_ipv6_pat(addr) {
-            return None;
+        auth = auth_raw.filter(|a| !a.is_empty());
+        if normalize_uri && let Some(raw_auth) = auth.take() {
+            auth = Some(encode_userinfo(&raw_auth));
         }
-        return match rest {
-            None => Some(crate::persistence::python_lower(host)),
-            Some(rest) => {
-                if !valid_zone_id(rest) {
-                    return None;
+        let (host, port_text) = match_host_port(&host_port).ok_or(())?;
+        host_raw = Some(host);
+        port = match port_text {
+            None => None,
+            Some(digits) => {
+                let value: u32 = digits.parse().map_err(|_| ())?;
+                if value > 65535 {
+                    return Err(());
                 }
-                let content = if rest.starts_with("%25") && rest != "%25" {
-                    &rest[3..]
-                } else {
-                    &rest[1..]
-                };
-                let zoned = encode_invalid_chars(content)?;
-                Some(format!(
-                    "{}%{}",
-                    crate::persistence::python_lower(addr),
-                    zoned
-                ))
+                Some(value)
             }
         };
     }
-    if host.contains('[') || host.contains(']') {
-        return None;
-    }
-    let host = match host.find(['\\', '#', '/', '?']) {
-        Some(end) => &host[..end],
-        None => host,
+    let host = match host_raw {
+        None => None,
+        Some(host) => Some(normalize_host_urllib3(&host, scheme.as_deref()).ok_or(())?),
     };
-    if host.is_empty() {
-        return None;
-    }
-    if ipv4_loose(host) {
-        return Some(host.to_owned());
-    }
-    let lowered_host;
-    let prepared: &str = if host.contains('%') {
-        lowered_host = percent_normalize_host(host)?;
-        &lowered_host
-    } else {
-        host
-    };
-    let mut out = String::with_capacity(prepared.len());
-    for (i, label) in prepared.split('.').enumerate() {
-        if i > 0 {
-            out.push('.');
-        }
-        out.push_str(&idna_encode_label(label)?);
-    }
-    Some(out)
+    Ok(ParsedUrl {
+        scheme,
+        auth,
+        host,
+        port,
+    })
 }
 
-/// `idna._combining_class(...) == 9` (virama check): the idna package
-/// consults Unicode 14 `unicodedata.combining`, and a predecessor with
-/// combining class 0 and no Unicode 14 name raises there, which rejects
-/// the label. `U14_NO_NAME_CCC0` is exactly that raise set (restricted
-/// to codepoints that can precede a joiner in a surviving label).
-fn prev_is_virama(ch: char) -> bool {
+/// urllib3 `_SCHEME_RE` (`^(?:[a-zA-Z][a-zA-Z0-9+-]*:|/)`) at the start.
+fn scheme_re_matches(url: &str) -> bool {
+    if url.starts_with('/') {
+        return true;
+    }
+    let mut chars = url.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    for c in chars {
+        if c == ':' {
+            return true;
+        }
+        if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-')) {
+            return false;
+        }
+    }
+    false
+}
+
+/// urllib3 `_URI_RE` groups: scheme, authority, path, query, fragment.
+fn split_uri(
+    url: &str,
+) -> (
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<String>,
+) {
+    let mut scheme = None;
+    let mut rest = url;
+    let mut chars = url.char_indices();
+    if let Some((_, first)) = chars.next()
+        && first.is_ascii_alphabetic()
+    {
+        let mut end = url.len();
+        for (index, c) in chars {
+            if c == ':' {
+                end = index;
+                break;
+            }
+            if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+                end = usize::MAX;
+                break;
+            }
+            end = index + c.len_utf8();
+        }
+        if end != usize::MAX && url[end..].starts_with(':') {
+            scheme = Some(url[..end].to_owned());
+            rest = &url[end + 1..];
+        }
+    }
+    let (authority, remainder) = match rest.strip_prefix("//") {
+        Some(after) => {
+            let end = after.find(['\\', '/', '?', '#']).unwrap_or(after.len());
+            (Some(after[..end].to_owned()), &after[end..])
+        }
+        None => (None, rest),
+    };
+    let (before_fragment, fragment) = match remainder.split_once('#') {
+        Some((before, fragment)) => (before, Some(fragment.to_owned())),
+        None => (remainder, None),
+    };
+    let (path, query) = match before_fragment.split_once('?') {
+        Some((path, query)) => (path.to_owned(), Some(query.to_owned())),
+        None => (before_fragment.to_owned(), None),
+    };
+    (scheme, authority, path, query, fragment)
+}
+
+/// urllib3 `_HOST_PORT_RE` full match: a bracketed IPv6 literal or a
+/// reg-name (the IPv4 alternative is a subset of the reg-name), with
+/// the optional port captured in canonical integer text.
+fn match_host_port(host_port: &str) -> Option<(String, Option<String>)> {
+    if let Some(inner_and_after) = host_port.strip_prefix('[') {
+        let close = inner_and_after.find(']')?;
+        let inner = &inner_and_after[..close];
+        if !valid_ipv6_addrz_inner(inner) {
+            return None;
+        }
+        let bracketed = &host_port[..close + 2];
+        let port = match &host_port[close + 2..] {
+            "" => None,
+            after => canonical_port(after.strip_prefix(':')?)?,
+        };
+        return Some((bracketed.to_owned(), port));
+    }
+    let (host, port_text) = match host_port.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (host_port, None),
+    };
+    if !valid_reg_name(host) {
+        return None;
+    }
+    let port = match port_text {
+        None => None,
+        Some(text) => canonical_port(text)?,
+    };
+    Some((host.to_owned(), port))
+}
+
+/// The `_HOST_PORT_RE` port group `0*?(|0|[1-9][0-9]{0,4})`: empty means
+/// no port, all zeros canonicalise to `"0"`, leading zeros drop.
+fn canonical_port(text: &str) -> Option<Option<String>> {
+    if text.is_empty() {
+        return Some(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let stripped = text.trim_start_matches('0');
+    if stripped.is_empty() {
+        return Some(Some("0".to_owned()));
+    }
+    if stripped.len() > 5 {
+        return None;
+    }
+    Some(Some(stripped.to_owned()))
+}
+
+/// `_REG_NAME_PAT`: any char except `[]%:/?#`, with `%` only as `%XX`.
+fn valid_reg_name(host: &str) -> bool {
+    let bytes = host.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                if i + 2 >= bytes.len()
+                    || hex_value(bytes[i + 1]).is_none()
+                    || hex_value(bytes[i + 2]).is_none()
+                {
+                    return false;
+                }
+                i += 3;
+            }
+            b'[' | b']' | b':' | b'/' | b'?' | b'#' => return false,
+            _ => i += 1,
+        }
+    }
+    true
+}
+
+/// The bracketed literal inner text against `_IPV6_ADDRZ` without the
+/// brackets: address per `_IPV6_PAT`, optional `_ZONE_ID_PAT` zone.
+fn valid_ipv6_addrz_inner(inner: &str) -> bool {
+    let (addr, zone) = match inner.split_once('%') {
+        None => (inner, None),
+        Some((addr, _)) => (addr, Some(&inner[addr.len()..])),
+    };
+    valid_ipv6_pat(addr) && zone.is_none_or(valid_zone_id)
+}
+
+fn is_ipv6_addrz(host: &str) -> bool {
+    host.len() >= 2
+        && host.starts_with('[')
+        && host.ends_with(']')
+        && valid_ipv6_addrz_inner(&host[1..host.len() - 1])
+}
+
+/// urllib3 `_normalize_host` (also the pool host before bracket
+/// stripping): invalid-character rejection, the IPv6/zone branch, the
+/// loose-IPv4 passthrough and strict IDNA2008 per label.
+fn normalize_host_urllib3(host: &str, scheme: Option<&str>) -> Option<String> {
+    if host.is_empty() {
+        return Some(String::new());
+    }
+    if host.chars().any(|c| (c as u32) <= 0x20 || c == '\u{7f}') {
+        return None;
+    }
+    if matches!(scheme, None | Some("http") | Some("https")) {
+        if is_ipv6_addrz(host) {
+            return normalize_ipv6_host(host);
+        }
+        if !ipv4_loose(host) {
+            let prepared_holder;
+            let prepared: &str = if host.contains('%') {
+                prepared_holder = percent_normalize_host(host)?;
+                &prepared_holder
+            } else {
+                host
+            };
+            let mut out = String::with_capacity(prepared.len());
+            for (label_index, label) in prepared.split('.').enumerate() {
+                if label_index > 0 {
+                    out.push('.');
+                }
+                out.push_str(&idna_encode_label(label)?);
+            }
+            return Some(out);
+        }
+    }
+    Some(host.to_owned())
+}
+
+fn normalize_ipv6_host(host: &str) -> Option<String> {
+    let inner = &host[1..host.len() - 1];
+    let Some((addr, _)) = inner.split_once('%') else {
+        return Some(crate::persistence::python_lower(host));
+    };
+    let zone_start = 1 + addr.len();
+    let zone_id = &host[zone_start..host.len() - 1];
+    let content = if zone_id.starts_with("%25") && zone_id != "%25" {
+        &zone_id[3..]
+    } else {
+        &zone_id[1..]
+    };
+    let content = percent_normalize(content, true)?;
+    let zoned = encode_invalid_chars(&content)?;
+    Some(format!(
+        "{}%{}]",
+        crate::persistence::python_lower(&host[..zone_start]),
+        zoned
+    ))
+}
+
+/// `connectionpool._normalize_host`: urllib3 normalisation with the
+/// brackets stripped (`_dns_host` form).
+fn pool_normalize_host(host: &str, scheme: Option<&str>) -> Option<String> {
+    let normalized = normalize_host_urllib3(host, scheme)?;
+    if normalized.len() >= 2 && normalized.starts_with('[') && normalized.ends_with(']') {
+        Some(normalized[1..normalized.len() - 1].to_owned())
+    } else {
+        Some(normalized)
+    }
+}
+
+/// urllib3 `_encode_invalid_chars(auth, _USERINFO_CHARS)`: uppercase
+/// existing `%XX` escapes, then percent-encode every byte outside the
+/// userinfo set (keeping `%` only when the whole component is already
+/// percent-encoded).
+fn encode_userinfo(auth: &str) -> String {
+    let normalized = percent_normalize(auth, false).expect("utf8 preserved");
+    let bytes = normalized.as_bytes();
+    let percent_count = bytes.iter().filter(|&&b| b == b'%').count();
+    let mut encodings = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && hex_value(bytes[i + 1]).is_some()
+            && hex_value(bytes[i + 2]).is_some()
+        {
+            encodings += 1;
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    let is_percent_encoded = encodings == percent_count;
+    let mut out = String::with_capacity(bytes.len());
+    for &byte in bytes {
+        let userinfo_char = byte.is_ascii_alphanumeric()
+            || matches!(byte, b'.' | b'_' | b'-' | b'~')
+            || matches!(
+                byte,
+                b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' | b':'
+            );
+        if (is_percent_encoded && byte == b'%') || (byte < 0x80 && userinfo_char) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// `requests.utils.requote_uri` restricted to the netloc (the only part
+/// whose requoting can change the derived authority).
+fn requote_netloc(netloc: &str) -> String {
+    match unquote_unreserved(netloc) {
+        Ok(unquoted) => quote_uri(&unquoted, true),
+        Err(()) => quote_uri(netloc, false),
+    }
+}
+
+fn unquote_unreserved(uri: &str) -> Result<String, ()> {
+    let mut parts = uri.split('%');
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for part in parts {
+        let mut chars = part.chars();
+        let head: String = chars.by_ref().take(2).collect();
+        let rest: String = chars.collect();
+        if head.chars().count() == 2 && head.chars().all(|c| c.is_alphanumeric()) {
+            let octet = u32::from_str_radix(&head, 16).map_err(|_| ())?;
+            let decoded = char::from_u32(octet).ok_or(())?;
+            if decoded.is_ascii_alphanumeric() || matches!(decoded, '.' | '_' | '-' | '~') {
+                out.push(decoded);
+                out.push_str(&rest);
+                continue;
+            }
+        }
+        out.push('%');
+        out.push_str(part);
+    }
+    Ok(out)
+}
+
+fn quote_uri(uri: &str, with_percent: bool) -> String {
+    let mut out = String::with_capacity(uri.len());
+    for &byte in uri.as_bytes() {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~');
+        let safe = matches!(
+            byte,
+            b'!' | b'#'
+                | b'$'
+                | b'&'
+                | b'\''
+                | b'('
+                | b')'
+                | b'*'
+                | b'+'
+                | b','
+                | b'/'
+                | b':'
+                | b';'
+                | b'='
+                | b'?'
+                | b'@'
+                | b'['
+                | b']'
+                | b'~'
+        ) || (with_percent && byte == b'%');
+        if unreserved || safe {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// `idna._combining_class`: Unicode 14 `unicodedata.combining`, except
+/// that a predecessor with class 0 and no Unicode 14 name raises
+/// `ValueError` there, which `idna.check_label` turns into a label
+/// rejection (`None` here). `U14_NO_NAME_CCC0` is exactly that raise set
+/// (restricted to codepoints that can precede a joiner in a surviving
+/// label). For U+200C the raise rejects outright instead of falling
+/// through to the joining scan; for U+200D it is a plain rejection.
+fn prev_combining_class(ch: char) -> Option<u8> {
     let cp = ch as u32;
-    !in_ranges(cp, U14_NO_NAME_CCC0) && ccc14(cp) == 9
+    if in_ranges(cp, U14_NO_NAME_CCC0) {
+        None
+    } else {
+        Some(ccc14(cp))
+    }
 }
 
 /// `idna.check_initial_combiner`: Unicode 14 general category M*.
@@ -16200,8 +16691,12 @@ fn in_script(ch: char, ranges: &[(u32, u32)]) -> bool {
 fn valid_contextj(chars: &[char], pos: usize) -> bool {
     match chars[pos] as u32 {
         0x200C => {
-            if pos > 0 && prev_is_virama(chars[pos - 1]) {
-                return true;
+            if pos > 0 {
+                match prev_combining_class(chars[pos - 1]) {
+                    None => return false,
+                    Some(9) => return true,
+                    Some(_) => {}
+                }
             }
             let mut ok = false;
             let mut i = pos;
@@ -16228,7 +16723,7 @@ fn valid_contextj(chars: &[char], pos: usize) -> bool {
             }
             ok
         }
-        0x200D => pos > 0 && prev_is_virama(chars[pos - 1]),
+        0x200D => pos > 0 && prev_combining_class(chars[pos - 1]) == Some(9),
         _ => false,
     }
 }
@@ -16943,8 +17438,10 @@ mod tests {
         }
     }
 
-    /// Expected values recorded from `urllib3.util.url.parse_url`
-    /// (urllib3 2.8.0, reference interpreter 3.11.15).
+    /// Expected values recorded from the reference stack
+    /// (`requests` 2.34.2 `prepare_url` + urllib3 2.8.0 `parse_url` and
+    /// pool normalisation, interpreter 3.11.15). Raw hosts below are
+    /// wrapped as `http://host/x`, bracketed when they contain `:`.
     #[test]
     fn wire_host_encoding_matches_urllib3() {
         for (host, expected) in [
@@ -16974,7 +17471,10 @@ mod tests {
             ("example.com.", Some("example.com.")),
             ("example.com..", Some("example.com..")),
             ("a..b", Some("a..b")),
-            (".example.com", Some(".example.com")),
+            // `requests` rejects a host starting with `.` (or `*`).
+            (".example.com", None),
+            ("*.example", None),
+            ("..example", None),
             ("a%20b.example", Some("a%20b.example")),
             ("a%2fb.example", Some("a%2Fb.example")),
             ("a%41b.example", Some("aab.example")),
@@ -17024,18 +17524,74 @@ mod tests {
             ("fe80::1%25", Some("fe80::1%25")),
             ("fe80::1%25a%20b", Some("fe80::1%a%20b")),
             ("fe80::1%a%20b", Some("fe80::1%a%20b")),
+            ("fe80::1%25%20", Some("fe80::1%%20")),
+            ("1:2:3:4:5:6:7:999.1.1.1", None),
+            ("1:2:3:4:5:6:999.1.1.1", Some("1:2:3:4:5:6:999.1.1.1")),
+            // Virama contexts (recorded from the reference interpreter).
+            ("a\u{94d}\u{200c}b.example", Some("xn--ab-fsf604u.example")),
+            ("a\u{94d}\u{200d}.example", Some("xn--a-1xd685o.example")),
+            ("a\u{200c}\u{627}.example", None),
+            ("a\u{200d}b.example", None),
+            // No-name ccc0 predecessors raise in `idna._combining_class`.
+            ("a\u{88f}\u{200c}\u{627}.example", None),
+            ("a\u{88f}\u{200d}.example", None),
             // PVALID in idna 3.18 but unassigned in Unicode 14:
             // `idna.check_bidi` rejects them (empty bidirectional class).
             ("\u{105C0}.example", None),
             ("\u{31350}.example", None),
             ("a\u{105C0}b.example", None),
         ] {
+            let url = if host.contains(':') {
+                format!("http://[{host}]/x")
+            } else {
+                format!("http://{host}/x")
+            };
             assert_eq!(
-                wire_host_encode(host),
+                wire_authority_from_url(&url).map(|wire| wire.host).ok(),
                 expected.map(str::to_owned),
-                "{host:?}"
+                "{url:?}"
             );
         }
+        // Full-URL composition pins: control characters and non-ASCII
+        // hosts reach `requests`/urllib3 verbatim, never the lowered
+        // `urlsplit` hostname.
+        for (url, expected) in [
+            ("http://a\tb.example/v1/chat/completions", None),
+            ("http://a\nb.example/v1/chat/completions", None),
+            ("http://a\rb.example/v1/chat/completions", None),
+            ("https://[v1.fe80]/v1/chat/completions", None),
+            ("http://K\u{212a}(.example/v1/chat/completions", None),
+            ("http://\u{212a}(.example/v1/chat/completions", None),
+            ("http://k(.example/v1/chat/completions", Some("k(.example")),
+            ("http://a\\b.example/v1/chat/completions", Some("a")),
+            ("http://\"b.example/x", Some("%22b.example")),
+            // Encoded userinfo must not send `requote_uri` into its
+            // no-percent fallback and corrupt the host escapes.
+            ("http://%\u{5d0}1.@%20/x", Some("%20")),
+        ] {
+            assert_eq!(
+                wire_authority_from_url(url).map(|wire| wire.host).ok(),
+                expected.map(str::to_owned),
+                "{url:?}"
+            );
+        }
+        // Wire ports follow the prepared URL: `:0` drops out at
+        // reconstruction, leading zeros canonicalise.
+        for (url, port) in [
+            ("http://example.com:0/v1/chat/completions", 80),
+            ("http://example.com:080/v1/chat/completions", 80),
+            ("https://example.com/v1/chat/completions", 443),
+            ("https://example.com:8443/v1/chat/completions", 8443),
+        ] {
+            assert_eq!(
+                wire_authority_from_url(url).map(|wire| wire.port).ok(),
+                Some(port),
+                "{url:?}"
+            );
+        }
+        // Zones: `\` is outside urllib3's `_UNRESERVED_PAT`.
+        assert!(!valid_zone_content("a\\b"));
+        assert!(valid_zone_content("a%20b"));
     }
 
     /// Over-long labels reject at the same boundary as the reference
@@ -17060,17 +17616,31 @@ mod tests {
             .map(|i| char::from_u32(0x20000 + i).expect("scalar"))
             .collect();
         assert_eq!(idna2003_encode(&format!("{cjk}.example")), None);
-        assert_eq!(wire_host_encode(&format!("{cjk}.example")), None);
+        assert_eq!(
+            wire_authority_from_url(&format!("http://{cjk}.example/x")),
+            Err(TransportError::InvalidUrl)
+        );
     }
 
     #[test]
     fn scoped_host_header_drops_zone() {
-        let ep = Endpoint::new(Scheme::Https, "fe80::1%eth0", Some(8083), "/v1");
-        assert_eq!(wire_authority("fe80::1%eth0", &ep), "[fe80::1]:8083");
-        let ep = Endpoint::new(Scheme::Https, "fe80::1%eth0", None, "/v1");
-        assert_eq!(wire_authority("fe80::1%eth0", &ep), "[fe80::1]");
-        let ep = Endpoint::new(Scheme::Http, "a%2Fb.example", Some(8083), "/v1");
-        assert_eq!(wire_authority("a%2Fb.example", &ep), "a%2Fb.example:8083");
+        assert_eq!(
+            wire_authority("fe80::1%eth0", Scheme::Https, 8083),
+            "[fe80::1]:8083"
+        );
+        assert_eq!(
+            wire_authority("fe80::1%eth0", Scheme::Https, 443),
+            "[fe80::1]"
+        );
+        assert_eq!(
+            wire_authority("a%2Fb.example", Scheme::Http, 8083),
+            "a%2Fb.example:8083"
+        );
+        // SNI name derivation strips trailing dots and the zone.
+        assert_eq!(tls_name_host("fe80::1%lo."), "fe80::1");
+        assert_eq!(tls_name_host("fe80::1%lo"), "fe80::1");
+        assert_eq!(tls_name_host("example.com."), "example.com");
+        assert_eq!(tls_name_host("a%2Fb.example."), "a%2Fb.example");
     }
 
     /// A pinned percent-bearing (non-scoped) host connects straight to
@@ -17101,9 +17671,9 @@ mod tests {
         .expect("pinned percent host connects to vetted addresses");
         assert_eq!(read_all(&mut response).await.unwrap(), b"ok");
         let seen = server.await.unwrap();
-        let head = String::from_utf8_lossy(&seen).to_ascii_lowercase();
+        let head = String::from_utf8_lossy(&seen).into_owned();
         assert!(
-            head.contains("host: a%2fb.example"),
+            head.contains(&format!("host: a%2Fb.example:{port}\r\n")),
             "captured request head: {head:?}"
         );
     }
@@ -17111,15 +17681,63 @@ mod tests {
     #[tokio::test]
     async fn scoped_resolution_keeps_scope_id() {
         let slots = Arc::new(Semaphore::new(2));
-        match bounded_resolve_socket_addrs("fe80::1%lo", 8083, None, &slots).await {
-            Ok(addrs) => assert!(
-                addrs
-                    .iter()
-                    .any(|a| matches!(a, SocketAddr::V6(v6) if v6.scope_id() != 0)),
-                "scoped literal must resolve with a scope id: {addrs:?}"
-            ),
-            Err(e) => eprintln!("scoped resolution unavailable here: {e:?}"),
-        }
+        let addrs = bounded_resolve_socket_addrs("fe80::1%lo", 8083, None, &slots)
+            .await
+            .expect("fe80::1%lo resolves on the loopback interface");
+        assert!(
+            addrs
+                .iter()
+                .any(|a| matches!(a, SocketAddr::V6(v6) if v6.scope_id() != 0)),
+            "scoped literal must resolve with a scope id: {addrs:?}"
+        );
+    }
+
+    /// Unpinned scoped literals drop the scope (`item[4][0]` in the
+    /// reference): the resolved targets lose their scope id, and a
+    /// scoped loopback URL never connects.
+    #[tokio::test]
+    async fn unpinned_scoped_literal_drops_scope_and_fails() {
+        let slots = Arc::new(Semaphore::new(2));
+        let resolved = bounded_resolve_socket_addrs("fe80::1%lo", 9, None, &slots)
+            .await
+            .expect("fe80::1%lo resolves on the loopback interface");
+        let dropped = drop_socket_scopes(&resolved);
+        assert!(
+            dropped
+                .iter()
+                .all(|a| matches!(a, SocketAddr::V6(v6) if v6.scope_id() == 0)),
+            "scope ids must be dropped: {dropped:?}"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Http,
+            "::1%25lo",
+            Some(port),
+            "/v1/chat/completions",
+            &format!("http://[::1%25lo]:{port}/v1/chat/completions"),
+        );
+        let b = budget(Duration::from_secs(5));
+        let result = post(PostRequest {
+            endpoint: &endpoint,
+            headers: &[],
+            body: Vec::new(),
+            timeout: Duration::from_secs(2),
+            budget: &b,
+            pinned: None,
+        })
+        .await;
+        assert!(
+            matches!(result, Err(TransportError::Connect)),
+            "{:?}",
+            result.err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err(),
+            "unpinned scoped connect must not connect"
+        );
     }
 
     /// Regenerating the IDNA tables with the reference interpreter must
@@ -17227,5 +17845,57 @@ mod tests {
                 result.err()
             );
         }
+        // Original-URL composition: spellings `urlsplit` accepts at
+        // configuration time still fail at prepare time, definitively.
+        for (host, url) in [
+            ("ab.example", "http://a\tb.example/v1/chat/completions"),
+            ("v1.fe80", "https://[v1.fe80]/v1/chat/completions"),
+            (
+                "kk(.example",
+                "http://K\u{212a}(.example/v1/chat/completions",
+            ),
+            ("*.example", "http://*.example/v1/chat/completions"),
+            (".example", "http://.example/v1/chat/completions"),
+        ] {
+            let endpoint =
+                Endpoint::new_with_url(Scheme::Http, host, Some(9), "/v1/chat/completions", url);
+            let result = post(PostRequest {
+                endpoint: &endpoint,
+                headers: &[],
+                body: Vec::new(),
+                timeout: Duration::from_secs(2),
+                budget: &b,
+                pinned: None,
+            })
+            .await;
+            assert!(
+                matches!(result, Err(TransportError::InvalidUrl)),
+                "{url:?}: {:?}",
+                result.err()
+            );
+        }
+        // A leading C0 control skips `requests` preparation entirely;
+        // the pool parse then fails as a `ValueError`, not `InvalidURL`.
+        let endpoint = Endpoint::new_with_url(
+            Scheme::Http,
+            "127.0.0.1",
+            Some(9),
+            "/v1/chat/completions",
+            "\u{1}http://127.0.0.1/v1/chat/completions",
+        );
+        let result = post(PostRequest {
+            endpoint: &endpoint,
+            headers: &[],
+            body: Vec::new(),
+            timeout: Duration::from_secs(2),
+            budget: &b,
+            pinned: None,
+        })
+        .await;
+        assert!(
+            matches!(result, Err(TransportError::LocationValue)),
+            "{:?}",
+            result.err()
+        );
     }
 }

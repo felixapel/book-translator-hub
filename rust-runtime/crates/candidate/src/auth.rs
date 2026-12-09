@@ -275,7 +275,9 @@ pub(crate) fn authority_endpoint(value: &str, path: &str) -> Result<Endpoint, bo
     } else {
         Scheme::Http
     };
-    Ok(Endpoint::new(scheme, &host, parts.port, path))
+    Ok(Endpoint::new_with_url(
+        scheme, &host, parts.port, path, value,
+    ))
 }
 
 #[derive(Clone)]

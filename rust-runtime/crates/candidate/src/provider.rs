@@ -276,7 +276,13 @@ fn exact_endpoint(url: &str, schemes: &[&str]) -> Result<Endpoint, bool> {
     } else {
         Scheme::Http
     };
-    Ok(Endpoint::new(scheme, host, parts.port, &parts.path))
+    Ok(Endpoint::new_with_url(
+        scheme,
+        host,
+        parts.port,
+        &parts.path,
+        url,
+    ))
 }
 
 fn in_network(address: IpAddr, network: &str) -> bool {
@@ -450,11 +456,12 @@ fn named_endpoint(name: &str, local_url: &str) -> Option<(String, Protocol)> {
 /// Named remote endpoints are fixed, valid HTTPS URLs.
 fn fixed_endpoint(url: &str) -> Endpoint {
     let parts = urlsplit(url).expect("static provider URL");
-    Endpoint::new(
+    Endpoint::new_with_url(
         Scheme::Https,
         &parts.hostname.expect("static host"),
         parts.port,
         &parts.path,
+        url,
     )
 }
 
@@ -1095,8 +1102,9 @@ mod tests {
             .is_ok()
         );
         assert!(
-            exact_endpoint("HTTP://LOCALHOST/v1/chat/completions", &["http"])
-                .is_ok_and(|e| e.host == "localhost")
+            exact_endpoint("HTTP://LOCALHOST/v1/chat/completions", &["http"]).is_ok_and(|e| {
+                e.host == "localhost" && e.url == "HTTP://LOCALHOST/v1/chat/completions"
+            })
         );
         for bad in [
             "http://127.0.0.1:1234/v1/chat/completions/",
