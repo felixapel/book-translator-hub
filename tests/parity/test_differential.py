@@ -11,15 +11,28 @@ docs/maintainers/rust-runtime-parity.md, "Randomized differential checks"):
   already-validated domain (userinfo, query/fragment, missing or empty
   path, non-http(s) scheme, control/space characters) that the Python
   ``urlsplit`` identity accepts.
+* ``custom_endpoint`` (larger N only; absent at this pinned N): the Rust
+  config parser accepts a non-public IP-literal endpoint syntactically;
+  startup vetting (``vet_custom_endpoints``) then rejects it with the
+  reference message before serving, as ``_validate_custom_endpoint``
+  does at validation time in Python.
 
 Fixed classes that no longer appear: ``python_float``/``python_int``
-(edge whitespace and exact big ints) and the cookie payload classes
+(edge whitespace and exact big ints), the cookie payload classes
 (``signed_cookie_payload``/``cwa_cookie_user``), whose Rust parser now
 accepts exactly what Python ``json.loads`` accepts. The cookie header
 classes (``simple_cookie``/``reader_cookie_header``,
 ``cwa_selected_cookies``/``reader_selected_cookies`` and
 ``cookie_name_ok``) report no divergence at the pinned seed/N or at
-N=4000 per function; the pinned list above is unchanged.
+N=4000 per function. The validation classes (``cwa_auth_url``,
+``reader_auth_url``, ``public_origin_reader``, ``public_origin_server``,
+``cors_origin``, ``cors_origins``, ``trusted_proxies``, ``local_url``,
+``edge_trusted_proxies``, ``identity_header``, ``identity_header_proxy``,
+``reader_upstream_base``, ``hub_origin``) match too: the Rust ``urlsplit``
+view, IPv6 zone handling, vFuture hosts and CORS hostname rules now follow
+the frozen reference. ``cors_origin``/``trusted_proxies`` rejections
+compare accept/reject only: Rust reports the bare setting name where
+Python raises a sentence (the candidate's M1 convention).
 
 Regenerate the list after an intentional generator or divergence change
 with ``find_mismatches(20261209, 40, <binary>)`` from

@@ -111,7 +111,7 @@ preserves both outcomes exactly. It covers only pure functions:
 `signed_cookie_payload` and `persistence::authority_identity`, plus
 `config::python_float` / `python_int` against the builtin
 `float(text)` / `int(text, 10)` operations named in their docstrings (a
-raised `ValueError` corresponds to Rust `None`) and the cookie header
+raised `ValueError` corresponds to Rust `None`), the cookie header
 parsers: `cookies::simple_cookie` against `SimpleCookie().load(raw)`
 (insertion-ordered `(name, coded_value)` pairs, `CookieError` as
 rejection), `cookies::reader_cookie_header` against
@@ -123,8 +123,23 @@ rejection), `cookies::reader_cookie_header` against
 reader parser for the `session`/`remember_token` CWA list and the
 `.AspNetCore.Cookies` Kavita base from `reader_session._credentials`),
 and `cookies::cookie_name_ok` against
-`proxy.header_contract.COOKIE_NAME_RE`. Outcomes are compared
-canonically (floats by exact bits, JSON payloads by a tagged encoding).
+`proxy.header_contract.COOKIE_NAME_RE`, plus the URL, origin
+and proxy-trust validators (`auth._validate_http_url`,
+`reader_session._validate_auth_url` / `_clean_origin`,
+`server._validate_cors_origin` / `_configured_cors_origins` /
+`_configured_public_origin`, the `translator` provider endpoints,
+`proxy.render_config` base URL and header name, `proxy.edge_trust`,
+`proxy.header_contract`, `hub_runtime._origin`) against the candidate's
+`AuthSettings` / `BrokerSettings` / `Config` parsing, `config::cors_origin`,
+`provider_from_config`, `proxy_config` and `hub` validators, comparing
+accept/reject, the exact error message and the normalized value.
+`translator` custom-endpoint DNS is stubbed to one synthetic public
+address (no network) and `server` trusted-proxy validation is the exact
+`ipaddress.ip_network(item, strict=False)` call its import applies.
+`cors_origin` / `trusted_proxies` rejections compare accept/reject only:
+Rust reports the bare setting name where Python raises a sentence (the
+candidate's M1 convention). Outcomes are compared canonically (floats by
+exact bits, JSON payloads by a tagged encoding).
 
 ```bash
 # Python 3.11.15 from the reference lock; builds the example if needed.
@@ -139,12 +154,12 @@ it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (40,000 cases, 1,626 mismatches, all in
-`authority_identity` outside its already-validated domain; zero for
-`python_float`, `python_int`, `signed_cookie_payload`,
-`cwa_cookie_user`, `simple_cookie`, `reader_cookie_header`,
-`cwa_selected_cookies`, `reader_selected_cookies` and
-`cookie_name_ok`).
+N=4000 per function (96,000 cases, 1,610 mismatches: 1,603 in
+`authority_identity` outside its already-validated domain and 7
+parse-layer `custom_endpoint` cases (non-public IP literals) that startup
+vetting rejects; zero
+for every other function, including the number, cookie payload, cookie
+header and validation functions).
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -174,8 +189,9 @@ so the glibc example binary runs in the slim Python image.
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
 | `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
-| `authority_identity` | Rust accepts malformed bracketed host | `http://[1::2::3]/p` | raises | identity returned | 14 |
-| `authority_identity` | Rust accepts NFKC-dangerous netloc | `http://℀ost.example/p` | raises | identity returned | 9 |
+| `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
+| `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
+| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 2 |
 
 Notes on the classes:
 
@@ -198,8 +214,49 @@ Notes on the classes:
   divergences, not in-domain spelling differences: across the run there
   were **zero** both-accept string differences (host lowercasing incl.
   `İ` and final sigma, IPv6 zone case, IPv4-mapped spelling, and
-  leading-zero/zero/empty ports all match). The two reverse rows are also
-  outside the validated domain.
+  leading-zero/zero/empty ports all match). The two reverse rows were
+  also outside the validated domain, and are now fixed in the helper
+  itself: `persistence::authority_identity` rejects a bracketed host
+  that is neither an IPv6 literal (zone allowed) nor a vFuture name via
+  `proxy_config::check_bracketed_host`, and rejects an authority holding
+  an NFKC-dangerous code point (the 19-code-point Unicode 14 table in
+  `hub`), matching the inputs Python's `urlsplit` raises on. The
+  reachability claim behind the old rows was verified end to end: the
+  only production callers pass a validated auth URL
+  (`reader_session.py` `_validate_auth_url` then `_authority_identity`;
+  `auth.py` `_validate_http_url` then `_authority_identity`;
+  `BrokerSettings::parse` / `AuthSettings::parse` via
+  `authority_endpoint`, then `Subject::reader_verified` /
+  `cwa_user_verified`), and for `http://[1::2::3]:8083/ajax/emailstat`
+  and `http://℀ost.example:8083/ajax/emailstat` both engines' validators
+  reject with identical messages (`BT_CWA_AUTH_URL must be an http(s)
+  URL`; `BT_READER_AUTH_URL is invalid`), so no configuration value
+  passing both validations can reach the identity with such a host.
+  vFuture and zoned hosts pass both validations and yield identical
+  identities.
+- Validation classes are fixed and no longer diverge (zero mismatches
+  at N=4000 for `cwa_auth_url`, `reader_auth_url`,
+  `public_origin_reader`, `public_origin_server`, `cors_origin`,
+  `cors_origins`, `trusted_proxies`, `local_url`,
+  `edge_trusted_proxies`, `identity_header`, `identity_header_proxy`,
+  `reader_upstream_base` and `hub_origin`): the candidate's `urlsplit`
+  view now applies Python 3.11.15 preprocessing (leading C0-control or
+  space strip, tab/CR/LF removal anywhere) and the `_checknetloc` NFKC
+  rule instead of rejecting tab/CR/LF; bracketed hosts accept vFuture
+  names via `check_bracketed_host` in `authority_endpoint` and
+  `clean_origin`; `auth::python_ip` accepts (and drops) an IPv6 scope
+  id like `ipaddress`, so scoped trusted-proxy networks and zoned
+  loopback origins match; `config::cors_origin` uses the `urlsplit`
+  view instead of WHATWG `Url::parse`, so out-of-range dotted quads
+  (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
+  match the reference. The 2 remaining `custom_endpoint` cases are
+  parse-layer only: Python's `_resolve_custom_endpoint` rejects a
+  non-public IP literal at validation time, while the candidate parses
+  it syntactically and rejects it at startup in
+  `Translator::vet_custom_endpoints` (called from `runtime`) with the
+  same message, and again before every attempt in `vet_custom`; no
+  configuration reaches the network either way. Hostname endpoints are
+  vetted per attempt in Rust and at startup in Python by design.
 - Cookie payload classes are fixed and no longer diverge: the
   candidate parser accepts exactly what Python `json.loads` accepts
   on the bounded payload (the first run had 318

@@ -45,6 +45,23 @@ Functions compared (pure functions only):
   ``_credentials`` are outside this pure selection.
 * ``cookie_name_ok``: ``cookies::cookie_name_ok`` vs
   ``proxy.header_contract.COOKIE_NAME_RE.fullmatch``.
+* URL, origin and proxy-trust validation (accept/reject, exact error
+  message and normalized value): ``auth._validate_http_url`` /
+  ``reader_session._validate_auth_url`` / ``reader_session._clean_origin``
+  / ``server._validate_cors_origin`` / ``server._configured_cors_origins``
+  / ``server._configured_public_origin`` / ``translator`` provider
+  endpoints / ``proxy.render_config`` base URL and header name /
+  ``proxy.edge_trust`` / ``proxy.header_contract`` / ``hub_runtime._origin``
+  against the candidate's ``AuthSettings``/``BrokerSettings``/``Config``
+  parsing, ``config::cors_origin``, ``provider_from_config``,
+  ``proxy_config`` and ``hub`` validators. ``translator`` DNS resolution
+  for custom endpoints is stubbed to one synthetic public address (no
+  network); ``server`` trusted-proxy validation is the exact
+  ``ipaddress.ip_network(item, strict=False)`` call its import applies.
+  ``cors_origin``/``trusted_proxies`` reject in Rust with the bare setting
+  name (the candidate's M1 convention), so only their accept/reject
+  decision and normalized value are compared; every other rejection
+  compares the exact message.
 
 Outcomes are canonicalized before comparison (floats by exact bits, JSON
 payloads by a tagged encoding), so representation differences alone never
@@ -55,11 +72,14 @@ from __future__ import annotations
 import argparse
 import base64
 from http.cookies import CookieError, SimpleCookie
+import ipaddress
 import json
+import os
 import random
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -76,12 +96,29 @@ FUNCTIONS = (
     'cwa_selected_cookies',
     'reader_selected_cookies',
     'cookie_name_ok',
+    'cwa_auth_url',
+    'reader_auth_url',
+    'public_origin_reader',
+    'public_origin_server',
+    'cors_origin',
+    'cors_origins',
+    'trusted_proxies',
+    'custom_endpoint',
+    'local_url',
+    'edge_trusted_proxies',
+    'identity_header',
+    'identity_header_proxy',
+    'reader_upstream_base',
+    'hub_origin',
 )
 DEFAULT_SEED = 20261209
 DEFAULT_N = 300
 
-_REFERENCE_MODULES = ('reader_session', 'deadline_http', 'btctl_core', 'proxy',
-                     'proxy.header_contract', 'auth')
+_REFERENCE_MODULES = (
+    'reader_session', 'deadline_http', 'btctl_core', 'auth', 'translator',
+    'server', 'hub_runtime', 'proxy', 'proxy.header_contract',
+    'proxy.edge_trust', 'proxy.render_config',
+)
 
 # Default configured names: auth BT_CWA_AUTH_COOKIE_NAMES and the
 # reader_session._credentials CWA list; the Kavita base is its
@@ -119,7 +156,14 @@ def _string_canon(value):
 
 
 def _import_reference(root):
-    """Import ``reader_session`` from the materialised frozen tree only."""
+    """Import the reference modules from the materialised frozen tree only.
+
+    ``server`` computes settings at import time, so the environment is
+    pinned to synthetic values (token mode, a scratch cache directory)
+    for the import and restored afterwards. ``translator`` custom-endpoint
+    DNS is stubbed to one synthetic public address: the resolver is the
+    environment, not the validation logic under comparison.
+    """
     root = Path(root).resolve()
     for name in _REFERENCE_MODULES:
         module = sys.modules.get(name)
@@ -127,13 +171,29 @@ def _import_reference(root):
             loaded = getattr(module, '__file__', '') or ''
             if not str(Path(loaded).resolve()).startswith(str(root)):
                 del sys.modules[name]
+    saved = {}
+    for name in ('BT_API_TOKEN', 'BT_CACHE_DIR', 'BT_TRUSTED_PROXIES',
+                 'BT_ALLOWED_ORIGINS', 'BT_PUBLIC_ORIGIN', 'BT_AUTH_MODE',
+                 'BT_CANDIDATE_AUTH'):
+        saved[name] = os.environ.pop(name, None)
+    os.environ['BT_API_TOKEN'] = 'synthetic-differential-token'
+    os.environ['BT_CACHE_DIR'] = tempfile.mkdtemp(prefix='bth-differential-cache-')
     sys.path.insert(0, str(root))
     try:
         import auth
+        import hub_runtime
         import reader_session
         from proxy.header_contract import COOKIE_NAME_RE
+        import server
+        import translator
+        from proxy import edge_trust, header_contract, render_config
     finally:
         sys.path.remove(str(root))
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
     loaded = Path(reader_session.__file__).resolve()
     if not str(loaded).startswith(str(root)):
         raise RuntimeError(f'reference import escaped the frozen tree: {loaded}')
@@ -142,6 +202,9 @@ def _import_reference(root):
     # reference selection without constructing a full authenticator.
     authenticator = auth.RequestAuthenticator.__new__(auth.RequestAuthenticator)
     authenticator._cookie_names = _CWA_COOKIE_NAMES
+    translator._bounded_getaddrinfo = (
+        lambda hostname, port, budget=None: [(2, 1, 6, '', ('93.184.216.34', port or 443))]
+    )
     return {
         'cwa_cookie_user': reader_session._cwa_cookie_user,
         'signed_cookie_payload': reader_session._signed_cookie_payload,
@@ -151,7 +214,29 @@ def _import_reference(root):
         'auth_rejected': auth.AuthRejected,
         'selected_cookies': authenticator._selected_cookies,
         'cookie_name_re': COOKIE_NAME_RE,
+        'cwa_validate_http_url': auth._validate_http_url,
+        'reader_validate_auth_url': reader_session._validate_auth_url,
+        'clean_origin': reader_session._clean_origin,
+        'cors_validate': server._validate_cors_origin,
+        'cors_configure': server._configured_cors_origins,
+        'public_configure': server._configured_public_origin,
+        'custom_validate': translator._validate_custom_endpoint,
+        'provider_spec': translator._provider_spec,
+        'translator_module': translator,
+        'hub_origin': hub_runtime._origin,
+        'render_base_url': render_config._validated_base_url,
+        'render_header_name': render_config._validated_header_name,
+        'edge_trusted': edge_trust.parse_edge_trusted_proxies,
+        'identity_header_validate': header_contract.validate_reader_identity_header,
     }
+
+
+def _err_canon(exc):
+    return 'err:' + str(exc)
+
+
+def _ok_canon(value):
+    return json.dumps(value, ensure_ascii=True)
 
 
 def _python_outcome(reference, function, case):
@@ -202,10 +287,94 @@ def _python_outcome(reference, function, case):
             return _float_canon(float(case))
         except ValueError:
             return 'null'
-    try:
-        return 'i' + str(int(case, 10))
-    except ValueError:
-        return 'null'
+    if function == 'python_int':
+        try:
+            return 'i' + str(int(case, 10))
+        except ValueError:
+            return 'null'
+    if function == 'cwa_auth_url':
+        try:
+            return _ok_canon(reference['cwa_validate_http_url'](case))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'reader_auth_url':
+        try:
+            return _ok_canon(reference['reader_validate_auth_url'](case['type'], case['url']))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'public_origin_reader':
+        try:
+            normalized, secure = reference['clean_origin'](case)
+            return _ok_canon([normalized, secure])
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'public_origin_server':
+        try:
+            return _ok_canon(reference['public_configure'](case))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'cors_origin':
+        try:
+            return _ok_canon(reference['cors_validate'](case))
+        except Exception:
+            return 'error'
+    if function == 'cors_origins':
+        try:
+            return _ok_canon(sorted(reference['cors_configure'](case)))
+        except Exception:
+            return 'error'
+    if function == 'trusted_proxies':
+        # The exact validation server.py applies at import to each item.
+        try:
+            items = {item.strip() for item in case.split(',') if item.strip()}
+            for item in items:
+                ipaddress.ip_network(item, strict=False)
+            return _ok_canon(sorted(items))
+        except Exception:
+            return 'error'
+    if function == 'custom_endpoint':
+        try:
+            return _ok_canon(reference['custom_validate'](case))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'local_url':
+        translator = reference['translator_module']
+        translator.PROVIDER_ENDPOINTS['local'] = (case, 'openai')
+        try:
+            return _ok_canon(reference['provider_spec']('local').endpoint)
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'edge_trusted_proxies':
+        try:
+            return _ok_canon(list(reference['edge_trusted'](case)))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'identity_header':
+        try:
+            return _ok_canon(reference['identity_header_validate'](case))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'identity_header_proxy':
+        try:
+            return _ok_canon(reference['render_header_name'](
+                {'BT_CWA_IDENTITY_HEADER': case}, 'BT_CWA_IDENTITY_HEADER'))
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'reader_upstream_base':
+        try:
+            url, scheme, netloc = reference['render_base_url'](
+                {'BT_PUBLIC_ORIGIN': case}, 'BT_PUBLIC_ORIGIN')
+            return _ok_canon([url, scheme, netloc])
+        except Exception as exc:
+            return _err_canon(exc)
+    if function == 'hub_origin':
+        try:
+            return _ok_canon(reference['hub_origin'](
+                {'BT_PUBLIC_ORIGIN': case['url']}, 'BT_PUBLIC_ORIGIN',
+                upstream_port=8083 if case['up'] else None))
+        except Exception as exc:
+            return _err_canon(exc)
+    raise RuntimeError(f'unknown differential function: {function}')
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +501,178 @@ def _gen_authority_url(rng):
     if rng.random() < 0.03:
         url = rng.choice([' ', '\t', '\n', '\x1c']) + url
     return url
+
+
+_HOST_POOL = [
+    'example.com', 'EXAMPLE.com', 'books.example.test', 'calibre-web', 'kavita',
+    'localhost', 'LOCALHOST', 'a.b.c.example', 'münchen.example', 'MÜNCHEN.example',
+    'bücher.example', 'xn--bcher-kva.example', 'my_host.example', 'host_name',
+    'example.com.', 'a..b', '-bad.example', 'bad-.example', 'a_b.example',
+    '127.1', '2130706433', '0x7f000001', '0177.0.0.1', '127.000.0.1', '1.2.3.4.5',
+    '999.1.1.1', '256.0.0.1', '1.2.3', '℀ost.example', '℁ost.example',
+    'ｅxample.com', '／.example', 'a＠b.example', 'ho st.example', 'ho\x01st.example',
+    'İ.example', 'ΣΣ.example', 'straße.example', '%65xample.com', 'exam%ple.com',
+    'a^b.example', 'a|b.example', 'a;b.example', 'a<b.example', '', '-',
+    'a' * 70 + '.example', 'host.example..', '.example.com', 'example.c\u200bom',
+]
+_IPV4_POOL = [
+    '127.0.0.1', '127.0.0.2', '10.0.0.1', '192.168.1.1', '172.16.0.5', '0.0.0.0',
+    '255.255.255.255', '8.8.8.8', '93.184.216.34', '192.0.2.1', '198.51.100.1',
+    '203.0.113.1', '100.64.0.1', '169.254.1.1', '224.0.0.1', '192.0.0.9',
+    '192.0.0.1', '198.18.0.1', '240.0.0.1', '010.0.0.1', '01.2.3.4', '1.2.3.04',
+    '127.0.0.1.', '0x7f.0.0.1',
+]
+_IPV6_POOL = [
+    '[::1]', '[0:0:0:0:0:0:0:1]', '[::]', '[2001:DB8::7]', '[2001:db8::1]',
+    '[2606:4700:4700::1111]', '[fe80::1]', '[fe80::1%25eth0]', '[fe80::1%eth0]',
+    '[fe80::1%25ETH0]', '[::ffff:127.0.0.1]', '[::ffff:8.8.8.8]',
+    '[::ffff:7f00:1]', '[::ffff:0a00:1]', '[1::2::3]', '[1:2:3:4:5:6:7:8:9]',
+    '[:::]', '[v1.fe80::a+en]', '[vF.fe80::a+en]', '[v1.x]', '[127.0.0.1]',
+    '[abc]', '[]', '[::ffff:0102:0304]', '[2001:0db8:0000:0000:0000:ff00:0042:8329]',
+]
+_PORT_POOL = ['', ':0', ':00', ':00080', ':80', ':443', ':8083', ':5000', ':65535',
+             ':65536', ':99999', ':123456', ':+80', ':-1', ':8o', ':80x', ':',
+             ':80:90', ':٤٤٣', ': 80']
+_SCHEME_POOL = ['http', 'https', 'http', 'https', 'HTTP', 'Http', 'HtTp', 'HTTPS',
+               'ftp', 'ws', '', 'http+x', 'h ttp']
+_USERINFO_POOL = ['', '', '', '', 'user@', 'user:pass@', '@', ':pass@', 'u:p@q@']
+_WHITESPACE_ENDS = ['', '', '', ' ', '\t', '\n', '\r', '\x1c', '\xa0', '\x00', '\x7f']
+
+
+def _gen_host(rng):
+    roll = rng.random()
+    if roll < 0.45:
+        return rng.choice(_HOST_POOL)
+    if roll < 0.70:
+        return rng.choice(_IPV4_POOL)
+    return rng.choice(_IPV6_POOL)
+
+
+def _gen_url_like(rng, paths, *, path_bias=0.6):
+    scheme = rng.choice(_SCHEME_POOL)
+    userinfo = rng.choice(_USERINFO_POOL)
+    host = _gen_host(rng)
+    port = rng.choice(_PORT_POOL)
+    path = paths[0] if rng.random() < path_bias else rng.choice(paths[1:])
+    query = rng.choice(['', '', '', '', '?x=1', '?'])
+    fragment = rng.choice(['', '', '', '', '#f', '#'])
+    form = rng.random()
+    if form < 0.05:
+        url = f'{scheme}:{host}{port}{path}'
+    elif form < 0.09:
+        url = f'//{userinfo}{host}{port}{path}'
+    else:
+        url = f'{scheme}://{userinfo}{host}{port}{path}{query}{fragment}'
+    if rng.random() < 0.05 and len(url) > 2:
+        at = rng.randrange(len(url))
+        url = url[:at] + rng.choice(['\t', '\r', '\n']) + url[at:]
+    return rng.choice(_WHITESPACE_ENDS) + url + rng.choice(_WHITESPACE_ENDS)
+
+
+def _gen_origin_like(rng):
+    return _gen_url_like(
+        rng, ['', '', '/', '//', '/path', '/%', '/ü'], path_bias=0.85)
+
+
+def _gen_cwa_auth_url(rng):
+    return _gen_url_like(
+        rng,
+        ['/ajax/emailstat', '/ajax/emailstat/', '/AJAX/emailstat',
+         '/ajax/%65mailstat', '/ping', '', '/', '//ajax/emailstat',
+         '/ajax/emailstat;x', '/ajax/emailstat\\', '/./ajax/emailstat'],
+    )
+
+
+def _gen_reader_auth_case(rng):
+    reader_type = 'kavita' if rng.random() < 0.35 else 'cwa'
+    exact = '/api/Account' if reader_type == 'kavita' else '/ajax/emailstat'
+    other = '/ajax/emailstat' if reader_type == 'kavita' else '/api/Account'
+    url = _gen_url_like(
+        rng, [exact, other, exact + '/', exact.lower(), '/api/account', '', '/'])
+    return {'type': reader_type, 'url': url}
+
+
+def _gen_provider_url(rng, *, https_bias):
+    schemes = ['https'] * 8 + ['http'] * 2 if https_bias else ['http', 'https']
+    scheme = rng.choice(schemes + ['HTTP', 'ftp'])
+    host = _gen_host(rng)
+    port = rng.choice(_PORT_POOL)
+    userinfo = rng.choice(_USERINFO_POOL)
+    path = rng.choice(['/v1/chat/completions'] * 6 + [
+        '/v1/chat/completions/', '/v1/chat/completion', '', '/',
+        '/v1/chat/completions?x=1', '/v1/chat/completions#f'])
+    query = '' if '?' in path else rng.choice(['', '', '', '?x=1'])
+    fragment = '' if '#' in path else rng.choice(['', '', '', '#f'])
+    if '?' in path or '#' in path:
+        query = fragment = ''
+        url = f'{scheme}://{userinfo}{host}{port}{path}'
+    else:
+        url = f'{scheme}://{userinfo}{host}{port}{path}{query}{fragment}'
+    if rng.random() < 0.05 and len(url) > 2:
+        at = rng.randrange(len(url))
+        url = url[:at] + rng.choice(['\t', '\r', '\n']) + url[at:]
+    return rng.choice(_WHITESPACE_ENDS) + url + rng.choice(_WHITESPACE_ENDS)
+
+
+def _gen_trusted_proxies(rng):
+    if rng.random() < 0.08:
+        return ''
+    items = []
+    for _ in range(rng.randint(1, 3)):
+        roll = rng.random()
+        if roll < 0.45:
+            item = rng.choice(_IPV4_POOL)
+        elif roll < 0.70:
+            item = rng.choice(_IPV6_POOL)[1:-1] if rng.random() < 0.5 else rng.choice(
+                ['::1', '2001:db8::1', 'fe80::1', 'fe80::1%eth0', '::ffff:10.0.0.1'])
+        elif roll < 0.85:
+            item = rng.choice(['2130706433', '999.1.1.1', 'host', '1.2.3.4.5', ''])
+        else:
+            item = rng.choice(_HOST_POOL)
+        if rng.random() < 0.6:
+            item += '/' + rng.choice(
+                ['32', '24', '0', '128', '129', '255.255.255.0', '0.0.0.255',
+                 '032', '033', '-1', 'abc', '', '3a'])
+        items.append(item)
+    text = rng.choice([',', ',', ', ']).join(items)
+    if rng.random() < 0.05:
+        text = text + ','
+    return text
+
+
+def _gen_edge_trusted_proxies(rng):
+    if rng.random() < 0.03:
+        return ', '.join(f'10.0.0.{n}' for n in range(1, 34))
+    if rng.random() < 0.05:
+        return ''
+    items = []
+    for _ in range(rng.randint(1, 3)):
+        item = rng.choice([
+            rng.choice(_IPV4_POOL), '127.0.0.1', '10.0.0.1', '8.8.8.8',
+            '::1', '2001:db8::1', 'host', '', '010.0.0.1'])
+        if rng.random() < 0.5:
+            item += '/' + rng.choice(['32', '24', '0', '128', 'abc', ''])
+        items.append(item)
+    text = rng.choice([',', ', ']).join(items)
+    if rng.random() < 0.05:
+        text = ' ' + text
+    return text
+
+
+_HEADER_POOL = [
+    'Remote-User', 'X-Custom-1', 'a', '9abc', 'A' * 64, 'A' * 65, '', '-abc',
+    'abc-', 'a_b', 'a b', 'a/b', 'éabc', 'host', 'HOST', 'Authorization',
+    'x-forwarded-for', 'X-BT-Subject', 'cookie', 'a..b', 'a:b', ' x', 'x ',
+    'a\tb', 'a\x7fb', 'user-agent', 'X-Authentik-Uid', 'transfer-encoding',
+]
+
+
+def _gen_header(rng):
+    if rng.random() < 0.75:
+        return rng.choice(_HEADER_POOL)
+    first = rng.choice('abcXYZ09-_ é')
+    rest = ''.join(rng.choice('abXY09-_ .:é\t') for _ in range(rng.randint(0, 8)))
+    return first + rest
 
 
 def _user_id_value(rng):
@@ -609,6 +950,42 @@ def generate_cases(seed, n_per_function):
         cases['reader_selected_cookies'].append(_gen_cookie_header(rng))
     for _ in range(n_per_function):
         cases['cookie_name_ok'].append(_gen_cookie_name(rng))
+        cases['cwa_auth_url'].append(_gen_cwa_auth_url(rng))
+    for _ in range(n_per_function):
+        cases['reader_auth_url'].append(_gen_reader_auth_case(rng))
+    for _ in range(n_per_function):
+        cases['public_origin_reader'].append(_gen_origin_like(rng))
+    for _ in range(n_per_function):
+        cases['public_origin_server'].append(_gen_origin_like(rng))
+    for _ in range(n_per_function):
+        cases['cors_origin'].append(_gen_origin_like(rng))
+    for _ in range(n_per_function):
+        roll = rng.random()
+        if roll < 0.05:
+            cases['cors_origins'].append('*')
+        else:
+            joiner = rng.choice([',', ',', ','])
+            text = joiner.join(_gen_origin_like(rng) for _ in range(rng.randint(1, 3)))
+            if roll < 0.08:
+                text += ','
+            cases['cors_origins'].append(text)
+    for _ in range(n_per_function):
+        cases['trusted_proxies'].append(_gen_trusted_proxies(rng))
+    for _ in range(n_per_function):
+        cases['custom_endpoint'].append(_gen_provider_url(rng, https_bias=True))
+    for _ in range(n_per_function):
+        cases['local_url'].append(_gen_provider_url(rng, https_bias=False))
+    for _ in range(n_per_function):
+        cases['edge_trusted_proxies'].append(_gen_edge_trusted_proxies(rng))
+    for _ in range(n_per_function):
+        cases['identity_header'].append(_gen_header(rng))
+    for _ in range(n_per_function):
+        cases['identity_header_proxy'].append(_gen_header(rng))
+    for _ in range(n_per_function):
+        cases['reader_upstream_base'].append(_gen_origin_like(rng))
+    for _ in range(n_per_function):
+        cases['hub_origin'].append(
+            {'url': _gen_origin_like(rng), 'up': 1 if rng.random() < 0.35 else 0})
     return cases
 
 
@@ -637,6 +1014,8 @@ class RustDriver:
         if not line:
             raise RuntimeError('differential binary ended early')
         reply = json.loads(line)
+        if 'err' in reply:
+            return 'err:' + reply['err']
         if 'error' in reply:
             return 'error'
         value = reply['ok']
@@ -672,12 +1051,18 @@ def find_mismatches(seed, n_per_function, binary):
 def _shrunk_case_text(function, case):
     if function == 'cwa_cookie_user':
         return case['value']
+    if isinstance(case, dict):
+        return case['url']
     return case
 
 
 def _with_shrunk_text(function, case, text):
     if function == 'cwa_cookie_user':
         return {'name': case['name'], 'value': text}
+    if isinstance(case, dict):
+        shrunk = dict(case)
+        shrunk['url'] = text
+        return shrunk
     return text
 
 
