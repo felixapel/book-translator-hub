@@ -96,6 +96,84 @@ to conceal regressions. Never record a production token, session, user
 library, provider response or environment. The fixture state objects exercise
 parser shape only, not actual deployment ownership or recovery.
 
+### Randomized differential checks
+
+Recorded vectors replay fixed inputs. The seeded differential driver in
+[tools/parity/differential.py](../../tools/parity/differential.py) instead
+generates structure-aware inputs from a fixed seed, runs the same inputs
+through the frozen Python reference functions (imported in-process from
+the verified archive tree) and through the Rust candidate's pure functions
+(via the `differential` example binary, JSON lines on stdin/stdout), and
+reports every mismatch with a character-deletion minimal input that
+preserves both outcomes exactly. It covers only pure functions:
+`reader_session._cwa_cookie_user` / `_signed_cookie_payload` /
+`_authority_identity` against `cookies::cwa_cookie_user` /
+`signed_cookie_payload` and `persistence::authority_identity`, plus
+`config::python_float` / `python_int` against the builtin
+`float(text)` / `int(text, 10)` operations named in their docstrings (a
+raised `ValueError` corresponds to Rust `None`). Outcomes are compared
+canonically (floats by exact bits, JSON payloads by a tagged encoding).
+
+```bash
+# Python 3.11.15 from the reference lock; builds the example if needed.
+python3.11 -m tools.parity.differential --seed 20261209 --n 4000
+python3.11 -m unittest tests.parity.test_differential
+```
+
+The default CLI run is seed `20261209`, N=300 inputs per function. The
+unittest pins the exact mismatch set at N=40 per function (36 records):
+it passes today and fails if a known divergence appears, disappears, or
+changes output, so fixing a class requires updating the list in
+[tests/parity/test_differential.py](../../tests/parity/test_differential.py)
+and this section together. Findings below are from seed `20261209`,
+N=4000 per function (20,000 cases, 3,892 mismatches). No production Rust
+behavior was changed for these checks; `python_float` and `python_int`
+became `pub` only so the example binary can call them.
+
+| Function | Divergence | Minimal input | Python | Rust | N |
+|---|---|---|---|---|---|
+| `python_float` | U+001C..U+001F edge whitespace accepted | `"\x1c1.5"` | rejects | `1.5` | 670 |
+| `python_int` | U+001C..U+001F edge whitespace accepted | `"\x1c123"` | rejects | `123` | 825 |
+| `python_int` | saturates at i128 | 42 nines | exact big int | `170141183460469231731687303715884105727` | 396 |
+| `signed_cookie_payload` | `NaN` literal | `eyJ4IjogTmFOfQ` (`{"x": NaN}`) | `{"x": NaN}` | reject | 40 |
+| `signed_cookie_payload` | `Infinity` literal | `eyJ4IjogSW5maW5pdHl9` | `{"x": inf}` | reject | 78 |
+| `signed_cookie_payload` | overflow exponent | `eyJ4IjogMWU0MDB9` (`1e400`) | `{"x": inf}` | reject | 35 |
+| `signed_cookie_payload` | lone surrogate string | `eyJ4IjogIlx1ZDgwMCJ9` | `{"x": "\ud800"}` | reject | 37 |
+| `signed_cookie_payload` | integer above u64 rounds to f64 | `eyJ4IjogMTg0NDY3NDQwNzM3MDk1NTE2MTZ9` | `18446744073709551616` | `1.8446744073709552e19` | 128 |
+| `cwa_cookie_user` | payload classes above hide a valid user id | session, `eyJfdXNlcl9pZCI6IDEyMywgIngiOiBOYU59` | `"123"` | reject | 57 |
+| `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
+| `authority_identity` | Rust accepts malformed bracketed host | `http://[1::2::3]/p` | raises | identity returned | 14 |
+| `authority_identity` | Rust accepts NFKC-dangerous netloc | `http://℀ost.example/p` | raises | identity returned | 9 |
+
+Notes on the classes:
+
+- The U+001C..U+001F rows are one mechanism: the candidate trims with the
+  `str.strip()` whitespace set, while `float()`/`int()` do not strip the
+  ASCII separators. Every `python_float`/`python_int` rejection mismatch
+  in the run contains a separator at an edge. `hub.rs` already
+  special-cases this for one deadline parse; the shared helpers still
+  diverge from bare `float()`/`int()`. (`envconfig.env_float` strips
+  first, so that call path agrees; the comparator here is bare
+  `float(text)`, as in `reader_session._positive_float`.)
+- `authority_identity` counts by rejected cause: non-http(s) scheme 805,
+  no `://` 253, missing path 122, control/space characters 121,
+  query/fragment 113, userinfo 95, empty path after `/` 78, empty host
+  16. The candidate helper documents an already-validated authority
+  (M4 validation runs first), so these are precondition-domain
+  divergences, not in-domain spelling differences: across the run there
+  were **zero** both-accept string differences (host lowercasing incl.
+  `İ` and final sigma, IPv6 zone case, IPv4-mapped spelling, and
+  leading-zero/zero/empty ports all match). The two reverse rows are also
+  outside the validated domain.
+- Cookie payload divergences are Python `json.loads` extensions and
+  arbitrary-precision integers versus serde_json (no
+  `arbitrary_precision`): literals `NaN`/`Infinity`, `1e400` overflow to
+  `inf`, lone-surrogate escapes, and ints above u64 rounding to f64. A
+  payload that Python decodes but Rust rejects also hides the user id
+  from `cwa_cookie_user` (57 cases). BOM-prefixed payloads agree (both
+  reject), as do malformed base64 padding, truncated/corrupt zlib
+  streams, and non-numeric or out-of-range user ids.
+
 ## API registry
 
 The registry starts from `server.py` and `static/translator.js`; the

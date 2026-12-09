@@ -178,7 +178,8 @@ pub(crate) fn cors_origin(origin: &str) -> Result<String, ConfigError> {
 }
 
 /// Python `int(text, 10)` of an environment string, saturating.
-pub(crate) fn python_int(raw: &str) -> Option<i128> {
+/// Public because the differential example binary calls it directly.
+pub fn python_int(raw: &str) -> Option<i128> {
     let normalized = normalize_number(raw)?;
     let (negative, digits) = match normalized.as_bytes().first() {
         Some(b'-') => (true, &normalized[1..]),
@@ -198,7 +199,8 @@ pub(crate) fn python_int(raw: &str) -> Option<i128> {
 }
 
 /// Python `float(text)` of an environment string.
-pub(crate) fn python_float(raw: &str) -> Option<f64> {
+/// Public because the differential example binary calls it directly.
+pub fn python_float(raw: &str) -> Option<f64> {
     normalize_number(raw)?.parse::<f64>().ok()
 }
 
