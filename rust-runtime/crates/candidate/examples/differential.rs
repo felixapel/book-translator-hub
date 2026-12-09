@@ -8,7 +8,8 @@ use bth_candidate::{
     config::{Config, Environment, cors_origin, python_float, python_int},
     cookies::{
         CookiePayload, cookie_name_ok, cwa_cookie_user, ordered_cookie_header,
-        reader_cookie_header, selected_simple_cookies, signed_cookie_payload, simple_cookie,
+        reader_cookie_header, selected_cookie_pair, selected_simple_cookies, signed_cookie_payload,
+        simple_cookie,
     },
     hub::{HubError, identity_header, origin},
     persistence::authority_identity,
@@ -210,16 +211,7 @@ fn dispatch(line: &str) -> String {
                 return ERROR_LINE.to_owned();
             };
             match selected_simple_cookies(value, &["session", "remember_token"]) {
-                Ok(pairs) => {
-                    let render = |sep: &str| {
-                        pairs
-                            .iter()
-                            .map(|(n, v)| format!("{n}={v}"))
-                            .collect::<Vec<_>>()
-                            .join(sep)
-                    };
-                    ok_line(&encoded(&(render("; "), render("\0"))))
-                }
+                Ok(pairs) => ok_line(&encoded(&selected_cookie_pair(&pairs))),
                 Err(_) => ERROR_LINE.to_owned(),
             }
         }

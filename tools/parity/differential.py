@@ -41,7 +41,14 @@ Functions compared (pure functions only):
   (``session``, ``remember_token``) and the Kavita base header
   (``.AspNetCore.Cookies``), each ``null`` when absent. The
   prior-plugin-cookie pop and the chunk-set validation in
-  ``_credentials`` are outside this pure selection.
+  ``_credentials`` are outside this pure selection, so the harness
+  reimplements only the ordered-join lines of ``_credentials``
+  instead of calling it: ``_credentials`` returns just its own
+  ``reader_type`` credential (one header, not the pair compared
+  here) and interleaves the prior-cookie pop, Authorization/Bearer
+  handling and Kavita chunk-set validation, none of which the Rust
+  example's ``ordered_cookie_header`` call implements; invoking it
+  would compare a wider contract than the pure selection.
 * ``cookie_name_ok``: ``cookies::cookie_name_ok`` vs
   ``proxy.header_contract.COOKIE_NAME_RE.fullmatch``.
 * URL, origin and proxy-trust validation (accept/reject, exact error
@@ -117,6 +124,14 @@ _REFERENCE_MODULES = (
     'reader_session', 'deadline_http', 'btctl_core', 'auth', 'translator',
     'server', 'hub_runtime', 'proxy', 'proxy.header_contract',
     'proxy.edge_trust', 'proxy.render_config',
+    # Transitive frozen imports of the modules above: server imports
+    # cache, epub_export, feedback, glossary and work_budget;
+    # auth/translator import singleflight and (transitively) envconfig;
+    # feedback/glossary import cache and envconfig. Listing them keeps
+    # the eviction below from leaving a stale copy of any of them bound
+    # to an earlier extraction.
+    'cache', 'envconfig', 'epub_export', 'feedback', 'glossary',
+    'singleflight', 'work_budget',
 )
 
 # Default configured names: auth BT_CWA_AUTH_COOKIE_NAMES and the
@@ -154,6 +169,10 @@ def _string_canon(value):
     return 'null' if value is None else json.dumps(value, ensure_ascii=True)
 
 
+def _under_root(path, root):
+    return bool(path) and Path(path).resolve().is_relative_to(root)
+
+
 def _import_reference(root):
     """Import the reference modules from the materialised frozen tree only.
 
@@ -168,7 +187,7 @@ def _import_reference(root):
         module = sys.modules.get(name)
         if module is not None:
             loaded = getattr(module, '__file__', '') or ''
-            if not str(Path(loaded).resolve()).startswith(str(root)):
+            if not _under_root(loaded, root):
                 del sys.modules[name]
     saved = {}
     for name in ('BT_API_TOKEN', 'BT_CACHE_DIR', 'BT_TRUSTED_PROXIES',
@@ -193,9 +212,6 @@ def _import_reference(root):
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
-    loaded = Path(reader_session.__file__).resolve()
-    if not str(loaded).startswith(str(root)):
-        raise RuntimeError(f'reference import escaped the frozen tree: {loaded}')
     # _selected_cookies reads only self._cookie_names from the instance;
     # a bare instance carrying the default names runs the exact
     # reference selection without constructing a full authenticator.
@@ -204,7 +220,7 @@ def _import_reference(root):
     translator._bounded_getaddrinfo = (
         lambda hostname, port, budget=None: [(2, 1, 6, '', ('93.184.216.34', port or 443))]
     )
-    return {
+    reference = {
         'cwa_cookie_user': reader_session._cwa_cookie_user,
         'signed_cookie_payload': reader_session._signed_cookie_payload,
         'authority_identity': reader_session._authority_identity,
@@ -228,6 +244,34 @@ def _import_reference(root):
         'edge_trusted': edge_trust.parse_edge_trusted_proxies,
         'identity_header_validate': header_contract.validate_reader_identity_header,
     }
+    # Every loaded frozen module, and every reference callable's defining
+    # module, must resolve inside the verified archive tree: a stale
+    # in-process import from another checkout must fail loudly instead of
+    # silently comparing against the wrong reference. The compiled
+    # COOKIE_NAME_RE pattern carries no defining file; its module
+    # (proxy.header_contract) is asserted with the rest. The namespace
+    # package proxy has no __file__ (and its __path__ is recomputed from
+    # sys.path, which no longer holds the frozen root here), so it is
+    # covered through its asserted submodules.
+    for name in _REFERENCE_MODULES:
+        module = sys.modules.get(name)
+        if module is None:
+            continue
+        loaded = getattr(module, '__file__', None)
+        if loaded is None:
+            continue
+        if not _under_root(loaded, root):
+            raise RuntimeError(f'reference module escaped the frozen tree: {name}')
+    for value in reference.values():
+        module_name = getattr(value, '__module__', None)
+        if module_name is None or module_name not in _REFERENCE_MODULES:
+            continue
+        module = sys.modules.get(module_name)
+        loaded = getattr(module, '__file__', None) if module is not None else None
+        if not _under_root(loaded, root):
+            raise RuntimeError(
+                f'reference callable module escaped the frozen tree: {module_name}')
+    return reference
 
 
 def _err_canon(exc):
@@ -245,9 +289,12 @@ def _python_outcome(reference, function, case):
         result = reference[function](case)
         return 'null' if result is None else _json_canon(result)
     if function == 'authority_identity':
+        # _authority_identity is a bare urlsplit view: rejection is exactly
+        # the ValueError urlsplit/.port raises. Anything else is a harness
+        # or reference crash and must fail the run, not read as agreement.
         try:
             return json.dumps(reference[function](case), ensure_ascii=True)
-        except Exception:
+        except ValueError:
             return 'error'
     if function == 'simple_cookie':
         parsed = SimpleCookie()
@@ -313,23 +360,26 @@ def _python_outcome(reference, function, case):
         except Exception as exc:
             return _err_canon(exc)
     if function == 'cors_origin':
+        # _validate_cors_origin rejects only with ValueError (the
+        # urlsplit/.port ValueError is re-raised as one).
         try:
             return _ok_canon(reference['cors_validate'](case))
-        except Exception:
+        except ValueError:
             return 'error'
     if function == 'cors_origins':
         try:
             return _ok_canon(sorted(reference['cors_configure'](case)))
-        except Exception:
+        except ValueError:
             return 'error'
     if function == 'trusted_proxies':
-        # The exact validation server.py applies at import to each item.
+        # The exact validation server.py applies at import to each item;
+        # ip_network rejects only with ValueError subclasses.
         try:
             items = {item.strip() for item in case.split(',') if item.strip()}
             for item in items:
                 ipaddress.ip_network(item, strict=False)
             return _ok_canon(sorted(items))
-        except Exception:
+        except ValueError:
             return 'error'
     if function == 'custom_endpoint':
         try:
@@ -568,12 +618,37 @@ def _gen_url_like(rng, paths, *, path_bias=0.6):
     return rng.choice(_WHITESPACE_ENDS) + url + rng.choice(_WHITESPACE_ENDS)
 
 
+# Spellings the origin validators accept verbatim (scheme://host[:port],
+# no path/query/fragment/userinfo): IDN and trailing-dot hosts, IPv4 and
+# bracketed-IPv6 hosts, explicit default ports. _gen_origin_like draws
+# from this pool a substantial fraction of the time so the pinned gate
+# exercises accepted origins, not only rejections (public_origin_reader
+# accepts only the ASCII https-or-loopback subset).
+_VALID_ORIGINS = [
+    'https://example.com', 'https://books.example.test', 'https://calibre-web',
+    'https://example.com.', 'https://EXAMPLE.COM', 'https://münchen.example',
+    'https://xn--mnchen-3ya.example', 'https://8.8.8.8', 'https://93.184.216.34:8443',
+    'https://127.0.0.1:8083', 'http://127.0.0.1:8083', 'http://localhost:5000',
+    'https://[2001:db8::1]', 'https://[2606:4700:4700::1111]:8443',
+    'https://[::1]:8083', 'http://[::1]:8083', 'https://a.b.c.example',
+    'https://sub.example.co.uk:443', 'http://example.com', 'https://example.com:443',
+]
+
+
 def _gen_origin_like(rng):
+    if rng.random() < 0.55:
+        return rng.choice(_VALID_ORIGINS)
     return _gen_url_like(
         rng, ['', '', '/', '//', '/path', '/%', '/ü'], path_bias=0.85)
 
 
 def _gen_cwa_auth_url(rng):
+    if rng.random() < 0.45:
+        scheme = rng.choice(['https', 'https', 'http'])
+        host = rng.choice(['example.com', 'calibre-web', '127.0.0.1',
+                           'münchen.example', '[2001:db8::1]', 'books.example.test'])
+        port = rng.choice(['', '', ':8083', ':443'])
+        return f'{scheme}://{host}{port}/ajax/emailstat'
     return _gen_url_like(
         rng,
         ['/ajax/emailstat', '/ajax/emailstat/', '/AJAX/emailstat',
@@ -585,6 +660,12 @@ def _gen_cwa_auth_url(rng):
 def _gen_reader_auth_case(rng):
     reader_type = 'kavita' if rng.random() < 0.35 else 'cwa'
     exact = '/api/Account' if reader_type == 'kavita' else '/ajax/emailstat'
+    if rng.random() < 0.45:
+        scheme = rng.choice(['https', 'https', 'http'])
+        host = rng.choice(['example.com', 'kavita', '127.0.0.1',
+                           'münchen.example', '[2001:db8::1]', 'books.example.test'])
+        port = rng.choice(['', '', ':5000', ':8083', ':443'])
+        return {'type': reader_type, 'url': f'{scheme}://{host}{port}{exact}'}
     other = '/ajax/emailstat' if reader_type == 'kavita' else '/api/Account'
     url = _gen_url_like(
         rng, [exact, other, exact + '/', exact.lower(), '/api/account', '', '/'])
@@ -592,6 +673,21 @@ def _gen_reader_auth_case(rng):
 
 
 def _gen_provider_url(rng, *, https_bias):
+    if rng.random() < 0.45:
+        # Exactly-valid shapes: custom endpoints (https_bias) take https
+        # with a public literal or a (stubbed-DNS) name; local endpoints
+        # also take http and loopback hosts. Path is always exact.
+        if https_bias:
+            scheme = 'https'
+            host = rng.choice(['example.com', '8.8.8.8', '93.184.216.34',
+                               '[2606:4700:4700::1111]', 'münchen.example',
+                               'books.example.test'])
+        else:
+            scheme = rng.choice(['http', 'https'])
+            host = rng.choice(['127.0.0.1', 'localhost', 'example.com',
+                               '[::1]', '8.8.8.8'])
+        port = rng.choice(['', '', ':8443', ':1234'])
+        return f'{scheme}://{host}{port}/v1/chat/completions'
     schemes = ['https'] * 8 + ['http'] * 2 if https_bias else ['http', 'https']
     scheme = rng.choice(schemes + ['HTTP', 'ftp'])
     host = _gen_host(rng)
@@ -613,7 +709,19 @@ def _gen_provider_url(rng, *, https_bias):
     return rng.choice(_WHITESPACE_ENDS) + url + rng.choice(_WHITESPACE_ENDS)
 
 
+_VALID_PROXY_ITEMS = [
+    '127.0.0.1', '10.0.0.1', '8.8.8.8', '192.168.0.0/24', '10.0.0.0/8',
+    '::1', '2001:db8::1', '2001:db8::/32', 'fe80::1', '0.0.0.0/0',
+]
+_VALID_EDGE_ITEMS = [
+    '127.0.0.1', '10.0.0.1', '192.168.1.1', '8.8.8.8', '127.0.0.1/32', '10.0.0.1/32',
+]
+
+
 def _gen_trusted_proxies(rng):
+    if rng.random() < 0.35:
+        items = [rng.choice(_VALID_PROXY_ITEMS) for _ in range(rng.randint(1, 3))]
+        return rng.choice([',', ', ']).join(items)
     if rng.random() < 0.08:
         return ''
     items = []
@@ -640,6 +748,9 @@ def _gen_trusted_proxies(rng):
 
 
 def _gen_edge_trusted_proxies(rng):
+    if rng.random() < 0.35:
+        items = [rng.choice(_VALID_EDGE_ITEMS) for _ in range(rng.randint(1, 3))]
+        return ', '.join(items)
     if rng.random() < 0.03:
         return ', '.join(f'10.0.0.{n}' for n in range(1, 34))
     if rng.random() < 0.05:
@@ -666,7 +777,17 @@ _HEADER_POOL = [
 ]
 
 
+# Names validate_reader_identity_header (and, through it, the proxy
+# header-name validator) accepts: bounded ASCII token, not proxy-managed.
+_VALID_HEADER_NAMES = [
+    'Remote-User', 'X-Custom-1', 'X-Auth', 'X-Reader-Id', 'a', 'abc',
+    'X9-Test', 'X-Custom-Header-2',
+]
+
+
 def _gen_header(rng):
+    if rng.random() < 0.45:
+        return rng.choice(_VALID_HEADER_NAMES)
     if rng.random() < 0.75:
         return rng.choice(_HEADER_POOL)
     first = rng.choice('abcXYZ09-_ é')
@@ -921,16 +1042,66 @@ def _gen_cookie_header(rng):
     return _gen_boundary_cookie_header(rng)
 
 
+# Accepted-shape headers for the selected-cookie functions: co-occurring
+# session + remember_token parts (so the "; " separator and the "\0"
+# canonical join are actually exercised) in varied order, with
+# duplicates, empty values and decoy names. Values stay inside the
+# token/quoted shapes both parsers accept; _gen_cookie_header keeps
+# covering the malformed shapes.
+_SELECTED_COOKIE_VALUES = ['a', 'b1', 'x-y_z.123', 'tok123', '"quoted"', '']
+_SELECTED_COOKIE_DECOYS = ['other=x1', 'sid=abc', 'bt-session=prior', 'theme=dark']
+
+
+def _gen_selected_cookie_header(rng):
+    def value():
+        return rng.choice(_SELECTED_COOKIE_VALUES)
+
+    roll = rng.random()
+    if roll < 0.55:
+        parts = [f'session={value()}', f'remember_token={value()}']
+    elif roll < 0.80:
+        name = rng.choice(['session', 'remember_token', _KAVITA_COOKIE_NAME])
+        parts = [f'{name}={value()}']
+    else:
+        parts = [f'session={value()}', f'remember_token={value()}',
+                 f'{_KAVITA_COOKIE_NAME}={value()}']
+    if rng.random() < 0.35:
+        parts.append(rng.choice(_SELECTED_COOKIE_DECOYS))
+    if rng.random() < 0.25:
+        parts.append(f'{rng.choice(["session", "remember_token"])}={value()}')
+    rng.shuffle(parts)
+    return '; '.join(parts)
+
+
+def _gen_blended_cookie_header(rng):
+    if rng.random() < 0.65:
+        return _gen_selected_cookie_header(rng)
+    return _gen_cookie_header(rng)
+
+
 def generate_cases(seed, n_per_function):
     """Deterministic case lists per function for one seed and count."""
     rng = random.Random(seed)
     cases = {function: [] for function in FUNCTIONS}
     for _ in range(n_per_function):
-        cases['cwa_cookie_user'].append({
-            'name': rng.choice(['session', 'session', 'session', 'remember_token',
-                                'user', 'Session', 'SESSION', '']),
-            'value': _gen_cookie_value(rng, bias_user=True),
-        })
+        if rng.random() < 0.40:
+            # Exactly-valid signed payloads under the matching cookie
+            # name (session -> _user_id, remember_token -> user).
+            name = rng.choice(['session', 'remember_token'])
+            key = '_user_id' if name == 'session' else 'user'
+            raw = json.dumps({key: rng.randrange(1, 1_000_000)}).encode('utf-8')
+            if rng.random() < 0.30:
+                raw = zlib.compress(raw)
+                value = '.' + base64.urlsafe_b64encode(raw).decode('ascii')
+            else:
+                value = base64.urlsafe_b64encode(raw).decode('ascii')
+            cases['cwa_cookie_user'].append({'name': name, 'value': value})
+        else:
+            cases['cwa_cookie_user'].append({
+                'name': rng.choice(['session', 'session', 'session', 'remember_token',
+                                    'user', 'Session', 'SESSION', '']),
+                'value': _gen_cookie_value(rng, bias_user=True),
+            })
     for _ in range(n_per_function):
         cases['signed_cookie_payload'].append(_gen_cookie_value(rng))
     for _ in range(n_per_function):
@@ -944,9 +1115,9 @@ def generate_cases(seed, n_per_function):
     for _ in range(n_per_function):
         cases['reader_cookie_header'].append(_gen_cookie_header(rng))
     for _ in range(n_per_function):
-        cases['cwa_selected_cookies'].append(_gen_cookie_header(rng))
+        cases['cwa_selected_cookies'].append(_gen_blended_cookie_header(rng))
     for _ in range(n_per_function):
-        cases['reader_selected_cookies'].append(_gen_cookie_header(rng))
+        cases['reader_selected_cookies'].append(_gen_blended_cookie_header(rng))
     for _ in range(n_per_function):
         cases['cookie_name_ok'].append(_gen_cookie_name(rng))
         cases['cwa_auth_url'].append(_gen_cwa_auth_url(rng))

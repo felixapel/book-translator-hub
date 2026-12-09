@@ -8,7 +8,7 @@
 use crate::{
     budget::{BudgetLimits, WorkBudget},
     config::{ConfigError, Environment},
-    cookies::{cwa_cookie_user, selected_simple_cookies},
+    cookies::{cwa_cookie_user, selected_cookie_pair, selected_simple_cookies},
     persistence::{Subject, python_lower, python_strip, sha256_hex},
     provider::urlsplit,
     reader_session::{Broker, BrokerError, BrokerSettings},
@@ -1076,14 +1076,7 @@ impl Authenticator {
         let binding = binding.ok_or(AuthError::Rejected)?;
         validated_binding(binding)?;
         let selected = self.selected_cookies(cwa, headers)?;
-        let join = |sep: &str| {
-            selected
-                .iter()
-                .map(|(n, v)| format!("{n}={v}"))
-                .collect::<Vec<_>>()
-                .join(sep)
-        };
-        let (cookie_header, canonical) = (join("; "), join("\0"));
+        let (cookie_header, canonical) = selected_cookie_pair(&selected);
         let mut tried: Vec<&str> = Vec::new();
         for (name, value) in &selected {
             if !matches!(name.as_str(), "session" | "remember_token") || value.contains(['"', '\\'])

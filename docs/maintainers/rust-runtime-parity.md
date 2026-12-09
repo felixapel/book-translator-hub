@@ -153,11 +153,18 @@ it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (96,000 cases, 7 mismatches, all parse-layer
-`custom_endpoint` cases (non-public IP literals) that startup vetting
-rejects; zero
+N=4000 per function (96,000 cases, 1 mismatch, a parse-layer
+`custom_endpoint` case (non-public IP literal) that startup vetting
+rejects; seeds 1 and 42 give 1 and 2 such cases; zero
 for every other function, including `authority_identity` and the number,
-cookie payload, cookie header and validation functions).
+cookie payload, cookie header and validation functions). The generators
+bias toward acceptance (exactly-valid origin, URL and selected-cookie
+shapes a substantial fraction of the time), so at this seed every
+function is Python-accepted on at least 32% of cases (`cors_origin`
+2,189/4,000, previously 18/4,000; headers carrying both `session` and
+`remember_token` in 1,415 `cwa_selected_cookies` cases, previously
+none) and an always-reject or wrong-separator candidate fails the
+pinned N=40 gate.
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -189,7 +196,7 @@ so the glibc example binary runs in the slim Python image.
 | `authority_identity` | Rust rejected a validator-accepted spelling (fixed) | `http://u@host/p` | `http://host:80/p` | `http://host:80/p` | 0 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
-| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 7 |
+| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 1 |
 
 Notes on the classes:
 
@@ -241,7 +248,8 @@ Notes on the classes:
   `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
-  match the reference. The 7 remaining `custom_endpoint` cases are
+  match the reference. The remaining `custom_endpoint` mismatch at
+  this seed (1 at N=4000) is
   parse-layer only: Python's `_resolve_custom_endpoint` rejects a
   non-public IP literal at validation time, while the candidate parses
   it syntactically and rejects it at startup in
@@ -249,6 +257,25 @@ Notes on the classes:
   same message, and again before every attempt in `vet_custom`; no
   configuration reaches the network either way. Hostname endpoints are
   vetted per attempt in Rust and at startup in Python by design.
+- Two fail-closed gaps sit outside this pure-function comparison
+  (custom-endpoint DNS is stubbed here and transport is not exercised):
+  a non-ASCII (IDNA) host such as `münchen.example` in a reader auth URL
+  or custom endpoint, and a named-zone literal such as
+  `http://[fe80::1%25eth0]/…`, pass configuration validation on both
+  sides, but the candidate transport resolves the raw host through
+  `bounded_resolve`/`ToSocketAddrs` (getaddrinfo) with no IDNA encoding
+  and no `%25` zone decoding, so resolution fails where Python's
+  urllib3 stack — which IDNA-encodes the host and decodes the zone to
+  `fe80::1%eth0` — connects (numeric zones still resolve on both sides:
+  glibc reads the raw `%251` spelling as scope 251). Separately, an
+  unresolvable custom-endpoint hostname (for example
+  `https://nonexistent.example/v1/chat/completions` with DNS failing)
+  raises Python's distinct `_CustomEndpointDNSFailure: upstream DNS
+  failed`, while Rust startup vetting reports every failure — DNS,
+  budget or non-public — with the single message `LLM custom endpoint
+  must resolve only to public addresses` (`vet_custom_endpoints` drops
+  the `Failure::CustomDns` distinction). Both gaps fail closed; no
+  configuration reaches the wrong host.
 - Cookie payload classes are fixed and no longer diverge: the
   candidate parser accepts exactly what Python `json.loads` accepts
   on the bounded payload (the first run had 318
@@ -277,10 +304,12 @@ Notes on the classes:
   variants (`path`, `expires`, `max-age`, `secure`, ...), `$`-prefixed
   names (`$Version`, `$Path`, ...), duplicate names, the `expires`
   date shape, headers and names at the 8192/16384/128 bounds, and
-  non-ASCII (latin-1 and beyond) characters. Two helpers were made
+  non-ASCII (latin-1 and beyond) characters. Three helpers were made
   `pub` for the harness and are now the production paths:
   `cookies::selected_simple_cookies` (used by
-  `auth::selected_cookies`) and `cookies::ordered_cookie_header`
+  `auth::selected_cookies`), `cookies::selected_cookie_pair` (the
+  `("; ", "\0")` rendering shared by `auth` session verification and
+  the harness example) and `cookies::ordered_cookie_header`
   (used by `reader_session` credential ordering); their extraction
   changed no behaviour. Scope limits: `reader_selected_cookies`
   covers the CWA ordered list and the Kavita base name only — the

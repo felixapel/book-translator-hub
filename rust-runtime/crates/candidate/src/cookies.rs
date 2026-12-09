@@ -317,6 +317,20 @@ pub fn ordered_cookie_header(cookies: &[(String, String)], names: &[&str]) -> Op
     }
 }
 
+/// The `("; ".join, "\0".join)` rendering of selected pairs
+/// (`auth._selected_cookies`): the upstream Cookie header and the
+/// canonical tenant material split back apart at verification time.
+pub fn selected_cookie_pair(selected: &[(String, String)]) -> (String, String) {
+    let render = |separator: &str| {
+        selected
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join(separator)
+    };
+    (render("; "), render("\0"))
+}
+
 /// `proxy.header_contract.COOKIE_NAME_RE`.
 pub fn cookie_name_ok(name: &str) -> bool {
     (1..=128).contains(&name.chars().count())
@@ -1185,6 +1199,26 @@ mod tests {
             assert_eq!(selected_simple_cookies(&raw, &names), Err(CookieRejected));
         }
         assert!(selected_simple_cookies(&format!("session={}", "x".repeat(8184)), &names).is_ok());
+    }
+
+    #[test]
+    fn selected_cookie_pair_renders_both_joins() {
+        let selected = vec![
+            ("session".to_owned(), "a".to_owned()),
+            ("remember_token".to_owned(), "b".to_owned()),
+        ];
+        assert_eq!(
+            selected_cookie_pair(&selected),
+            (
+                "session=a; remember_token=b".to_owned(),
+                "session=a\0remember_token=b".to_owned()
+            )
+        );
+        assert_eq!(
+            selected_cookie_pair(&selected[..1]),
+            ("session=a".to_owned(), "session=a".to_owned())
+        );
+        assert_eq!(selected_cookie_pair(&[]), (String::new(), String::new()));
     }
 
     #[test]
