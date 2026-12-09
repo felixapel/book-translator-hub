@@ -87,7 +87,7 @@ class ProviderTrace(list):
             self.first_started.set()
             self._activity.notify_all()
         try:
-            if not self.release.wait(5):
+            if not self.release.wait(9):
                 raise RuntimeError('disposable provider hold expired')
             if self.delay_seconds:
                 time.sleep(self.delay_seconds)

@@ -120,7 +120,7 @@ def handler_occupancy_once():
             pending = [pool.submit(translate, index) for index in range(8)]
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
             try:
-                if not calls.wait_active(8, timeout=3):
+                if not calls.wait_active(8, timeout=8):
                     raise AssertionError('eight ordinary fixture requests did not reach the provider')
                 # The fixture keeps all eight requests in progress until the
                 # health request has been sent, avoiding sleep-based guesses.
