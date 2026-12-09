@@ -357,24 +357,6 @@ fn lit(value: &str) -> String {
 // AuthenticationConfigTests
 // ---------------------------------------------------------------------------
 
-/// Authority URLs the candidate refuses although the reference accepts them:
-/// non-ASCII hosts (documented M4 adaptation: the candidate never resolves
-/// IDNA) and IPv6 zone ids (an `IpAddr` cannot carry one; same fail-closed
-/// startup as the zone-id proxy entry). Both fail at startup, never at
-/// request time, and neither is reachable by a request.
-const URL_ADAPTATIONS: &[&str] = &[
-    "http://h\u{e9}/ajax/emailstat",
-    "https://h\u{e9}:8083/ajax/emailstat",
-    "http://\u{e9}.test/ajax/emailstat",
-    "https://\u{e9}.test:8083/ajax/emailstat",
-    "http://\u{2603}.test/ajax/emailstat",
-    "https://\u{2603}.test:8083/ajax/emailstat",
-    "http://[fe80::1%25eth0]/ajax/emailstat",
-    "https://[fe80::1%25eth0]:8083/ajax/emailstat",
-    "http://[fe80::1%eth0]/ajax/emailstat",
-    "https://[fe80::1%eth0]:8083/ajax/emailstat",
-];
-
 enum Expect {
     Mode(&'static str),
     Error(&'static str),
@@ -577,8 +559,7 @@ fn address_parsing_matches_python_ipaddress() {
 /// `BT_CWA_AUTH_URL` validation (`_validate_http_url` and
 /// `RequestAuthenticator.__init__`) against 143 URLs observed in the frozen
 /// reference: host spellings, ports, schemes, path and query/fragment
-/// variants, userinfo and bracketed hosts. Only the documented adaptations
-/// may differ (see `URL_ADAPTATIONS`).
+/// variants, userinfo and bracketed hosts.
 #[test]
 fn authority_url_validation_matches_the_frozen_reference() {
     let rows = URL_ROWS;
@@ -593,7 +574,7 @@ fn authority_url_validation_matches_the_frozen_reference() {
             Ok(_) => "ok".to_owned(),
             Err(error) => error.0.to_owned(),
         };
-        if got != *expected && !URL_ADAPTATIONS.contains(url) {
+        if got != *expected {
             failures.push(format!(
                 "{url:?}: candidate {got:?}, reference {expected:?}"
             ));
@@ -2410,6 +2391,7 @@ const IP_ROWS: &[(&str, Option<&str>, Option<&str>)] = &[
     ("", None, None),
     ("::", Some("::"), Some("::/128")),
     ("::1", Some("::1"), Some("::1/128")),
+    ("::1%a/b", None, None),
     ("::ffff:1.2.3.4", Some("::ffff:1.2.3.4"), Some("::ffff:1.2.3.4/128")),
     ("::FFFF:102:304", Some("::ffff:1.2.3.4"), Some("::ffff:1.2.3.4/128")),
     ("2001:db8::7", Some("2001:db8::7"), Some("2001:db8::7/128")),

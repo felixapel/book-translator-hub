@@ -143,7 +143,7 @@ fn safe_token(value: &str) -> bool {
 pub fn python_ip(text: &str) -> Option<IpAddr> {
     match text.split_once('%') {
         None => text.parse().ok(),
-        Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => {
+        Some((address, scope)) if !scope.is_empty() && !scope.contains(['%', '/']) => {
             address.parse::<IpAddr>().ok().filter(IpAddr::is_ipv6)
         }
         Some(_) => None,
