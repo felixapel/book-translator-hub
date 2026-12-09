@@ -140,7 +140,7 @@ test -n "$TOOLCHAIN_CHANNEL"
 # installed in the retained builder image, which skips that sync;
 # `cargo build` does not use the lint components. See the parity guide.
 RUSTUP_TOOLCHAIN_PINNED="$TOOLCHAIN_CHANNEL-x86_64-unknown-linux-musl"
-CARGO_LOCK_SHA256="$(sha256sum rust-runtime/Cargo.lock | cut -d' ' -f1)"
+CARGO_LOCK_SHA256="$(sha256sum "$WORK/src-online/rust-runtime/Cargo.lock" | cut -d' ' -f1)"
 
 echo "builder_ref=$BUILDER_REF"
 echo "runtime_ref=$RUNTIME_REF"
@@ -155,7 +155,7 @@ if [ -f "$RETAINED/SHA256SUMS" ] && [ -f "$RETAINED/vendor.tar.gz" ]; then
     # Every consumed input must be listed: no unlisted apk or OCI file.
     listed="$(cd "$RETAINED" && awk '{print $2}' SHA256SUMS | LC_ALL=C sort)"
     present="$(cd "$RETAINED" && find vendor.tar.gz oci apk base-images.txt \
-        registry-src-path.txt cargo-config.toml -type f | LC_ALL=C sort)"
+        registry-src-path.txt cargo-config.toml \( -type f -o -type l \) | LC_ALL=C sort)"
     if [ "$listed" != "$present" ]; then
         echo "retained bundle has files missing from SHA256SUMS: $RETAINED" >&2
         exit 1
@@ -296,6 +296,13 @@ EOF
     (cd "$RETAINED" && find vendor.tar.gz oci apk base-images.txt \
         registry-src-path.txt cargo-config.toml -type f \
         | LC_ALL=C sort | xargs sha256sum >SHA256SUMS)
+    if [ -n "${BTH_RETAINED_SHA256SUMS_SHA256:-}" ]; then
+        got="$(sha256sum "$RETAINED/SHA256SUMS" | cut -d' ' -f1)"
+        if [ "$got" != "$BTH_RETAINED_SHA256SUMS_SHA256" ]; then
+            echo "fresh SHA256SUMS digest $got != BTH_RETAINED_SHA256SUMS_SHA256" >&2
+            exit 1
+        fi
+    fi
     echo "retention complete:"
     (cd "$RETAINED" && sha256sum vendor.tar.gz && du -sb vendor.tar.gz oci apk)
 fi
@@ -331,7 +338,8 @@ COPY rust-runtime/.cargo/config.toml .cargo/config.toml
 ENV RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN_PINNED
 RUN test -d "\$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN_PINNED" \\
  || { echo "pinned toolchain not installed in builder image" >&2; exit 43; }
-RUN if [ -n "\$(awk 'NR > 1' /proc/net/route)" ]; then \\
+RUN routes="\$(awk 'NR > 1' /proc/net/route)" || exit 45; \\
+    if [ -n "\$routes" ]; then \\
         echo "offline build has a network route" >&2; exit 44; \\
     fi
 RUN if wget -T 3 -qO /dev/null https://example.com/; then \\
@@ -417,11 +425,17 @@ build_one() {
     limits="$(builder_limits "$builder")"
     want="memory=8589934592 memory_swap=8589934592 cpuset=0-3"
     case "$label" in
-        offline*) want="network=none $want" ;;
-    esac
-    case "$limits" in
-        "$want"|*" $want") ;;
-        *) echo "builder $builder limits '$limits' do not match '$want'" >&2; exit 1 ;;
+        offline*)
+            want="network=none $want"
+            [ "$limits" = "$want" ] || {
+                echo "builder $builder limits '$limits' do not match '$want'" >&2; exit 1; }
+            ;;
+        *)
+            case "$limits" in
+                network=*" $want") ;;
+                *) echo "builder $builder limits '$limits' do not match '$want'" >&2; exit 1 ;;
+            esac
+            ;;
     esac
     start="$(date +%s)"
     if ! docker buildx build --builder "$builder" \
@@ -560,7 +574,7 @@ fi
 } >"$WORK/summary.txt"
 cat "$WORK/summary.txt"
 
-EVIDENCE="$RETAINED/evidence/$(date -u +%Y%m%dT%H%M%SZ)-$SHA12"
+EVIDENCE="$RETAINED/evidence/$(date -u +%Y%m%dT%H%M%SZ)-$SHA12-$$-$RANDOM"
 mkdir -p "$EVIDENCE"
 cp "$WORK/summary.txt" "$WORK/hash-table.txt" "$WORK/Dockerfile.offline" \
     "$EVIDENCE/"
