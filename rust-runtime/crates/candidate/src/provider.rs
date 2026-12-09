@@ -8,7 +8,7 @@ use crate::{
     transport::{Endpoint, Scheme},
 };
 use serde_json::{Map, Value, json};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr};
 
 pub const CUSTOM_PROVIDER_ID: &str = "openai-compatible";
 const DEFAULT_LOCAL_URL: &str = "http://localhost:1234/v1/chat/completions";
@@ -360,26 +360,12 @@ pub(crate) fn custom_endpoint_shape(endpoint: &str) -> Result<Endpoint, Provider
     })
 }
 
-/// IP-literal hosts are checked without DNS.
+/// IP-literal hosts are checked without DNS. Scoped IPv6 literals count:
+/// `ipaddress.ip_address` accepts the scope (including the `%25` form the
+/// URL spelling produces, whose scope id is literally `25eth0`) and
+/// `is_global` ignores it, exactly as the reference vetting does.
 pub fn literal_host(endpoint: &Endpoint) -> Option<IpAddr> {
-    endpoint
-        .host
-        .parse::<Ipv6Addr>()
-        .map(IpAddr::V6)
-        .ok()
-        .or_else(|| {
-            // Python's IPv4 parser is strict dotted decimal without leading zeros.
-            let parts: Vec<&str> = endpoint.host.split('.').collect();
-            (parts.len() == 4
-                && parts.iter().all(|p| {
-                    !p.is_empty()
-                        && p.len() <= 3
-                        && p.bytes().all(|b| b.is_ascii_digit())
-                        && (p.len() == 1 || !p.starts_with('0'))
-                }))
-            .then(|| endpoint.host.parse::<Ipv4Addr>().ok().map(IpAddr::V4))
-            .flatten()
-        })
+    crate::auth::python_ip(&endpoint.host)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1160,6 +1146,18 @@ mod tests {
             exact_endpoint("http://\u{2100}ost.example/v1/chat/completions", &["http"]),
             Err(true)
         );
+        // `.hostname` folds case only before the `%` zone separator: the
+        // uppercase zone survives verbatim (recorded from Python 3.11.15
+        // `urlsplit('HTTPS://[fe80::1%ETH0]:65535/x')`: hostname
+        // 'fe80::1%ETH0', port 65535).
+        let zoned = exact_endpoint(
+            "HTTPS://[fe80::1%ETH0]:65535/v1/chat/completions",
+            &["http", "https"],
+        )
+        .unwrap();
+        assert_eq!(zoned.host, "fe80::1%ETH0");
+        assert_eq!(zoned.port, 65535);
+        assert_eq!(zoned.authority, "[fe80::1%ETH0]:65535");
         assert_eq!(
             exact_endpoint("http://[1::2::3]/v1/chat/completions", &["http"]),
             Err(true)
@@ -1188,6 +1186,207 @@ mod tests {
                 "{address}"
             );
         }
+    }
+
+    /// One address just inside and just outside every network in both
+    /// `python_is_global` tables, plus IPv4-mapped, IPv4-compatible and
+    /// NAT64 embeddings. Expected values were printed from the reference
+    /// interpreter's `ipaddress` (Python 3.11.15, ddcaa33):
+    /// deleting any single observable table row flips at least one row here.
+    #[test]
+    fn global_address_table_boundaries_match_python_ipaddress() {
+        for (address, global) in [
+            ("0.0.0.0", false),
+            ("0.255.255.255", false),
+            ("1.0.0.0", true),
+            ("10.0.0.0", false),
+            ("10.255.255.255", false),
+            ("9.255.255.255", true),
+            ("11.0.0.0", true),
+            ("127.0.0.0", false),
+            ("127.255.255.255", false),
+            ("126.255.255.255", true),
+            ("128.0.0.0", true),
+            ("169.254.0.0", false),
+            ("169.254.255.255", false),
+            ("169.253.255.255", true),
+            ("169.255.0.0", true),
+            ("172.16.0.0", false),
+            ("172.31.255.255", false),
+            ("172.15.255.255", true),
+            ("172.32.0.0", true),
+            ("192.0.0.0", false),
+            ("192.0.0.255", false),
+            ("191.255.255.255", true),
+            ("192.0.1.0", true),
+            ("192.0.0.170", false),
+            ("192.0.0.171", false),
+            ("192.0.2.0", false),
+            ("192.0.2.255", false),
+            ("192.0.1.255", true),
+            ("192.0.3.0", true),
+            ("192.168.0.0", false),
+            ("192.168.255.255", false),
+            ("192.167.255.255", true),
+            ("192.169.0.0", true),
+            ("198.18.0.0", false),
+            ("198.19.255.255", false),
+            ("198.17.255.255", true),
+            ("198.20.0.0", true),
+            ("198.51.100.0", false),
+            ("198.51.100.255", false),
+            ("198.51.99.255", true),
+            ("198.51.101.0", true),
+            ("203.0.113.0", false),
+            ("203.0.113.255", false),
+            ("203.0.112.255", true),
+            ("203.0.114.0", true),
+            ("240.0.0.0", false),
+            ("255.255.255.255", false),
+            ("239.255.255.255", true),
+            ("255.255.255.254", false),
+            ("100.64.0.0", false),
+            ("100.127.255.255", false),
+            ("100.63.255.255", true),
+            ("100.128.0.0", true),
+            ("192.0.0.9", true),
+            ("192.0.0.8", false),
+            ("192.0.0.10", true),
+            ("192.0.0.11", false),
+            ("224.0.0.1", true),
+            ("223.255.255.255", true),
+            ("::1", false),
+            ("::", false),
+            ("::2", true),
+            ("::ffff:0.0.0.0", false),
+            ("::ffff:255.255.255.255", false),
+            ("::fffe:ffff:ffff", true),
+            ("::1:0:0:0", true),
+            ("64:ff9b:1::", false),
+            ("64:ff9b:1:ffff:ffff:ffff:ffff:ffff", false),
+            ("64:ff9b:0:ffff:ffff:ffff:ffff:ffff", true),
+            ("64:ff9b:2::", true),
+            ("100::", false),
+            ("100::ffff:ffff:ffff:ffff", false),
+            ("ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("100:0:0:1::", true),
+            ("2001::", false),
+            ("2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:200::", true),
+            ("2001:db8::", false),
+            ("2001:db8:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("2001:db7:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:db9::", true),
+            ("2002::", false),
+            ("2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2003::", true),
+            ("3fff::", false),
+            ("3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("3fff:1000::", true),
+            ("fc00::", false),
+            ("fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("fe00::", true),
+            ("fe80::", false),
+            ("febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("fec0::", true),
+            ("2001:1::1", true),
+            ("2001:1::", false),
+            ("2001:1::2", true),
+            ("2001:1::3", false),
+            ("2001:3::", true),
+            ("2001:3:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:2:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("2001:4::", false),
+            ("2001:4:112::", true),
+            ("2001:4:112:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:4:111:ffff:ffff:ffff:ffff:ffff", false),
+            ("2001:4:113::", false),
+            ("2001:20::", true),
+            ("2001:2f:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:1f:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ("2001:30::", true),
+            ("2001:3f:ffff:ffff:ffff:ffff:ffff:ffff", true),
+            ("2001:40::", false),
+            ("::ffff:10.0.0.1", false),
+            ("::ffff:8.8.8.8", true),
+            ("::ffff:100.64.0.1", false),
+            ("::8.8.8.8", true),
+            ("::10.0.0.1", true),
+            ("64:ff9b::8.8.8.8", true),
+            ("64:ff9b::10.0.0.1", true),
+            ("64:ff9b::0.0.0.0", true),
+            ("64:ff9b:1::8.8.8.8", false),
+            ("64:ff9b:1::10.0.0.1", false),
+            ("64:ff9b:2::1", true),
+            ("2002:808:808::1", false),
+            ("2002:a00:1::1", false),
+            ("2001:4860:4860::8888", true),
+            ("8.8.4.4", true),
+            ("100.128.0.1", true),
+            ("172.32.0.1", true),
+            ("198.20.0.1", true),
+            ("169.253.0.1", true),
+            ("169.255.0.1", true),
+            ("192.0.1.1", true),
+            ("192.0.3.1", true),
+            ("198.51.101.1", true),
+            ("203.0.114.1", true),
+            ("240.0.0.1", false),
+            ("fc00::1", false),
+            ("fdff::1", false),
+            ("fe7f:ffff::1", true),
+            ("fec0::1", true),
+            ("3ffe:ffff::1", true),
+            ("4000::1", true),
+            ("100::1", false),
+            ("100:0:1::1", true),
+            ("2001:db9::1", true),
+            ("2001:2::1", false),
+            ("2001:3:ffff:ffff::1", true),
+            ("2001:4:113::1", false),
+            ("2001:4:112:1::1", true),
+            ("2001:20::1", true),
+            ("2001:2f:ffff::1", true),
+            ("2001:21::1", true),
+            ("2001:30::1", true),
+            ("2001:3f:ffff::1", true),
+            ("2001:31::1", true),
+            ("64:ff9b:0:ffff::1", true),
+            ("64:ff9b:1:ffff:ffff::1", false),
+        ] {
+            assert_eq!(
+                python_is_global(address.parse().unwrap()),
+                global,
+                "{address}"
+            );
+        }
+    }
+
+    /// `literal_host` is `ipaddress.ip_address(hostname)`: scoped IPv6
+    /// literals (both `%eth0` and the URL `%25eth0` spelling, whose scope
+    /// id is literally `25eth0`) are literals; scoped IPv4 and leading-zero
+    /// IPv4 are not.
+    #[test]
+    fn literal_host_recognises_scoped_literals() {
+        let host = |h: &str| Endpoint::new(Scheme::Https, h, None, "/v1/chat/completions");
+        assert_eq!(
+            literal_host(&host("2001:4860:4860::8888%25eth0")),
+            "2001:4860:4860::8888".parse().ok()
+        );
+        assert_eq!(literal_host(&host("fe80::1%eth0")), "fe80::1".parse().ok());
+        assert_eq!(literal_host(&host("1.2.3.4%eth0")), None);
+        assert_eq!(literal_host(&host("01.2.3.4")), None);
+        assert_eq!(literal_host(&host("256.1.1.1")), None);
+        assert_eq!(literal_host(&host("example.com")), None);
+        assert_eq!(
+            literal_host(&host("::ffff:1.2.3.4")),
+            "::ffff:1.2.3.4".parse().ok()
+        );
     }
 
     #[test]

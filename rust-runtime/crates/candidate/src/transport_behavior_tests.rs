@@ -246,7 +246,7 @@ async fn expired_budget_never_takes_a_resolver_slot() {
     assert_eq!(slots.available_permits(), 1);
     drop(slots.clone().try_acquire_owned().expect("slot is free"));
 
-    // An exhausted pool is a plain failure, not a budget error, and resolves nothing.
+    // An exhausted pool is a capacity error, not a budget error, and resolves nothing.
     let held = slots.clone().try_acquire_owned().unwrap();
     let result = bounded_resolve(
         "localhost",
@@ -255,7 +255,7 @@ async fn expired_budget_never_takes_a_resolver_slot() {
         &slots,
     )
     .await;
-    assert_eq!(result, Err(ResolveError::Failed));
+    assert_eq!(result, Err(ResolveError::Capacity));
     drop(held);
 }
 
@@ -272,7 +272,7 @@ async fn resolver_capacity_is_bounded_and_recovers() {
     let second = slots.clone().try_acquire_owned().unwrap();
     let started = Instant::now();
     let result = bounded_resolve("localhost", 443, None, &slots).await;
-    assert_eq!(result, Err(ResolveError::Failed));
+    assert_eq!(result, Err(ResolveError::Capacity));
     assert!(started.elapsed() < Duration::from_secs(1));
     drop((first, second));
     let result = bounded_resolve("localhost", 443, None, &slots).await;
@@ -560,7 +560,7 @@ async fn hung_lookups_keep_their_slots_until_they_return() {
     assert_eq!(slots.available_permits(), 0);
     let begun = Instant::now();
     let third = bounded_lookup(None, &slots, hung(started.clone(), gate.clone())).await;
-    assert_eq!(third, Err(ResolveError::Failed));
+    assert_eq!(third, Err(ResolveError::Capacity));
     assert!(begun.elapsed() < Duration::from_millis(500));
     // Once libc returns, the slots are released.
     release.send(()).unwrap();

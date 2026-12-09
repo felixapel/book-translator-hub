@@ -708,6 +708,13 @@ mod tests {
             "https://[fe80::1%eth0]:8083/ajax/emailstat",
             "https://[fe80::1%eth0]:8083/ajax/emailstat",
         ),
+        // Uppercase zone: `.hostname` folds case only before the `%`
+        // separator, so `%25ETH0` stays verbatim (recorded from the frozen
+        // reference `reader_session._authority_identity`, Python 3.11.15).
+        (
+            "https://[fe80::1%25ETH0]:8083/ajax/emailstat",
+            "https://[fe80::1%25ETH0]:8083/ajax/emailstat",
+        ),
         (
             "http://\u{2603}.test/ajax/emailstat",
             "http://\u{2603}.test:80/ajax/emailstat",

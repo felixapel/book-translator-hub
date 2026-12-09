@@ -892,3 +892,18 @@ fn container_role_and_candidate_settings_never_reach_a_reader_api() {
         );
     }
 }
+
+/// `ip_is_loopback` delegates scope handling to `auth::python_ip`:
+/// `ipaddress.ip_address(text).is_loopback` on Python 3.11.15 rejects a
+/// scope id containing `/` (or `%`), an empty scope, and scoped IPv4.
+#[test]
+fn ip_is_loopback_scope_rules_match_python_ipaddress() {
+    assert_eq!(ip_is_loopback("::1%lo"), Some(true));
+    assert_eq!(ip_is_loopback("fe80::1%eth0"), Some(false));
+    assert_eq!(ip_is_loopback("::ffff:127.0.0.1%lo"), Some(true));
+    assert_eq!(ip_is_loopback("127.0.0.1"), Some(true));
+    assert_eq!(ip_is_loopback("8.8.8.8"), Some(false));
+    for rejected in ["::1%lo/128", "::1%lo%x", "::1%", "127.0.0.1%lo"] {
+        assert_eq!(ip_is_loopback(rejected), None, "{rejected}");
+    }
+}
