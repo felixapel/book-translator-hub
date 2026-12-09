@@ -42,6 +42,16 @@ pub fn py_trim(input: &str) -> &str {
     })
 }
 
+/// Whitespace bare `float()`/`int()` strip: the `str.strip()` set without
+/// the ASCII separators U+001C..U+001F (`Py_UNICODE_ISSPACE` excludes them).
+fn number_trim(input: &str) -> &str {
+    input.trim_matches(|c: char| {
+        matches!(c as u32,
+        0x09..=0x0D | 0x20 | 0x85 | 0xA0 | 0x1680 |
+        0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000)
+    })
+}
+
 // Decimal digit zeros from the pinned Python 3.11 Unicode 14 database.
 const DECIMAL_ZERO: &[u32] = &[
     0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66,
@@ -52,8 +62,18 @@ const DECIMAL_ZERO: &[u32] = &[
     0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E950, 0x1FBF0,
 ];
 
+/// `envconfig` order: `str.strip()` first, then `int()`/`float()`.
 fn normalize_number(raw: &str) -> Option<String> {
-    let normalized: String = py_trim(raw)
+    normalize_number_with(raw, py_trim)
+}
+
+/// Bare `int()`/`float()` order: only the number whitespace set is stripped.
+fn normalize_number_bare(raw: &str) -> Option<String> {
+    normalize_number_with(raw, number_trim)
+}
+
+fn normalize_number_with(raw: &str, trim: fn(&str) -> &str) -> Option<String> {
+    let normalized: String = trim(raw)
         .chars()
         .map(|c| {
             let n = c as u32;
@@ -82,12 +102,42 @@ fn normalize_number(raw: &str) -> Option<String> {
     Some(normalized.replace('_', ""))
 }
 
+/// Python 3.11 `int()` rejects more than 4300 digits (`ValueError`).
+const PY_MAX_INT_DIGITS: usize = 4300;
+
+/// Split a normalized integer into sign and digits, as `int(text, 10)` does.
+fn int_sign_digits(normalized: &str) -> Option<(bool, &str)> {
+    let (negative, digits) = match normalized.as_bytes().first() {
+        Some(b'-') => (true, &normalized[1..]),
+        Some(b'+') => (false, &normalized[1..]),
+        _ => (false, normalized),
+    };
+    if digits.is_empty()
+        || digits.len() > PY_MAX_INT_DIGITS
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((negative, digits))
+}
+
+/// Digit magnitude saturating at `u64::MAX` (Python ints are exact; callers
+/// only observe acceptance, minimum and maximum comparisons).
+fn saturating_u64(digits: &str) -> u64 {
+    digits.bytes().fold(0u64, |n, d| {
+        n.saturating_mul(10).saturating_add(u64::from(d - b'0'))
+    })
+}
+
 fn integer(env: &Environment, name: &'static str, default: usize) -> Result<usize, ConfigError> {
     match env.get(name) {
         None => Ok(default),
         Some(raw) => normalize_number(raw)
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|&n| n > 0)
+            .and_then(|s| {
+                let (negative, digits) = int_sign_digits(&s)?;
+                (!negative && digits.bytes().any(|b| b != b'0'))
+                    .then(|| usize::try_from(saturating_u64(digits)).unwrap_or(usize::MAX))
+            })
             .ok_or(ConfigError(name)),
     }
 }
@@ -112,9 +162,18 @@ pub(crate) fn int_setting(
     match env.get(name) {
         None => Ok(default),
         Some(raw) => normalize_number(raw)
-            .and_then(|s| s.parse::<i128>().ok())
-            .filter(|&n| n >= i128::from(minimum))
-            .and_then(|n| u64::try_from(n).ok())
+            .and_then(|s| {
+                let (negative, digits) = int_sign_digits(&s)?;
+                let magnitude = saturating_u64(digits);
+                let zero = digits.bytes().all(|b| b == b'0');
+                // A negative nonzero value is below every minimum (>= 0);
+                // `-0` is zero. A huge positive saturates but stays >= minimum.
+                if (negative && !zero) || magnitude < minimum {
+                    None
+                } else {
+                    Some(magnitude)
+                }
+            })
             .ok_or(ConfigError(name)),
     }
 }
@@ -177,31 +236,29 @@ pub(crate) fn cors_origin(origin: &str) -> Result<String, ConfigError> {
     Ok(origin.to_owned())
 }
 
-/// Python `int(text, 10)` of an environment string, saturating.
+/// Python `int(text, 10)` as exact canonical decimal text (`"-0"` is `"0"`).
+/// `None` mirrors a `ValueError`, including the 4300-digit limit. Callers
+/// that need a machine integer reduce the text themselves, saturating where
+/// the reference value only feeds comparisons or a fixed-width field.
 /// Public because the differential example binary calls it directly.
-pub fn python_int(raw: &str) -> Option<i128> {
-    let normalized = normalize_number(raw)?;
-    let (negative, digits) = match normalized.as_bytes().first() {
-        Some(b'-') => (true, &normalized[1..]),
-        Some(b'+') => (false, &normalized[1..]),
-        _ => (false, normalized.as_str()),
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+pub fn python_int(raw: &str) -> Option<String> {
+    let normalized = normalize_number_bare(raw)?;
+    let (negative, digits) = int_sign_digits(&normalized)?;
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return Some("0".to_owned());
     }
-    let magnitude = digits
-        .bytes()
-        .try_fold(0i128, |n, d| {
-            n.checked_mul(10)?.checked_add(i128::from(d - b'0'))
-        })
-        .unwrap_or(i128::MAX);
-    Some(if negative { -magnitude } else { magnitude })
+    Some(if negative {
+        format!("-{digits}")
+    } else {
+        digits.to_owned()
+    })
 }
 
 /// Python `float(text)` of an environment string.
 /// Public because the differential example binary calls it directly.
 pub fn python_float(raw: &str) -> Option<f64> {
-    normalize_number(raw)?.parse::<f64>().ok()
+    normalize_number_bare(raw)?.parse::<f64>().ok()
 }
 
 fn proxy_networks(raw: &str) -> Result<BTreeSet<String>, ConfigError> {
@@ -856,5 +913,120 @@ mod tests {
         assert_eq!(worker.len(), 2);
         assert_eq!(worker["BT_API_TOKEN"], "synthetic-test-token");
         assert_eq!(worker["BT_CANDIDATE_PORT"], "19090");
+    }
+
+    fn env_with(name: &str, value: &str) -> Environment {
+        Environment::from([(name.to_owned(), value.to_owned())])
+    }
+
+    #[test]
+    fn python_numbers_reject_ascii_separator_edges() {
+        for cp in 0x1C..=0x1F_u32 {
+            let c = char::from_u32(cp).unwrap();
+            for text in [format!("{c}1.5"), format!("1.5{c}"), format!("{c}1.5{c}")] {
+                assert_eq!(python_float(&text), None, "float {text:?}");
+            }
+            for text in [format!("{c}123"), format!("123{c}"), format!("{c}123{c}")] {
+                assert_eq!(python_int(&text), None, "int {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn python_numbers_accept_their_whitespace_set() {
+        let accepted = [
+            0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F,
+            0x3000,
+        ]
+        .into_iter()
+        .chain(0x2000..=0x200A);
+        for cp in accepted {
+            let c = char::from_u32(cp).unwrap();
+            assert_eq!(
+                python_float(&format!("{c}1.5{c}")),
+                Some(1.5),
+                "float U+{cp:04X}"
+            );
+            assert_eq!(
+                python_int(&format!("{c}123{c}")).as_deref(),
+                Some("123"),
+                "int U+{cp:04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn python_int_is_exact_and_canonical() {
+        let nines = "9".repeat(42);
+        assert_eq!(python_int(&nines).as_deref(), Some(nines.as_str()));
+        assert_eq!(
+            python_int(&format!("-{nines}")).as_deref(),
+            Some(format!("-{nines}").as_str())
+        );
+        assert_eq!(python_int("+007").as_deref(), Some("7"));
+        assert_eq!(python_int("-0").as_deref(), Some("0"));
+        assert_eq!(python_int("1_000").as_deref(), Some("1000"));
+        assert_eq!(python_int("_1"), None);
+        assert_eq!(python_int("1_"), None);
+        assert_eq!(python_int("1__0"), None);
+        // Arabic-Indic digits normalize before the exact-text result.
+        assert_eq!(python_int("١٢٣").as_deref(), Some("123"));
+        assert!(python_int(&"9".repeat(4300)).is_some());
+        assert_eq!(python_int(&"9".repeat(4301)), None);
+    }
+
+    #[test]
+    fn envconfig_callers_strip_separators_first() {
+        // `env_int`/`env_float` run `str.strip()` before `int()`/`float()`.
+        let env = env_with("BT_TIMEOUT", "\u{1c}5\u{1f}");
+        assert_eq!(int_setting(&env, "BT_TIMEOUT", 60, 1).unwrap(), 5);
+        let env = env_with("BT_MAX_CONTENT_LENGTH", "\u{1c}7");
+        assert_eq!(integer(&env, "BT_MAX_CONTENT_LENGTH", 1).unwrap(), 7);
+        let env = env_with("BT_UPSTREAM_QUEUE_TIMEOUT", "\u{1d}1.5");
+        assert_eq!(
+            positive_float(&env, "BT_UPSTREAM_QUEUE_TIMEOUT", 15.0).unwrap(),
+            1.5
+        );
+    }
+
+    #[test]
+    fn envconfig_callers_handle_huge_ints_like_python() {
+        let nines = "9".repeat(42);
+        // Python `env_int` accepts a huge positive; the u64 saturates.
+        let env = env_with("BT_TIMEOUT", &nines);
+        assert_eq!(int_setting(&env, "BT_TIMEOUT", 60, 1).unwrap(), u64::MAX);
+        let env = env_with("BT_MAX_CONTENT_LENGTH", &nines);
+        assert_eq!(
+            integer(&env, "BT_MAX_CONTENT_LENGTH", 1).unwrap(),
+            usize::MAX
+        );
+        // Negative huge is below the minimum; `-0` is zero.
+        let env = env_with("BT_TIMEOUT", &format!("-{nines}"));
+        assert_eq!(
+            int_setting(&env, "BT_TIMEOUT", 60, 1)
+                .unwrap_err()
+                .to_string(),
+            "BT_TIMEOUT"
+        );
+        let env = env_with("BT_BATCH_SOURCE_TOKEN_BUDGET", "-0");
+        assert_eq!(
+            int_setting(&env, "BT_BATCH_SOURCE_TOKEN_BUDGET", 0, 0).unwrap(),
+            0
+        );
+        let env = env_with("BT_MAX_CONTENT_LENGTH", &format!("-{nines}"));
+        assert_eq!(
+            integer(&env, "BT_MAX_CONTENT_LENGTH", 1)
+                .unwrap_err()
+                .to_string(),
+            "BT_MAX_CONTENT_LENGTH"
+        );
+        // Over the 4300-digit `int()` limit is a `ValueError` in Python.
+        let env = env_with("BT_TIMEOUT", &"9".repeat(4301));
+        assert_eq!(
+            int_setting(&env, "BT_TIMEOUT", 60, 1)
+                .unwrap_err()
+                .to_string(),
+            "BT_TIMEOUT"
+        );
     }
 }

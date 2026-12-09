@@ -121,20 +121,24 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (36 records):
+unittest pins the exact mismatch set at N=40 per function (17 records):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (20,000 cases, 3,892 mismatches). No production Rust
-behavior was changed for these checks; `python_float` and `python_int`
-became `pub` only so the example binary can call them.
+N=4000 per function (20,000 cases, 2,001 mismatches: `authority_identity`
+1,626, `signed_cookie_payload` 318, `cwa_cookie_user` 57, and zero for
+`python_float`/`python_int`). The number classes were fixed in
+`config::python_float`/`python_int`: bare `float()`/`int()` strip every
+`str.strip()` whitespace character except U+001C..U+001F, and `python_int`
+now returns the exact canonical decimal text (4300-digit limit included)
+instead of saturating at i128. Callers on the `envconfig` path keep the
+`str.strip()`-first order (`env_int`/`env_float` strip before parsing), so
+separators still trim there; a huge positive saturates into the fixed-width
+field after passing the Python minimum check.
 
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
-| `python_float` | U+001C..U+001F edge whitespace accepted | `"\x1c1.5"` | rejects | `1.5` | 670 |
-| `python_int` | U+001C..U+001F edge whitespace accepted | `"\x1c123"` | rejects | `123` | 825 |
-| `python_int` | saturates at i128 | 42 nines | exact big int | `170141183460469231731687303715884105727` | 396 |
 | `signed_cookie_payload` | `NaN` literal | `eyJ4IjogTmFOfQ` (`{"x": NaN}`) | `{"x": NaN}` | reject | 40 |
 | `signed_cookie_payload` | `Infinity` literal | `eyJ4IjogSW5maW5pdHl9` | `{"x": inf}` | reject | 78 |
 | `signed_cookie_payload` | overflow exponent | `eyJ4IjogMWU0MDB9` (`1e400`) | `{"x": inf}` | reject | 35 |
@@ -147,14 +151,17 @@ became `pub` only so the example binary can call them.
 
 Notes on the classes:
 
-- The U+001C..U+001F rows are one mechanism: the candidate trims with the
-  `str.strip()` whitespace set, while `float()`/`int()` do not strip the
-  ASCII separators. Every `python_float`/`python_int` rejection mismatch
-  in the run contains a separator at an edge. `hub.rs` already
-  special-cases this for one deadline parse; the shared helpers still
-  diverge from bare `float()`/`int()`. (`envconfig.env_float` strips
-  first, so that call path agrees; the comparator here is bare
-  `float(text)`, as in `reader_session._positive_float`.)
+- The number classes are fixed. Bare `float()`/`int()` strip the
+  `str.strip()` whitespace set (U+0009..U+000D, U+0020, U+0085, U+00A0,
+  U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000) without
+  the ASCII separators U+001C..U+001F, and `config::python_float` /
+  `python_int` now trim exactly that set. The `envconfig` callers
+  (`env_int`/`env_float`) strip with `str.strip()` first in the reference,
+  so they keep trimming separators; their huge positives saturate after
+  the minimum check (a negative huge still fails by name, as in Python),
+  and `python_int` returns exact decimal text so bare callers
+  (`parse_positive_int`, `_positive_float`) saturate only when reducing
+  to `usize` or comparing a declared length.
 - `authority_identity` counts by rejected cause: non-http(s) scheme 805,
   no `://` 253, missing path 122, control/space characters 121,
   query/fragment 113, userinfo 95, empty path after `/` 78, empty host

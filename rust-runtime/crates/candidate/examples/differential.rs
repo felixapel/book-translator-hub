@@ -76,7 +76,7 @@ fn dispatch(line: &str) -> String {
                 return ERROR_LINE.to_owned();
             };
             match python_int(value) {
-                Some(number) => ok_line(&number.to_string()),
+                Some(number) => ok_line(&number),
                 None => ok_line("null"),
             }
         }

@@ -97,8 +97,12 @@ fn finite_positive(raw: &str, error: &'static str) -> Result<f64, ConfigError> {
 /// `btctl_core.parse_positive_int`: `int(str(value), 10) > 0`, saturating.
 pub(crate) fn positive_int(raw: &str, error: &'static str) -> Result<usize, ConfigError> {
     crate::config::python_int(raw)
-        .filter(|n| *n > 0)
-        .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+        .filter(|text| !text.starts_with('-') && text != "0")
+        .map(|text| {
+            text.bytes().fold(0usize, |n, d| {
+                n.saturating_mul(10).saturating_add(usize::from(d - b'0'))
+            })
+        })
         .ok_or(ConfigError(error))
 }
 
@@ -709,9 +713,19 @@ impl AuthorityClient for HttpAuthority {
     }
 }
 
-/// Python `int(text, 10)` for a stripped Content-Length.
+/// Python `int(text, 10)` for a stripped Content-Length, saturating; the
+/// caller only compares against zero and the body limit.
 fn content_length(raw: &str) -> Option<i128> {
-    crate::config::python_int(raw)
+    crate::config::python_int(raw).map(|text| {
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text.as_str()),
+        };
+        let magnitude = digits.bytes().fold(0i128, |n, d| {
+            n.saturating_mul(10).saturating_add(i128::from(d - b'0'))
+        });
+        if negative { -magnitude } else { magnitude }
+    })
 }
 
 /// How a probe body failed: the shape is a rejection, transport/size/deadline

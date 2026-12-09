@@ -29,7 +29,7 @@ use crate::{
     admin::fetch,
     auth::python_ip,
     config::python_float,
-    persistence::{python_lower, python_strip, python_whitespace},
+    persistence::{python_lower, python_strip},
     proxy_config::{
         Environ, ProxyError, SystemFiles, check_bracketed_host, parse_edge_trusted_proxies,
         render_outputs,
@@ -340,16 +340,9 @@ fn validate_request_deadline(env: &Environ) -> Result<(), HubError> {
     let raw = env
         .get("BT_REQUEST_DEADLINE_SECONDS")
         .map_or("90", String::as_str);
-    // `float()` strips only `Py_UNICODE_ISSPACE` characters that are not the
-    // ASCII separators U+001C..U+001F, which `str.strip()` (and the shared
-    // `python_float`) would also remove.
-    let separator = |c: char| ('\x1c'..='\x1f').contains(&c);
-    let trimmed = raw.trim_matches(|c: char| !separator(c) && python_whitespace(c));
-    let deadline = if trimmed.starts_with(separator) || trimmed.ends_with(separator) {
-        None
-    } else {
-        python_float(trimmed)
-    };
+    // Bare `float(raw)`: `python_float` strips exactly the whitespace
+    // `float()` strips, ASCII separators U+001C..U+001F included as rejects.
+    let deadline = python_float(raw);
     match deadline {
         Some(deadline) if deadline.is_finite() && deadline > 0.0 => Ok(()),
         _ => fail("BT_REQUEST_DEADLINE_SECONDS must be a number greater than zero"),

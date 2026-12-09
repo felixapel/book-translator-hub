@@ -3053,3 +3053,31 @@ async fn user_agents_requests_would_refuse_never_reach_the_authority() {
         }
     }
 }
+
+#[test]
+fn positive_int_and_float_match_bare_python_at_the_callers() {
+    // Bare `int(str(value), 10)` / `float(value)`: separators reject, huge
+    // positives saturate into `usize`, and errors keep the Python sentence.
+    let err = "BT_SESSION_MAX_ENTRIES must be a positive integer";
+    assert_eq!(positive_int(&"9".repeat(42), err).unwrap(), usize::MAX);
+    assert_eq!(positive_int("\u{1c}5", err).unwrap_err().to_string(), err);
+    assert_eq!(
+        positive_int(&format!("-{}", "9".repeat(42)), err)
+            .unwrap_err()
+            .to_string(),
+        err
+    );
+    let ferr = "BT_CWA_AUTH_TIMEOUT_SECONDS must be a finite positive number";
+    assert_eq!(finite_positive("1.5", ferr).unwrap(), 1.5);
+    assert_eq!(
+        finite_positive("\u{1f}1.5", ferr).unwrap_err().to_string(),
+        ferr
+    );
+    // Content-Length is stripped first in the reference, then `int()`.
+    assert_eq!(content_length("42"), Some(42));
+    assert_eq!(content_length(&"9".repeat(42)), Some(i128::MAX));
+    assert_eq!(
+        content_length(&format!("-{}", "9".repeat(42))),
+        Some(-i128::MAX)
+    );
+}
