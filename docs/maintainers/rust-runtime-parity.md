@@ -299,6 +299,14 @@ Notes on the classes:
   shares the `cookie_name_ok` predicate; the nginx extraction map
   remains template-qualified in the proxy contract).
 
+Anti-pasting guard: `python3 -m tools.parity.fixture_literals` fails when
+production candidate Rust (or a data file under its `src`) contains a recorded
+fixture observation (digest, identity, translated text, rendered config or EPUB
+member) outside the reviewed allowlist in
+`tools/parity/fixture_literals_allowlist.json`. The parity suite runs it on the
+real tree. Add a legitimate wire or spec constant to the allowlist with a
+justification; never work around the guard. It catches verbatim pastes only.
+
 ## API registry
 
 The registry starts from `server.py` and `static/translator.js`; the

@@ -226,5 +226,15 @@ class FixtureLiteralsGuard(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class CurrentCandidateTree(unittest.TestCase):
+    def test_production_rust_has_no_pasted_observations(self):
+        # The real tree: CI runs this through the reference parity discovery.
+        report = guard.run_check(guard.DEFAULT_FIXTURES,
+                                 guard.DEFAULT_CANDIDATE_SRC,
+                                 guard.DEFAULT_ALLOWLIST)
+        self.assertEqual(report["violations"], [], guard.format_report(report))
+        self.assertEqual(report["stale_allowlist"], [], guard.format_report(report))
+
+
 if __name__ == "__main__":
     unittest.main()
