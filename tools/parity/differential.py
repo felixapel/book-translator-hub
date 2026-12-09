@@ -16,9 +16,8 @@ Functions compared (pure functions only):
 * ``signed_cookie_payload``: ``reader_session._signed_cookie_payload`` vs
   ``cookies::signed_cookie_payload``.
 * ``authority_identity``: ``reader_session._authority_identity`` vs
-  ``persistence::authority_identity``. The Rust helper requires an already
-  validated authority, so inputs outside that domain are expected to
-  diverge (Rust rejects); both-sides-reject counts as agreement.
+  ``persistence::authority_identity``, both pure ``urlsplit`` views;
+  both-sides-reject counts as agreement.
 * ``python_float`` / ``python_int``: ``config::python_float`` /
   ``config::python_int`` vs the builtin ``float(text)`` / ``int(text, 10)``
   operations named in their docstrings (the core of
