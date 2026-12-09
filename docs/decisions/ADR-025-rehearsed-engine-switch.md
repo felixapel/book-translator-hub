@@ -157,8 +157,8 @@ failure after it restarts the prior image on the same data and records
 
 - **`scripts/engine-switch-smoke.sh` (split) and its hub variant** run in the
   docker-smoke job. The order is:
-  1. Install v2 from the released `v2.5.3` source (`git archive v2.5.3`)
-     with the operator of that revision.
+  1. Install v2 from a clean clone checked out at the released `v2.5.3` tag,
+     with the operator of that revision (it reads its revision from Git).
   2. Translate through the reader fixtures, then add glossary and feedback
      entries.
   3. `switch-engine --engine rust` from the candidate checkout. Assert the
@@ -182,7 +182,8 @@ failure after it restarts the prior image on the same data and records
 ### 7. Community Applications digest rollback (separate rehearsal)
 
 - **Now:** `scripts/ca-digest-rollback-smoke.sh` runs the combined profile
-  on one volume through v2 → Rust → v2 → Rust. Each image is addressed by its
+  on one volume through v2 → Rust → v2 → Rust. "v2" is the released v2.5.3
+  image, built from `git archive v2.5.3`. Each image is addressed by its
   immutable local image ID, the way a template pins a digest. The smoke
   asserts that cache, glossary, keys and modes survive each image change.
 - **Later:** the same rehearsal against a published digest waits for the

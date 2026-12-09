@@ -84,6 +84,10 @@ _SPLIT_ARTIFACTS = (
 _HUB_ARTIFACTS = ("state.json", "deployment.hub.compose.json", "hub.env")
 
 
+class RetentionRefused(InstallError):
+    """The data fails a retention rule; only a snapshot restore can proceed."""
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     kind: str
@@ -152,7 +156,7 @@ def ownership_problems(before: dict[str, Entry], after: dict[str, Entry]) -> lis
             continue
         old, new = before.get(path), after.get(path)
         if old is None:
-            if not _lazy_entry_allowed(path, new, after):
+            if not _lazy_entry_allowed(path, new, before, after):
                 problems.append(f"unknown data entry {path}")
             continue
         if new is None:
@@ -167,13 +171,15 @@ def ownership_problems(before: dict[str, Entry], after: dict[str, Entry]) -> lis
     return problems
 
 
-def _lazy_entry_allowed(path: str, entry: Entry | None, after: dict[str, Entry]) -> bool:
-    """A new cleanup credential in the data root or a hub reader directory."""
+def _lazy_entry_allowed(path: str, entry: Entry | None, before: dict[str, Entry],
+                        after: dict[str, Entry]) -> bool:
+    """A new cleanup credential in the data root or an existing reader directory."""
     parent, _, name = path.rpartition("/")
     owner = after.get(parent)
     return (
         name in _LAZY_ENTRIES
         and path.count("/") <= 2
+        and parent in before
         and entry is not None
         and owner is not None
         and owner.kind == "d"
@@ -232,11 +238,11 @@ def check_database(path: Path, allowed_tables: frozenset[str] | None) -> list[st
         try:
             result = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
             if not result or result[0] != 0 or result[1] != result[2]:
-                raise InstallError("SQLite WAL checkpoint did not complete")
+                raise RetentionRefused("SQLite WAL checkpoint did not complete")
             if connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-                raise InstallError("SQLite integrity check failed")
+                raise RetentionRefused("SQLite integrity check failed")
             if connection.execute("PRAGMA user_version").fetchone() != (2,):
-                raise InstallError("cache database is not schema version 2")
+                raise RetentionRefused("cache database is not schema version 2")
             tables = sorted(
                 row[0]
                 for row in connection.execute(
@@ -247,9 +253,9 @@ def check_database(path: Path, allowed_tables: frozenset[str] | None) -> list[st
         finally:
             connection.close()
     except sqlite3.Error as exc:
-        raise InstallError("SQLite integrity check failed") from exc
+        raise RetentionRefused("SQLite integrity check failed") from exc
     if allowed_tables is not None and not set(tables) <= allowed_tables:
-        raise InstallError("cache database contains unknown tables")
+        raise RetentionRefused("cache database contains unknown tables")
     return tables
 
 
@@ -652,7 +658,7 @@ class EngineSwitch:
                 permitted = KNOWN_TABLES | frozenset(allowed_tables.get(path, []))
             tables[path] = check_database(work / path, permitted)
         if allowed_tables is not None and set(tables) != set(allowed_tables):
-            raise InstallError("cache databases differ from the recorded switch")
+            raise RetentionRefused("cache databases differ from the recorded switch")
         checked = host_manifest(work)
         _make_tree_durable(work)
         os.replace(work, final)
@@ -994,28 +1000,29 @@ class EngineSwitch:
             if not restore_snapshot:
                 problems = ownership_problems(before, _entries(current["source"]))
                 if problems:
-                    raise InstallError(
+                    raise RetentionRefused(
                         "data written after the switch cannot be retained ("
                         + "; ".join(problems[:4])
                         + "); rerun rollback-engine with --restore-snapshot"
                     )
         except BaseException as exc:
             # Nothing has changed yet: a switched target runs again.
+            restart_error = ""
             if status == "switched":
                 try:
                     runtime.restart_stopped(target_plan)
                     journal["status"] = "switched"
                 except BaseException as restart_exc:
-                    exc.add_note(f"target restart failed: {restart_exc}")
-            journal["error"] = str(exc)[:512] or type(exc).__name__
+                    restart_error = f"; the target could not be restarted: {restart_exc}"
+            journal["error"] = (str(exc) or type(exc).__name__)[:384] + restart_error[:128]
             store.save(journal)
-            if isinstance(exc, InstallError) and not restore_snapshot and (
-                "--restore-snapshot" not in str(exc)
-            ):
+            if isinstance(exc, RetentionRefused) and "--restore-snapshot" not in str(exc):
                 raise InstallError(
-                    f"data written after the switch cannot be retained ({exc}); "
+                    f"data written after the switch cannot be retained ({exc}){restart_error}; "
                     "rerun rollback-engine with --restore-snapshot"
                 ) from exc
+            if restart_error:
+                raise InstallError(f"{exc}{restart_error}") from exc
             raise
         if restore_snapshot:
             snapshot = _entries(switch_snapshot["copy"])

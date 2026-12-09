@@ -313,6 +313,58 @@ class SplitEngineSwitchTests(unittest.TestCase):
         self.rollback()
         self.assertEqual(self.journal.load()["status"], "rolled-back")
 
+    def test_a_refusal_whose_target_restart_fails_says_so(self):
+        self.switch()
+        (self.data / "unexpected").write_text("x", encoding="utf-8")
+        with mock.patch.object(self.docker, "start_container", side_effect=InstallError("start failed")):
+            with self.assertRaises(InstallError) as caught:
+                self.rollback()
+        self.assertIn("the target could not be restarted: start failed", str(caught.exception))
+        self.assertIn("--restore-snapshot", str(caught.exception))
+        journal = self.journal.load()
+        self.assertEqual(journal["status"], "rolling-back")
+        self.assertIn("could not be restarted", journal["error"])
+
+    def test_an_undeletable_work_copy_gets_a_fresh_snapshot_name(self):
+        self.switch()
+        self.docker.fail_snapshot = 1
+        with mock.patch("btctl_engine_switch.shutil.rmtree"):
+            with self.assertRaises(DockerCommandError):
+                self.rollback()
+        self.rollback()
+        journal = self.journal.load()
+        self.assertEqual(journal["snapshots"]["rollback-2"]["path"],
+                         str(self.journal.attempt_directory(1) / "rollback-data-2"))
+
+    def test_commas_in_mounted_paths_and_unexpected_artifact_paths_are_refused(self):
+        comma = replace(self.target, backup_dir=str(self.root / "back,up"))
+        with self.assertRaisesRegex(InstallError, "without commas"):
+            EngineSwitch(self.docker).switch(comma, self.repository, engine="rust")
+        self.switch()
+        journal = self.journal.load()
+        journal["artifacts"]["api.env"]["path"] = str(self.root / "elsewhere.env")
+        self.journal.save(journal)
+        with self.assertRaisesRegex(InstallError, "unexpected path"):
+            self.rollback()
+        self.assertFalse((self.root / "elsewhere.env").exists())
+
+    def test_malformed_journals_are_refused(self):
+        from btctl_engine import EngineJournalError, validate_journal
+
+        self.switch()
+        good = self.journal.load()
+        for damage in (
+            {"install_id": "../../x"},
+            {"artifacts": {"state.json": {"path": "/x"}}},
+            {"artifacts": {}},
+            {"snapshots": {"switch": {"path": "/x"}}},
+            {"phase": 3},
+            {"status": "unknown"},
+        ):
+            with self.subTest(damage=damage):
+                with self.assertRaises(EngineJournalError):
+                    validate_journal({**good, **damage})
+
     def test_a_damaged_snapshot_is_refused_before_live_data_is_touched(self):
         self.switch()
         write_rows(self.data / "translations.db", "written-under-rust")
@@ -434,6 +486,18 @@ class SplitEngineSwitchTests(unittest.TestCase):
         unknown = dict(entries)
         unknown["./cleanup_token.bak"] = replace(key, path="./cleanup_token.bak")
         self.assertEqual(ownership_problems(entries, unknown), ["unknown data entry ./cleanup_token.bak"])
+        root = entries["."]
+        for name, entry in (
+            ("./cleanup_token", replace(key, path="./cleanup_token", mode="644")),
+            ("./cleanup_token", replace(key, path="./cleanup_token", uid=str(int(root.uid) + 1))),
+            ("./new/cleanup_token", replace(key, path="./new/cleanup_token")),
+        ):
+            with self.subTest(name=name, entry=entry):
+                damaged = dict(entries)
+                if name.startswith("./new/"):
+                    damaged["./new"] = replace(root, path="./new")
+                damaged[name] = entry
+                self.assertIn(f"unknown data entry {name}", ownership_problems(entries, damaged))
 
     def test_cli_requires_the_candidate_acknowledgement_and_confirmation(self):
         env = self.root / "split.env"

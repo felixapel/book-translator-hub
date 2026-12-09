@@ -15,6 +15,8 @@ RELEASE_TAG=v2.5.3
 ROOT_DIR="$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TOOLS="$ROOT_DIR/scripts/engine_smoke_tools.py"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bt-hub-engine-switch.XXXXXX")"
+# Replaced by the full cleanup trap below; the directory is still empty.
+trap 'rm -rf -- "$WORK_DIR"' EXIT
 STATE_DIR="$WORK_DIR/state"
 DATA_DIR="$WORK_DIR/data"
 BACKUP_DIR="$WORK_DIR/backup"
@@ -78,6 +80,9 @@ diagnose() {
 
 cleanup() {
     local status=$?
+    if [ -n "${1:-}" ]; then
+        status="$1"
+    fi
     trap - EXIT HUP INT TERM
     set +e
     if [ "$status" -ne 0 ]; then
@@ -108,7 +113,10 @@ cleanup() {
     fi
     exit "$status"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'cleanup 129' HUP
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
 
 fail() {
     echo "hub engine switch smoke: $*" >&2
@@ -192,6 +200,9 @@ test -r "$ROOT_DIR/tests/python/test_cwa_strong_fixture.py"
 
 CWA_PORT="$(free_port)"
 KAVITA_PORT="$(free_port)"
+while [ "$KAVITA_PORT" = "$CWA_PORT" ]; do
+    KAVITA_PORT="$(free_port)"
+done
 docker network create "$CWA_NETWORK" >/dev/null
 docker network create "$KAVITA_NETWORK" >/dev/null
 docker tag "$SMOKE_IMAGE" "$CWA_IMAGE"
@@ -360,6 +371,9 @@ assert_prior_restored() {
     tools state-equals-prior "$STATE_DIR/state.json" \
         "$BACKUP_DIR/engine-switch/$INSTALL_NAME/attempt-${attempt}/prior-artifacts/state.json" \
         --topology hub
+    # Independent of the operator's own record: the state v2.5.3 installed.
+    tools state-equals-prior "$STATE_DIR/state.json" "$WORK_DIR/installed-state.json" \
+        --topology hub
     tools state-dir "$STATE_DIR" --topology hub
     assert_doctor "${RELEASE_OPERATOR[@]}"
     api_verify "${@:3}"
@@ -372,6 +386,7 @@ assert_prior_restored() {
 track_deployment_images
 assert_doctor "${RELEASE_OPERATOR[@]}"
 tools state-dir "$STATE_DIR" --topology hub
+cp -- "$STATE_DIR/state.json" "$WORK_DIR/installed-state.json"
 V2_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$HUB_CONTAINER")"
 assert_runtime_image "$V2_IMAGE_ID" python
 

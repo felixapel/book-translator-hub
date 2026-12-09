@@ -36,7 +36,7 @@ _COOKIE_VALUE_RE = re.compile(r"^[A-Za-z0-9_.%=+~-]{16,4096}$")
 
 # btctl_core.py / btctl_hub.py at v2.5.3: the state directory entries a v2.5.3
 # operator accepts. Anything else (including dot-file temporaries) is rejected.
-_V253_STATE_ENTRIES = frozenset({
+_V253_SPLIT_ENTRIES = frozenset({
     "api.env",
     "api.template.xml",
     "authentik-edge.caddy",
@@ -48,11 +48,14 @@ _V253_STATE_ENTRIES = frozenset({
     "proxy.env",
     "proxy.template.xml",
     "state.json",
-    "deployment.hub.compose.json",
-    "hub.env",
-    "topology-migration.json",
     "history",
 })
+# The hub adds its own artifacts through additional_allowed_files.
+_V253_STATE_ENTRIES = {
+    "split": _V253_SPLIT_ENTRIES,
+    "hub": _V253_SPLIT_ENTRIES
+    | {"deployment.hub.compose.json", "hub.env", "topology-migration.json"},
+}
 _REQUIRED_STATE_ENTRIES = {
     "split": ("state.json", "deployment.compose.json", "api.env", "proxy.env"),
     "hub": ("state.json", "deployment.hub.compose.json", "hub.env"),
@@ -110,7 +113,7 @@ def state_dir_check(directory: str, topology: str) -> None:
     require(topology in _REQUIRED_STATE_ENTRIES, f"unknown topology {topology!r}")
     names = sorted(os.listdir(directory))
     for name in names:
-        require(name in _V253_STATE_ENTRIES, f"state directory has unexpected entry {name!r}")
+        require(name in _V253_STATE_ENTRIES[topology], f"state directory has unexpected entry {name!r}")
         info = os.lstat(os.path.join(directory, name))
         if name == "history":
             require(

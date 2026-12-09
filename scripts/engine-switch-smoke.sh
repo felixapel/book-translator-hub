@@ -15,6 +15,8 @@ RELEASE_TAG=v2.5.3
 ROOT_DIR="$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TOOLS="$ROOT_DIR/scripts/engine_smoke_tools.py"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bt-engine-switch.XXXXXX")"
+# Replaced by the full cleanup trap below; the directory is still empty.
+trap 'rm -rf -- "$WORK_DIR"' EXIT
 STATE_DIR="$WORK_DIR/state"
 DATA_DIR="$WORK_DIR/data"
 BACKUP_DIR="$WORK_DIR/backup"
@@ -78,6 +80,9 @@ diagnose() {
 
 cleanup() {
     local status=$?
+    if [ -n "${1:-}" ]; then
+        status="$1"
+    fi
     trap - EXIT HUP INT TERM
     set +e
     if [ "$status" -ne 0 ]; then
@@ -108,7 +113,10 @@ cleanup() {
     fi
     exit "$status"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'cleanup 129' HUP
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
 
 fail() {
     echo "engine switch smoke: $*" >&2
@@ -335,6 +343,9 @@ assert_prior_restored() {
     tools state-equals-prior "$STATE_DIR/state.json" \
         "$BACKUP_DIR/engine-switch/$INSTALL_NAME/attempt-${attempt}/prior-artifacts/state.json" \
         --topology split
+    # Independent of the operator's own record: the state v2.5.3 installed.
+    tools state-equals-prior "$STATE_DIR/state.json" "$WORK_DIR/installed-state.json" \
+        --topology split
     tools state-dir "$STATE_DIR" --topology split
     assert_doctor "${RELEASE_OPERATOR[@]}"
     api_verify "${@:3}"
@@ -347,6 +358,7 @@ assert_prior_restored() {
 track_deployment_images
 assert_doctor "${RELEASE_OPERATOR[@]}"
 tools state-dir "$STATE_DIR" --topology split
+cp -- "$STATE_DIR/state.json" "$WORK_DIR/installed-state.json"
 V2_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$API_CONTAINER")"
 assert_runtime_image "$V2_IMAGE_ID" python
 

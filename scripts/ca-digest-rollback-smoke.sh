@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Rehearse digest-pinned Community Applications rollback: the combined profile
 # on ONE data directory through v2 -> Rust -> v2 -> Rust, every image addressed
-# by its immutable image ID (what a template digest pins), never by tag.
+# by its immutable image ID (what a template digest pins), never by tag. "v2" is
+# the released v2.5.3 image, built from `git archive v2.5.3`; IMAGE (the
+# candidate's Python image) only hosts the Python fixtures.
 set -euo pipefail
 
 SMOKE_IMAGE="${1:?usage: ca-digest-rollback-smoke.sh IMAGE PREFIX}"
@@ -21,6 +23,8 @@ APP_ORIGIN="http://books.example.test:8385"
 DATA_DIR=""
 WORK_DIR=""
 APP_PORT=""
+RELEASED_TAG="${SMOKE_IMAGE}-v253"
+RELEASED_BUILT=0
 
 # Resolve both images once. From here on nothing refers to a tag, so a moved or
 # removed tag cannot change what runs.
@@ -44,6 +48,9 @@ test "$(docker image inspect "$RUST_IMAGE_ID" --format '{{.Config.User}}')" = ap
 
 cleanup() {
     local status=$?
+    if [ -n "${1:-}" ]; then
+        status="$1"
+    fi
     trap - EXIT HUP INT TERM
     set +e
     if [ "$status" -ne 0 ]; then
@@ -55,6 +62,9 @@ cleanup() {
     docker rm -f -v "$APP_CONTAINER" "$CWA_CONTAINER" "$PROVIDER_CONTAINER" \
         >/dev/null 2>&1
     docker network rm "$SMOKE_NETWORK" >/dev/null 2>&1
+    if [ "$RELEASED_BUILT" = 1 ]; then
+        docker image rm "$RELEASED_TAG" >/dev/null 2>&1
+    fi
     if [ -n "$DATA_DIR" ] && [ -d "$DATA_DIR" ]; then
         docker run --rm --user 0:0 --network none \
             --read-only --cap-drop ALL \
@@ -71,7 +81,10 @@ cleanup() {
     fi
     exit "$status"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'cleanup 129' HUP
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
 
 fail() {
     echo "digest rollback smoke: $*" >&2
@@ -81,6 +94,21 @@ fail() {
 tools() {
     python3 "$TOOLS" "$@"
 }
+
+# The released v2.5.3 image, as a Community Applications rollback restores it.
+git -C "$ROOT_DIR" rev-parse --verify --quiet 'refs/tags/v2.5.3^{commit}' >/dev/null \
+    || fail "release tag v2.5.3 is missing (CI checks out with fetch-depth 0)"
+if docker image inspect "$RELEASED_TAG" >/dev/null 2>&1; then
+    fail "$RELEASED_TAG already exists"
+fi
+RELEASED_BUILT=1
+git -C "$ROOT_DIR" archive --format=tar v2.5.3 \
+    | docker build --pull=false --quiet --tag "$RELEASED_TAG" - >/dev/null
+RELEASED_IMAGE_ID="$(docker image inspect "$RELEASED_TAG" --format '{{.Id}}')"
+[[ "$RELEASED_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "released image ID is not immutable"
+test "$(image_engine "$RELEASED_IMAGE_ID")" != rust
+test "$RELEASED_IMAGE_ID" != "$RUST_IMAGE_ID"
+test "$(docker image inspect "$RELEASED_IMAGE_ID" --format '{{.Config.User}}')" = appuser
 
 docker network create "$SMOKE_NETWORK" >/dev/null
 DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cwa-ca-digest-data.XXXXXX")"
@@ -256,8 +284,7 @@ assert_data_unchanged() {
 
 # -- v2: first write ------------------------------------------------------------
 
-start_app "$V2_IMAGE_ID"
-test "$(image_engine "$V2_IMAGE_ID")" != rust
+start_app "$RELEASED_IMAGE_ID"
 api_write v2a
 api_verify v2a
 data_inventory >"$WORK_DIR/inventory-baseline.json"
@@ -273,7 +300,7 @@ assert_data_unchanged
 
 # -- Rust -> v2 (digest rollback) -------------------------------------------------
 
-start_app "$V2_IMAGE_ID"
+start_app "$RELEASED_IMAGE_ID"
 api_verify v2a rust
 api_write v2b
 api_verify v2a rust v2b
@@ -285,4 +312,4 @@ start_app "$RUST_IMAGE_ID"
 api_verify v2a rust v2b
 assert_data_unchanged
 
-echo "Community Applications digest rollback v2 -> rust -> v2 -> rust by image ID: OK"
+echo "Community Applications digest rollback v2.5.3 -> rust -> v2.5.3 -> rust by image ID: OK"

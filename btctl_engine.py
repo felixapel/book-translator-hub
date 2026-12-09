@@ -131,6 +131,10 @@ def validate_journal(payload: Any) -> dict[str, Any]:
     for name in ("install_name", "install_id", "topology", "install_profile"):
         if not isinstance(payload.get(name), str) or not payload[name]:
             raise EngineJournalError(f"engine journal {name} is invalid")
+    if not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", payload["install_id"]
+    ):
+        raise EngineJournalError("engine journal install_id is invalid")
     for side in _SIDES:
         record = payload.get(side)
         if not isinstance(record, dict) or set(record) != _SIDE_FIELDS:
