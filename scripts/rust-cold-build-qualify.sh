@@ -16,6 +16,8 @@
 #   BTH_COLD_CPUSET  cpuset for the builder (default: 0-3; four CPUs).
 #
 # Requires only bash, git, docker with buildx, coreutils and python3
+# (host prerequisites: a stock Unraid 7 host ships neither git nor python3;
+# install them, e.g. via the Python 3 and git plugins, before running).
 # (standard library only, always run as `python3 -I`). No bc, jq or skopeo.
 # The default builder and its cache are never touched; nothing is loaded
 # into the local image store and nothing is pushed or pruned. On exit the
@@ -42,7 +44,6 @@ WORK=""
 SRC=""
 BUILDER=""
 BUILDER_CREATED=0
-SAMPLER_PID=""
 BUILDKIT_IMAGE="-"
 HOST_LINE="-"
 CGROUP_DRIVER="-"
@@ -162,19 +163,14 @@ print_evidence() {
     fi
 }
 
-# Kill the sampler, remove only this run's builder (its state volume goes
+# Remove only this run's builder (its state volume goes
 # with it), then verify no container, volume or builder with the builder
 # name remains. Idempotent; also runs from the EXIT trap.
 cleanup_builder_and_verify() {
     local leftovers c v
     leftovers=""
-    if [ -n "$SAMPLER_PID" ]; then
-        kill "$SAMPLER_PID" 2>/dev/null || true
-        wait "$SAMPLER_PID" 2>/dev/null || true
-        SAMPLER_PID=""
-    fi
     if [ -n "$BUILDER" ]; then
-        if [ "$BUILDER_CREATED" -eq 1 ] || docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
+        if [ "$BUILDER_CREATED" -eq 1 ]; then
             docker buildx rm -f "$BUILDER" >/dev/null 2>&1 || true
         fi
         if docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
@@ -357,7 +353,7 @@ log "Builder: $BUILDER (memory=8g, memory-swap=8g, cpuset-cpus=$CPUSET)"
 
 log "Archiving $SHA (limit ${ARCHIVE_LIMIT_S} s) ..."
 A_START=$(date +%s.%N)
-timeout "$ARCHIVE_LIMIT_S" git archive --format=tar "$SHA" > "$WORK/source.tar" 2> "$WORK/logs/archive.log"
+timeout -k 30 "$ARCHIVE_LIMIT_S" git archive --format=tar "$SHA" > "$WORK/source.tar" 2> "$WORK/logs/archive.log"
 ARC_RC=$?
 A_END=$(date +%s.%N)
 ARCHIVE_SECONDS=$(secs_diff "$A_START" "$A_END")
@@ -427,6 +423,9 @@ fi
 FREE_BEFORE=$(get_docker_free)
 
 log "Creating disposable builder $BUILDER ..."
+if docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
+    fail_now "builder $BUILDER already exists; refusing to reuse or remove it"
+fi
 BUILDER_CREATED=1
 docker buildx create --name "$BUILDER" --driver docker-container \
     --driver-opt "memory=8g,memory-swap=8g,cpuset-cpus=$CPUSET" --bootstrap \
@@ -441,8 +440,8 @@ CID=$(docker ps -a --filter "name=$BUILDER" --format '{{.ID}}' 2>/dev/null | hea
 FULL_ID=""
 IMAGE_REF=""
 IMAGE_DIGEST_RAW=""
-if [ -z "$CID" ]; then
-    CID=$(docker inspect -f '{{.Id}}' "$BUILDER" 2>/dev/null || true)
+if [ -n "$CID" ] && [ "$(docker inspect -f '{{.Name}}' "$CID" 2>/dev/null)" != "/buildx_buildkit_${BUILDER}0" ]; then
+    fail_now "builder container identity mismatch for $BUILDER"
 fi
 if [ -n "$CID" ]; then
     FULL_ID=$(docker inspect -f '{{.Id}}' "$CID" 2>/dev/null || true)
@@ -501,22 +500,9 @@ if ! is_uint "$CPU_BEFORE"; then
     fail_now "cannot read cpu.stat usage_usec from $CG_DIR"
 fi
 
-: > "$WORK/logs/mem-samples.txt"
-(
-    while [ -e "$CG_DIR/memory.current" ]; do
-        printf '%s %s %s\n' "$(date +%s)" \
-            "$(cat "$CG_DIR/memory.current" 2>/dev/null || printf '0')" \
-            "$(cat "$CG_DIR/memory.swap.current" 2>/dev/null || printf '0')" \
-            >> "$WORK/logs/mem-samples.txt"
-        sleep 1
-    done
-) &
-SAMPLER_PID=$!
-log "Memory sampler started (pid $SAMPLER_PID)."
-
 log "Cold build (limit ${BUILD_LIMIT_S} s) ..."
 B_START=$(date +%s.%N)
-timeout "$BUILD_LIMIT_S" docker buildx build --builder "$BUILDER" --platform linux/amd64 \
+timeout -k 30 "$BUILD_LIMIT_S" docker buildx build --builder "$BUILDER" --platform linux/amd64 \
     -f "$SRC/Dockerfile.rust" --build-arg "BUILD_REVISION=$SHA" \
     --output "type=oci,dest=$WORK/image.oci.tar" \
     --metadata-file "$WORK/metadata.json" --progress plain "$SRC" \
@@ -607,6 +593,16 @@ fi
 if is_uint "$PEAK_BYTES" && [ "$PEAK_BYTES" -gt "$MEMORY_LIMIT_BYTES" ]; then
     set_fail "peak RAM ${PEAK_BYTES} bytes exceeded 8 GiB cohort"
 fi
+is_uint "$PEAK_BYTES" || set_fail "peak RAM measurement missing"
+is_uint "$SWAP_PEAK_BYTES" || set_fail "swap peak measurement missing"
+is_uint "$OOM_VALUE" || set_fail "OOM event measurement missing"
+is_uint "$OOM_KILL_VALUE" || set_fail "OOM kill measurement missing"
+[ "$CPU_SECONDS" != "-" ] || set_fail "CPU seconds measurement missing"
+if ! is_uint "$FREE_BEFORE"; then
+    set_fail "Docker storage measurement missing"
+elif [ "$FREE_BEFORE" -lt 21474836480 ]; then
+    set_fail "Docker storage below the 20 GiB cohort ($FREE_BEFORE bytes free)"
+fi
 if [ "$TOOLCHAIN_S" = "-" ] || [ "$CARGO_S" = "-" ]; then
     set_fail "could not parse toolchain/cargo step durations from build log"
 fi
@@ -670,12 +666,15 @@ with tarfile.open(tar_path, "r:*") as outer:
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as lt:
             for mem in lt.getmembers():
                 name = norm(mem.name)
-                if "python" in name or name.endswith(".py"):
+                lname = name.lower()
+                if "python" in lname or lname.endswith((".py", ".pyc")):
                     python_paths.append(name)
                 if name in WANTED and mem.isfile():
                     data = lt.extractfile(mem).read()
                     found[name] = (mem.size, format(mem.mode & 0o7777, "04o"),
                                    hashlib.sha256(data).hexdigest())
+                    if mem.size == 0 or not mem.mode & 0o100:
+                        print("binary_bad=" + name)
 for name in WANTED:
     if name in found:
         size, mode, sha = found[name]
@@ -723,6 +722,7 @@ PYEOF
                         MISSING_PARTS=$ival
                     fi
                     ;;
+                binary_bad) set_fail "empty or non-executable binary in image: $ival" ;;
                 python_path_count) PY_COUNT=$ival ;;
                 python_path)
                     PY_SEEN=$((PY_SEEN + 1))
@@ -754,9 +754,16 @@ PYEOF
             fi
         else
             PYTHON_PATHS_LINE="unknown (inspection incomplete)"
+            set_fail "Python path inspection incomplete"
         fi
         if [ "$LABEL_REVISION" != "$SHA" ]; then
             set_fail "label org.opencontainers.image.revision does not equal resolved commit"
+        fi
+        if [ "$IMAGE_USER" != "appuser" ]; then
+            set_fail "unexpected image User '${IMAGE_USER:-missing}' (expected appuser)"
+        fi
+        if [ -z "$OCI_SHA256" ] || [ "$OCI_SHA256" = "-" ] || [ -z "$IMAGE_DIGEST" ] || [ "$IMAGE_DIGEST" = "-" ]; then
+            set_fail "OCI archive sha256 or image digest missing"
         fi
         if [ "$LABEL_ENGINE" != "rust" ] || [ "$LABEL_ABI" != "1" ]; then
             set_fail "unexpected labels engine='${LABEL_ENGINE:-missing}' admin-abi='${LABEL_ABI:-missing}' (expected rust/1)"
