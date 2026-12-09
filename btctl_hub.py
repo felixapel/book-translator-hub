@@ -993,6 +993,14 @@ class HubInstaller:
             raise
 
 
+def _recorded_hub_image_id(state: HubState) -> str:
+    """The exact hub image ID recorded in state, or "" when none is recorded."""
+    image_id = str(state.resources.get("hub", {}).get("image_id", ""))
+    if image_id and not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        raise InstallError("hub state image identity is invalid")
+    return image_id
+
+
 class HubDoctor:
     def __init__(self, docker):
         self.docker = docker
@@ -1035,11 +1043,8 @@ class HubDoctor:
         installer = HubInstaller(self.docker)
         check("docker", self.docker.require_available)
         check("external-readers", lambda: installer._verify_readers(config))
-        recorded_image_id = str(
-            holder["state"].resources.get("hub", {}).get("image_id", "")
-        )
-
         def verify_runtime() -> None:
+            recorded_image_id = _recorded_hub_image_id(holder["state"])
             # Inspect the recorded image before the container so a runtime
             # image that declares the admin ABI (the Python-free Rust image
             # after a recorded engine switch) is probed through bt-admin.
@@ -1096,7 +1101,7 @@ class HubDoctor:
         check(
             "data-isolation",
             lambda: self.docker.verify_hub_data_directory(
-                recorded_image_id or config.image,
+                _recorded_hub_image_id(holder["state"]) or config.image,
                 Path(config.data_dir),
                 tuple(reader.name for reader in config.runtime.readers),
             ),
@@ -1175,7 +1180,7 @@ class HubUninstaller:
                         "hub uninstall completed but install-attempt reconciliation failed"
                     ) from exc
             return state
-        expected_image_id = str(state.resources.get("hub", {}).get("image_id", ""))
+        expected_image_id = _recorded_hub_image_id(state)
         if self.docker.inspect_container(config.install_name) is not None:
             HubInstaller(self.docker)._verify_hub(
                 config,
@@ -1211,11 +1216,12 @@ class HubUninstaller:
             if resource.get("removed") is not True:
                 pending_credentials.append(reader)
         if pending_credentials:
-            # Learn whether the image declares the admin ABI (a Python-free
-            # runtime after an engine switch).
-            self.docker.inspect_image(config.image)
+            # Use the recorded image and learn whether it declares the admin
+            # ABI (a Python-free runtime after an engine switch).
+            image = expected_image_id or config.image
+            self.docker.inspect_image(image)
             self.docker.remove_hub_data_credentials(
-                config.image,
+                image,
                 Path(config.data_dir),
                 tuple(pending_credentials),
             )

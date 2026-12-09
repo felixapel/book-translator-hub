@@ -831,6 +831,13 @@ class HubBtctlTests(unittest.TestCase):
             def docker_run(arguments, **_kwargs):
                 calls.append(arguments)
                 if arguments[1:3] == ["image", "inspect"]:
+                    # Only the recorded ID resolves; the configured tag does
+                    # not, so inspecting the tag instead cannot pass.
+                    if arguments[3] != image_id:
+                        return mock.Mock(
+                            returncode=1, stdout="",
+                            stderr=f"Error: No such image: {arguments[3]}",
+                        )
                     payload = {"Id": image_id, "Config": {"Labels": {
                         "io.book-translator.engine": "rust",
                         "io.book-translator.admin-abi": "1",
@@ -852,11 +859,28 @@ class HubBtctlTests(unittest.TestCase):
                 mock.patch.object(HubInstaller, "_verify_hub", verify_hub),
                 mock.patch("subprocess.run", side_effect=docker_run),
             ):
-                report = HubDoctor(docker).run(config, plan)
+                report = HubDoctor(docker).run(config, plan, deep=True)
 
             self.assertTrue(report.ok, report.to_dict())
-            probes = [call for call in calls if call[1] in {"exec", "run"}]
-            self.assertTrue(probes)
+            self.assertEqual(report.checks[-1]["name"], "providers")
+            first_run = list(calls)
+
+            tampered = copy.deepcopy(state)
+            tampered.resources["hub"]["image_id"] = "--privileged"
+            before = len(calls)
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=tampered),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub", verify_hub),
+                mock.patch("subprocess.run", side_effect=docker_run),
+            ):
+                refused = HubDoctor(DockerCLI()).run(config, plan)
+            failed = {item["name"]: item["detail"] for item in refused.checks if item["status"] == "failed"}
+            self.assertEqual(failed.get("runtime"), "hub state image identity is invalid")
+            self.assertEqual(failed.get("data-isolation"), "hub state image identity is invalid")
+            self.assertFalse(any("--privileged" in call for call in calls[before:]))
+            probes = [call for call in first_run if call[1] in {"exec", "run"}]
+            self.assertTrue(any("probe-hub-providers" in call for call in probes))
             for call in probes:
                 self.assertNotIn("python", call)
             self.assertTrue(all(ADMIN_COMMAND in call for call in probes))
@@ -1421,6 +1445,43 @@ class HubBtctlTests(unittest.TestCase):
                     (Path(config.data_dir) / reader / "keep.marker").is_file()
                 )
                 self.assertTrue(removed.resources[f"session_key_{reader}"]["removed"])
+
+    def test_hub_uninstall_removes_keys_from_the_recorded_image_id(self):
+        class Docker:
+            def __init__(self):
+                self.calls = []
+
+            def inspect_container(self, _name):
+                return None
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
+
+            def remove_hub_data_credentials(self, image, _path, readers):
+                self.calls.append(("remove", image, tuple(readers)))
+
+        image_id = "sha256:" + "d" * 64
+        for recorded, expected in ((image_id, None), ("--privileged", "image identity is invalid")):
+            with self.subTest(recorded=recorded), tempfile.TemporaryDirectory() as directory:
+                config = HubInstallConfig.from_mapping(hub_values(Path(directory)), IDENTITY)
+                plan = HubPlan.from_config(config)
+                state = HubState.new(
+                    install_id="91234567-89ab-4cde-8123-0123456789ab", plan=plan
+                )
+                state.resources["hub"]["image_id"] = recorded
+                HubStateStore(Path(config.state_dir)).save(state)
+                docker = Docker()
+                if expected:
+                    with self.assertRaisesRegex(InstallError, expected):
+                        HubUninstaller(docker).uninstall(config, plan)
+                    self.assertEqual(docker.calls, [])
+                    continue
+                HubUninstaller(docker).uninstall(config, plan)
+                self.assertEqual(
+                    docker.calls,
+                    [("inspect_image", image_id), ("remove", image_id, ("cwa", "kavita"))],
+                )
 
     def test_hub_uninstall_reconciles_only_exact_committed_install_attempt(self):
         class Docker:
