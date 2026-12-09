@@ -35,7 +35,8 @@ A string that also appears verbatim as an input in the same fixture file is
 shared vocabulary (language names, URLs echoed back), not a distinctive
 answer, and is dropped.  Remaining observation strings become patterns when they are at
 least 48 chars (rendered configs, EPUB members, prompt renderings) or at
-least 12 chars with a space (translated text, diagnostics).  Short or
+least 12 chars with a space or four wide-script characters (translated
+text, including unspaced CJK, and diagnostics).  Short or
 spaceless wire constants (``application/json``, ``internal_error``) never
 become patterns.  Independently, high-entropy tokens are extracted from
 every observation string: hex runs of 32+ chars, UUIDs, and base64/base64url
@@ -56,10 +57,10 @@ fragment shorter than the thresholds (short answers, prefixes of long ones)
 is out of scope.
 
 Every non-``.rs`` file under ``src`` (recursively, so anything an
-``include_str!``/``include_bytes!`` can pull in; JSON parsed by value, other
-files as whole text) is scanned separately: they legitimately copy reference data, so text/long
-patterns there are reported as notices and do not fail, while high-entropy
-token patterns there do fail.
+``include_str!``/``include_bytes!`` can pull in; JSON keys and values parsed,
+other files as whole text) is scanned separately: such files legitimately copy
+reference data, so text/long patterns there are reported as notices and do not
+fail, while high-entropy token patterns there do fail.
 
 Reviewed matches live in ``tools/parity/fixture_literals_allowlist.json``;
 each entry names the literal (or its SHA-256 for long ones), the file
@@ -165,6 +166,11 @@ def _walk_fixture(node, mode, path, fixture_name, inputs, observations):
             observations.append((node, fixture_name, path))
 
 
+def _is_prose(text: str) -> bool:
+    # Spaced text, or unspaced CJK/other wide-script text (translations).
+    return " " in text or sum(ord(c) > 0x2E7F for c in text) >= 4
+
+
 def _base64_token_ok(token: str) -> bool:
     return (len(set(token)) >= 8
             and any(c.isdigit() for c in token)
@@ -209,7 +215,8 @@ def extract_patterns(fixtures_dir: Path):
         own_inputs = inputs_by_file.get(fixture_name, set())
         if len(text) >= LONG_MIN and text not in own_inputs:
             add(text, "long", None, fixture_name, json_path)
-        elif TEXT_MIN <= len(text) < LONG_MIN and " " in text and text not in own_inputs:
+        elif (TEXT_MIN <= len(text) < LONG_MIN and _is_prose(text)
+              and text not in own_inputs):
             add(text, "text", None, fixture_name, json_path)
         for match in HEX_TOKEN_RE.finditer(text):
             token = match.group(0)
@@ -684,6 +691,7 @@ def _allowlist_match(entry, pattern: Pattern, file: str) -> bool:
 def _walk_json_strings(node, path, out):
     if isinstance(node, dict):
         for key, value in node.items():
+            out.append((key, f"{path}/{key}#key"))
             _walk_json_strings(value, f"{path}/{key}", out)
     elif isinstance(node, list):
         for index, item in enumerate(node):
@@ -710,7 +718,7 @@ def run_check(fixtures_dir, candidate_src, allowlist_path) -> dict:
 
     violations, allowlisted, data_notices = [], [], []
     rust_files = [p for p in sorted(candidate_src.rglob("*.rs"))
-                  if not p.name.endswith("_tests.rs")
+                  if not p.name.endswith("_tests.rs") and p.name != "tests.rs"
                   and "tests" not in p.relative_to(candidate_src).parts
                   and "examples" not in p.relative_to(candidate_src).parts]
     literals_scanned = 0

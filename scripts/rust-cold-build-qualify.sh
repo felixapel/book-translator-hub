@@ -16,9 +16,9 @@
 #   BTH_COLD_CPUSET  cpuset for the builder (default: 0-3; four CPUs).
 #
 # Requires only bash, git, docker with buildx, coreutils and python3
-# (host prerequisites: a stock Unraid 7 host ships neither git nor python3;
-# install them, e.g. via the Python 3 and git plugins, before running).
 # (standard library only, always run as `python3 -I`). No bc, jq or skopeo.
+# A stock Unraid 7 host ships neither git nor python3; install them (e.g.
+# the Python 3 and git plugins) before running.
 # The default builder and its cache are never touched; nothing is loaded
 # into the local image store and nothing is pushed or pruned. On exit the
 # trap removes only the builder this run created and verifies that no

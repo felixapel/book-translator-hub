@@ -104,6 +104,23 @@ class FixtureLiteralsGuard(unittest.TestCase):
                 report = guard.run_check(fixtures, src, allowlist)
                 self.assertGreaterEqual(len(report["violations"]), 1, report)
 
+    def test_cross_check_gaps_are_caught(self):
+        # GLM cross-check: unspaced CJK translations, JSON keys in data
+        # files, and an external `tests.rs` test module stays excluded.
+        cjk = "漢字の翻訳テストの文章です"
+        fixture = synthetic_fixture()
+        fixture["cases"][0]["response"]["body"]["translations"] = [cjk]
+        cases = {
+            "cjk-translation": ({"prod.rs": f'pub const T: &str = "{cjk}";\n'}, 1),
+            "json-key": ({"data/table.json": json.dumps({DIGEST: 1})}, 1),
+            "tests-rs-module": ({"tests.rs": f'const D: &str = "{DIGEST}";\n'}, 0),
+        }
+        for name, (files, expected) in cases.items():
+            with self.subTest(case=name):
+                fixtures, src, allowlist = self.make_tree(files, fixture=fixture)
+                report = guard.run_check(fixtures, src, allowlist)
+                self.assertEqual(len(report["violations"]), expected, report)
+
     def test_pasted_digest_in_prod_is_caught(self):
         # (a) The same answer pasted in plain, raw, escaped or embedded form.
         escaped = "\\u{%x}%s" % (ord(DIGEST[0]), DIGEST[1:])

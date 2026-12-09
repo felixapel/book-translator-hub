@@ -64,7 +64,7 @@
       "literal": "Chinese (Traditional)",
       "file": "rust-runtime/crates/candidate/src/epub_languages.rs",
       "category": "language-table",
-      "justification": "Language-name key of the copied reference language table."
+      "justification": "Language-name match arm mapping the reference language table to an EPUB code."
     },
     {
       "literal": "'allow_cloud_fallback' must be a boolean",
@@ -190,7 +190,7 @@
       "literal": "Chinese (Traditional)",
       "file": "rust-runtime/crates/candidate/src/languages.json",
       "category": "language-table",
-      "justification": "Language-name key of the copied reference language table."
+      "justification": "Language name listed in the copied reference language table (an array value)."
     },
     {
       "literal": "'days' must be an integer between 1 and 3650",
