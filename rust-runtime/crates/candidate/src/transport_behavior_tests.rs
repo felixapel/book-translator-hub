@@ -536,7 +536,7 @@ async fn hung_lookups_keep_their_slots_until_they_return() {
         move || {
             started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let _ = gate.lock().unwrap().recv();
-            Ok(vec!["127.0.0.1".parse().unwrap()])
+            Ok(vec!["127.0.0.1".parse::<IpAddr>().unwrap()])
         }
     };
     let short = || {
