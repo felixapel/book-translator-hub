@@ -142,6 +142,19 @@ serde_json, and the example encodes them with the Python-accepted spellings
 (`NaN`, `Infinity`, exact big ints, surrogate escapes) that serde_json's
 `Value` cannot represent, so the comparison covers them faithfully.
 
+CI runs the pinned unittest in the `docker-smoke` job of both workflows,
+before the image smokes: neither source job can run it (`reference-parity`
+has no cargo, and `rust-candidate`'s Debian Python is 3.11.2, not 3.11.15),
+so the job builds the example in the digest-pinned `rust:1.96.1-bookworm`
+image and runs `tests.parity.test_differential` in the digest-pinned
+`python:3.11.15-slim-bookworm` image with `BT_REQUIRE_DIFFERENTIAL=1` and
+`BT_DIFFERENTIAL_BINARY` pointing at the built example, so a missing
+binary fails instead of skipping. The test run itself uses `--network
+none` on a read-only checkout with the frozen revision materialised on
+the host and a venv installed from the frozen lock, so it needs neither
+git nor network inside the container. Both images are Debian bookworm,
+so the glibc example binary runs in the slim Python image.
+
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
 | `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |

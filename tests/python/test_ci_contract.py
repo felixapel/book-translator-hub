@@ -134,6 +134,53 @@ class CIContractTests(unittest.TestCase):
             self.assertRegex(workflow, r"(?m)^\s*run: docker version\s*$")
             self.assertRegex(workflow, r"(?m)^\s*run: docker build ")
 
+    def test_docker_smoke_runs_the_differential_gate_on_the_pinned_reference(self):
+        step_name = (
+            "Run the Python-vs-Rust differential check on the pinned "
+            "reference interpreter"
+        )
+        header = f"      - name: {step_name}\n"
+        blocks = []
+        for workflow in (GITHUB_CI, GITEA_CI):
+            with self.subTest(workflow=workflow.name):
+                source = workflow.read_text()
+                job = source.split("\n  docker-smoke:\n", 1)[1]
+                self.assertEqual(job.count(header), 1)
+                # Source-level gate: after the daemon check, before smokes.
+                self.assertLess(
+                    job.index("      - name: Verify Docker daemon\n"),
+                    job.index(header),
+                )
+                self.assertLess(
+                    job.index(header),
+                    job.index("      - name: Build image\n"),
+                )
+                block = header + job.split(header, 1)[1].split("\n      - ", 1)[0]
+                blocks.append(block)
+                for token in (
+                    "rust:1.96.1-bookworm@sha256:"
+                    "a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663",
+                    "python:3.11.15-slim-bookworm@sha256:"
+                    "d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3",
+                    "cargo build --locked --example differential",
+                    "BT_DIFFERENTIAL_BINARY=",
+                    "BT_REQUIRE_DIFFERENTIAL=1",
+                    "--network none",
+                    "-m unittest -v tests.parity.test_differential",
+                    "-v \"$differential_tmp/workspace:/work:ro\"",
+                    "trap 'rm -rf -- \"$differential_tmp\"' EXIT",
+                ):
+                    self.assertIn(token, block)
+                # Both Python runs use the pinned image; the offline test
+                # run is the only --network none invocation.
+                self.assertEqual(
+                    block.count("python:3.11.15-slim-bookworm@sha256:"), 2)
+                self.assertEqual(block.count("--network none"), 1)
+                self.assertNotIn("continue-on-error", block)
+                self.assertNotRegex(block, r"(?m)^\s*if:")
+        # Both providers run the identical gate.
+        self.assertEqual(blocks[0], blocks[1])
+
     def test_docker_smoke_exercises_the_built_proxy_path(self):
         self.assertIn("./scripts/container-smoke.sh", self.workflow)
         self.assertIn("sh scripts/ci-docker-names.sh", self.workflow)
