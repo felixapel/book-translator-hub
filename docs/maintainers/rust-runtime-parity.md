@@ -866,6 +866,90 @@ journal records for the checkout's revision.
   evidence. The bootstrap gate stays M6b, because the containerized fallback
   refuses engine switches.
 
+### Python vs Rust local measurements
+
+[`tools/parity/compare_engines.py`](../../tools/parity/compare_engines.py)
+measures the frozen Python reference and the Rust candidate side by side,
+Docker-free, on loopback only. Both engines launch exactly as the M3 parity
+scenarios launch them (reference: Gunicorn, one worker and eight threads,
+from the archived `ddcaa33` tree; candidate: `bth-candidate serve` with the
+isolated-m2/isolated-m3 opt-ins) against the same scripted echo provider with
+a fixed 20 ms per-call delay. `BT_MAX_CONCURRENT` and
+`BT_MAX_UPSTREAM_INFLIGHT` are raised to 32 on both sides (default 2) so the
+upstream gate does not mask engine behaviour; everything else stays at its
+default. Each repeat is a fresh engine process: cold start to ready, idle and
+sampled-peak RSS from `/proc` (master plus children), and `p50`/`p95`/`p99`
+latency plus wall-clock throughput for `POST /translate/batch` (4 paragraphs)
+at concurrency 1, 8 and 32, for cache misses (unique paragraphs, verified by
+provider call count) and hits (the same paragraphs again, verified by zero
+provider calls). Cells are the median across repeats with the min-max spread.
+
+Measured 2026-12-09 on a local laptop: AMD Ryzen 7 8845HS (16 logical CPUs),
+28,518,748 KiB RAM, kernel 7.3.6-15-omarchy, harness commit
+`56ef621cf6d74922d81c962ba017041ecf423656` plus the uncommitted comparison
+tool itself, reference revision
+`ddcaa33fe59b3e2785658202a48a308776c4b0d0`, Python 3.11.15.
+
+```bash
+(cd rust-runtime && cargo build --release --locked --workspace)
+TMPDIR=/var/tmp/bth-m5-tmp /var/tmp/bth-ref-venv/bin/python -m tools.parity.compare_engines \
+  --binary rust-runtime/target/release/bth-candidate \
+  --repeats 3 --levels 1,8,32 --delay 0.02 --paragraphs 4 \
+  --output /var/tmp/bth-m5-tmp/compare-engines.json
+```
+
+| Metric | Python reference | Rust candidate |
+|---|---|---|
+| Cold start to ready, ms median (min-max) | 149.274 (148.216-151.861) | 8.594 (8.523-9.445) |
+| Idle RSS, KiB median (min-max) | 67552 (67404-67636) | 13900 (13800-14056) |
+| Peak sampled RSS, KiB median (min-max) | 72396 (72008-72416) | 16420 (16380-16628) |
+| On-disk runtime size | site-packages deps 8860.5 KiB (not an image size) | binary 7410.1 KiB |
+| /translate/batch cache miss p50_ms @ concurrency 1 | 41.716 (32.034-64.352) | 21.826 (21.66-22.022) |
+| /translate/batch cache miss p95_ms @ concurrency 1 | 41.716 (32.034-64.352) | 21.826 (21.66-22.022) |
+| /translate/batch cache miss p99_ms @ concurrency 1 | 41.716 (32.034-64.352) | 21.826 (21.66-22.022) |
+| /translate/batch cache miss requests/s @ concurrency 1 | 23.84 (15.46-31) | 45.39 (44.87-45.81) |
+| /translate/batch cache hit p50_ms @ concurrency 1 | 1.371 (1.153-1.517) | 0.605 (0.553-0.691) |
+| /translate/batch cache hit p95_ms @ concurrency 1 | 1.371 (1.153-1.517) | 0.605 (0.553-0.691) |
+| /translate/batch cache hit p99_ms @ concurrency 1 | 1.371 (1.153-1.517) | 0.605 (0.553-0.691) |
+| /translate/batch cache hit requests/s @ concurrency 1 | 661.54 (590.03-761.36) | 1336.95 (1136.92-1453.48) |
+| /translate/batch cache miss p50_ms @ concurrency 8 | 31.093 (30.72-33.784) | 22.374 (21.923-22.43) |
+| /translate/batch cache miss p95_ms @ concurrency 8 | 35.012 (33.752-35.915) | 22.711 (22.708-22.963) |
+| /translate/batch cache miss p99_ms @ concurrency 8 | 35.012 (33.752-35.915) | 22.711 (22.708-22.963) |
+| /translate/batch cache miss requests/s @ concurrency 8 | 221.6 (213.8-226.25) | 338.69 (333.89-338.91) |
+| /translate/batch cache hit p50_ms @ concurrency 8 | 4.728 (4.557-4.841) | 1.087 (0.965-1.238) |
+| /translate/batch cache hit p95_ms @ concurrency 8 | 5.374 (5.305-5.492) | 1.387 (1.362-1.56) |
+| /translate/batch cache hit p99_ms @ concurrency 8 | 5.374 (5.305-5.492) | 1.387 (1.362-1.56) |
+| /translate/batch cache hit requests/s @ concurrency 8 | 1272.53 (1185.58-1301.31) | 3848.5 (2735.03-4106.87) |
+| /translate/batch cache miss p50_ms @ concurrency 32 | 70.616 (64.704-71.9) | 43.005 (42.103-43.585) |
+| /translate/batch cache miss p95_ms @ concurrency 32 | 110.938 (105.643-114.351) | 82.247 (81.901-82.836) |
+| /translate/batch cache miss p99_ms @ concurrency 32 | 113.328 (111.266-116.214) | 82.468 (81.939-82.868) |
+| /translate/batch cache miss requests/s @ concurrency 32 | 271.52 (262.94-276.03) | 360.29 (359.57-363.94) |
+| /translate/batch cache hit p50_ms @ concurrency 32 | 12.204 (11.696-13.542) | 1.934 (1.814-2.018) |
+| /translate/batch cache hit p95_ms @ concurrency 32 | 17.461 (16.592-19.187) | 2.932 (2.729-3.573) |
+| /translate/batch cache hit p99_ms @ concurrency 32 | 19.936 (19.165-21.837) | 3.078 (2.749-3.632) |
+| /translate/batch cache hit requests/s @ concurrency 32 | 1387.25 (1287.77-1429.08) | 5005.18 (4463.21-5021.26) |
+
+Caveats, honestly:
+
+- Laptop host process, no container or cgroup limits, loopback networking
+  only. The reference is the parity-harness Gunicorn shape (1 worker /
+  8 threads), not the Flask development server; no nginx or proxy is involved
+  on either side.
+- Cache-miss latency has a 20 ms provider-delay floor on both sides; the
+  measured difference above that floor is engine overhead. At concurrency 1
+  the Python miss spread is wide (32-64 ms across repeats).
+- RSS is sampled idle and after each cohort (master plus worker), not a
+  continuous peak.
+- On-disk size is not an image-size comparison: the Rust figure is the whole
+  release binary (`bth-candidate`, 7,587,944 bytes); the Python figure is
+  only the installed pinned runtime requirements in the measurement venv's
+  site-packages (8,860.5 KiB), excluding the interpreter, standard library
+  and application code. On this evidence the size advantage is small and the
+  two figures are not apples-to-apples.
+- In this setup the candidate was faster or equal in every cohort measured:
+  cold start ~17x faster, idle/peak RSS ~4-5x lower, and cache-hit p50 at
+  concurrency 32 ~6x lower. No cohort showed the candidate slower.
+
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.
