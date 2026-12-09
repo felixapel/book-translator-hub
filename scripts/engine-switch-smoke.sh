@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rehearse ADR-025 on one split compose-existing install: released v2.5.3 ->
-# Rust candidate -> v2.5.3 -> Rust, then a failed switch that must restore the
-# v2.5.3 runtime, all on one data directory against a real Docker daemon.
+# Rust candidate -> v2.5.3 -> Rust, a snapshot-restoring rollback, then a
+# failed switch that must restore the v2.5.3 runtime, all on one data
+# directory against a real Docker daemon.
 set -euo pipefail
 
 SMOKE_IMAGE="${1:?usage: engine-switch-smoke.sh IMAGE PREFIX}"
@@ -270,6 +271,11 @@ api_verify() {
     api_client verify "$@"
 }
 
+api_verify_absent() {
+    api_client login --mode bearer
+    api_client verify-absent "$@"
+}
+
 assert_doctor() {
     "$@" doctor --env "$ENV_FILE" --json | tools doctor-ok
 }
@@ -392,10 +398,22 @@ assert_prior_restored rolled-back 1 v2 rust
     --accept-candidate-engine --yes --json >/dev/null
 assert_switched 2 v2 rust
 
-# -- g. failed switch: an unhealthy Rust image must restore v2.5.3 ---------------
+# -- g. snapshot-restoring rollback discards post-switch Rust data --------------
+# Attempt 2's snapshot holds v2+rust. Data written now, under Rust, must be
+# gone after --restore-snapshot; everything in the snapshot must remain.
 
-"${CANDIDATE_OPERATOR[@]}" rollback-engine --env "$ENV_FILE" --yes --json >/dev/null
+api_write rust2
+api_verify v2 rust rust2
+assert_data_unchanged
+
+"${CANDIDATE_OPERATOR[@]}" rollback-engine --env "$ENV_FILE" --restore-snapshot --yes --json \
+    | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "installed"'
+test "$(journal_field restore_snapshot)" = "true" \
+    || fail "journal does not record the snapshot restore"
 assert_prior_restored rolled-back 2 v2 rust
+api_verify_absent rust2 --present v2 rust
+
+# -- h. failed switch: an unhealthy Rust image must restore v2.5.3 ---------------
 
 git clone --quiet --no-hardlinks "$ROOT_DIR" "$SCRATCH_DIR"
 python3 - "$SCRATCH_DIR/Dockerfile.rust" <<'PY'
@@ -441,4 +459,4 @@ test "$(journal_field phase)" = prior-removed || fail "the switch failed before 
 "${RELEASE_OPERATOR[@]}" uninstall --env "$ENV_FILE" --yes --json | python3 -c \
     'import json,sys; assert json.load(sys.stdin)["status"] == "uninstalled"'
 
-echo "engine switch: v2.5.3 -> rust -> v2.5.3 -> rust, failed switch restore, and v2.5.3 operator recovery: OK"
+echo "engine switch: v2.5.3 -> rust -> v2.5.3 -> rust, snapshot-restore rollback, failed switch restore, and v2.5.3 operator recovery: OK"

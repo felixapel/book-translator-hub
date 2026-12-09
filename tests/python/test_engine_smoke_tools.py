@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts import engine_smoke_tools as tools
 
@@ -208,6 +209,13 @@ class SmokeScriptContractTests(unittest.TestCase):
                 self.assertIn('RELEASE_OPERATOR=(python3 "$RELEASE_DIR/btctl.py" --repository "$RELEASE_DIR")', source)
                 self.assertIn("--accept-candidate-engine", source)
 
+    def test_split_smoke_exercises_snapshot_restore_rollback(self):
+        source = (ROOT / "scripts" / "engine-switch-smoke.sh").read_text()
+        self.assertIn(
+            'rollback-engine --env "$ENV_FILE" --restore-snapshot --yes --json', source)
+        self.assertIn("verify-absent", source)
+
+
 class CwaLoginTests(unittest.TestCase):
     def test_cwa_login_claims_a_numeric_user_for_a_stable_tenant(self):
         """A per-cookie tenant would lose data across every container restart."""
@@ -235,6 +243,86 @@ class CwaLoginTests(unittest.TestCase):
         self.assertEqual(requested, [f"http://app.test/fixture/login?user={tools.CWA_FIXTURE_USER}"])
         self.assertEqual(name, "session")
         self.assertEqual(_cwa_cookie_user(name, value), tools.CWA_FIXTURE_USER)
+
+
+class VerifyAbsentTests(unittest.TestCase):
+    """Snapshot restore must discard post-switch writes but keep snapshot data."""
+
+    @staticmethod
+    def fake_api(glossary_tags, feedback_up, cached_tags):
+        def api(_self, method, path, body=None):
+            if path.startswith("/glossary"):
+                return {"entries": [
+                    {"source": f"term-{tag}", "target": f"target-{tag}"}
+                    for tag in glossary_tags
+                ]}
+            if path.startswith("/feedback/summary"):
+                return {"summary": {"up": feedback_up, "down": 0, "total": feedback_up}}
+            if path == "/provider-policy":
+                return {}
+            if path == "/translate/batch":
+                tag = body["paragraphs"][0].split(" ", 1)[0]
+                return {
+                    "cached": [tag in cached_tags] * 2,
+                    "translations": ["translated:" + text for text in body["paragraphs"]],
+                }
+            raise AssertionError(f"unexpected api call {method} {path}")
+
+        return api
+
+    def run_case(self, *, glossary, feedback_up, cached, absent, present):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(
+                    tools.Client, "api", self.fake_api(glossary, feedback_up, cached)):
+            client = tools.Client(
+                "http://app.test", "http://app.test", "ua",
+                os.path.join(directory, "cookie"))
+            client.verify_absent(absent, present)
+
+    def test_absent_tag_is_gone_and_present_tags_remain(self):
+        self.run_case(
+            glossary=("v2", "rust"), feedback_up=2, cached={"v2", "rust"},
+            absent=["rust2"], present=["v2", "rust"])
+
+    def test_surviving_absent_data_is_refused(self):
+        cases = (
+            # Glossary still holds the post-switch entry.
+            {"glossary": ("v2", "rust", "rust2"), "feedback_up": 2,
+             "cached": {"v2", "rust"}},
+            # Feedback still counts the post-switch entry.
+            {"glossary": ("v2", "rust"), "feedback_up": 3,
+             "cached": {"v2", "rust"}},
+            # Cache still holds the post-switch translation.
+            {"glossary": ("v2", "rust"), "feedback_up": 2,
+             "cached": {"v2", "rust", "rust2"}},
+            # A snapshot entry lost its cache entry.
+            {"glossary": ("v2", "rust"), "feedback_up": 2,
+             "cached": {"v2"}},
+        )
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(tools.SmokeFailure):
+                self.run_case(absent=["rust2"], present=["v2", "rust"], **case)
+
+    def test_a_tag_cannot_be_both_present_and_absent(self):
+        with self.assertRaises(tools.SmokeFailure):
+            self.run_case(
+                glossary=("v2", "rust2"), feedback_up=2, cached={"v2", "rust2"},
+                absent=["rust2"], present=["v2", "rust2"])
+
+    def test_verify_absent_command_wires_tags_and_present(self):
+        seen = {}
+
+        def record(_self, absent, present):
+            seen["absent"], seen["present"] = absent, present
+
+        with mock.patch.object(tools.Client, "verify_absent", record):
+            status = tools.main([
+                "verify-absent", "--base", "http://app.test",
+                "--origin", "http://app.test", "--cookie-file", "unused",
+                "rust2", "--present", "v2", "rust",
+            ])
+        self.assertEqual(status, 0)
+        self.assertEqual(seen, {"absent": ["rust2"], "present": ["v2", "rust"]})
 
 
 if __name__ == "__main__":

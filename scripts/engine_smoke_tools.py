@@ -375,6 +375,45 @@ class Client:
             )
             self._require_translations(tag, result)
 
+    def verify_absent(self, absent_tags: list[str], present_tags: list[str]) -> None:
+        """Present tags read back; absent tags are gone from cache, glossary and feedback.
+
+        Absent cache checks run last: a miss is a fresh provider call, which
+        repopulates that cache entry while proving it was gone.
+        """
+        for tag in absent_tags + present_tags:
+            require(TAG_RE.fullmatch(tag), f"invalid data tag {tag!r}")
+        require(
+            not set(absent_tags) & set(present_tags),
+            "a tag cannot be both present and absent",
+        )
+        glossary = self.api("GET", f"/glossary?book_id={BOOK_ID}&chapter_id={CHAPTER_ID}")
+        entries = {entry["source"]: entry["target"] for entry in glossary["entries"]}
+        require(
+            entries == {f"term-{tag}": f"target-{tag}" for tag in present_tags},
+            f"glossary entries are {entries!r} for present tags {present_tags}",
+        )
+        summary = self.api("GET", f"/feedback/summary?book_id={BOOK_ID}&chapter_id={CHAPTER_ID}")["summary"]
+        require(
+            summary["up"] == len(present_tags) and summary["down"] == 0
+            and summary["total"] == len(present_tags),
+            f"feedback summary is {summary!r} for present tags {present_tags}",
+        )
+        for tag in present_tags:
+            result = self.translate(tag)
+            require(
+                result.get("cached") == [True, True],
+                f"{tag}: cached translation was lost: {result.get('cached')}",
+            )
+            self._require_translations(tag, result)
+        for tag in absent_tags:
+            result = self.translate(tag)
+            require(
+                result.get("cached") == [False, False],
+                f"{tag}: cache entry survived the snapshot restore: {result.get('cached')}",
+            )
+            self._require_translations(tag, result)
+
 
 # -- command line ------------------------------------------------------------
 
@@ -430,6 +469,10 @@ def _parser() -> argparse.ArgumentParser:
     required = commands.add_parser("inventory-require")
     required.add_argument("snapshot")
     required.add_argument("paths", nargs="+")
+    absent = client_command("verify-absent")
+    absent.add_argument("tags", nargs="+", help="tags that must be gone")
+    absent.add_argument("--present", nargs="*", default=[],
+                        help="tags that must still be present")
     return parser
 
 
@@ -459,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
             inventory_compare(load_json(args.before), load_json(args.after))
         elif args.command == "inventory-require":
             inventory_require_files(load_json(args.snapshot), args.paths)
+        elif args.command == "verify-absent":
+            _client(args).verify_absent(args.tags, args.present)
     except SmokeFailure as failure:
         print(f"engine-smoke: {failure}", file=sys.stderr)
         return 1
