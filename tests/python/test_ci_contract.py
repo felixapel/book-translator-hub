@@ -86,6 +86,19 @@ class CIContractTests(unittest.TestCase):
             self.workflow, r"(?m)^\s*- run: npm audit --audit-level=high\s*$")
         self.assertNotIn("npm audit --omit=dev", self.workflow)
 
+    def test_rust_lockfile_is_audited_by_a_pinned_auditor(self):
+        for workflow in (GITHUB_CI, GITEA_CI):
+            source = workflow.read_text()
+            with self.subTest(workflow=workflow.name):
+                job = source.split("\n  rust-audit:\n", 1)[1].split("\n  frontend:", 1)[0]
+                self.assertIn(
+                    "cargo install --locked cargo-audit --version 0.23.0", job)
+                self.assertRegex(
+                    job, r"(?m)^\s*working-directory: rust-runtime\n"
+                    r"\s*run: cargo audit\s*$")
+                self.assertNotIn("continue-on-error", job)
+                self.assertNotIn("--ignore", job)
+
     def test_frontend_browser_gate_is_required(self):
         for workflow in FRONTEND_WORKFLOWS:
             source = workflow.read_text()
