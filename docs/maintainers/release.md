@@ -122,6 +122,14 @@ the stock Unraid host. The installer and releases never build this image, and
 this check changes no tag, default or managed install. Run it on a scratch
 data directory only. Never point it at an existing installation.
 
+Qualify the cold build first with
+[`scripts/rust-cold-build-qualify.sh <commit>`](../../scripts/rust-cold-build-qualify.sh).
+It builds a `git archive` of the exact commit on a disposable builder capped at
+4 CPUs, 8 GiB RAM and no swap, exports only an OCI archive, removes the builder
+and prints the evidence block for the pull request. The host needs Git and
+Python 3 (stock Unraid 7 ships neither). `Result: PASS` is required; the build
+in step 1 then loads the image for the role checks.
+
 1. **Build from the exact commit:**
    - Export the commit with `git archive <commit>` into an empty directory.
    - Run `docker build -f Dockerfile.rust --build-arg BUILD_REVISION=<commit> -t bt-rust-acceptance:<short-commit> .`
