@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 from btctl_auth import render_authentik_edge
-from btctl_engine import engine_policy_error
+from btctl_engine import archive_stale_engine_journal, engine_policy_error
 from btctl_core import (
     ConfigError,
     DeploymentPlan,
@@ -42,6 +42,7 @@ from btctl_core import (
     _fsync_directory,
     ensure_directory_durable,
     is_lower_release_version,
+    is_v3_fix_forward_path,
     read_private_text,
 )
 
@@ -79,32 +80,33 @@ def _completed_uninstall_for_reinstall(
         raise InstallError("deployment state already exists; use doctor or upgrade")
     if state.install_profile != config.install_profile:
         raise InstallError("completed uninstall belongs to a different install profile")
-    try:
-        lower = is_lower_release_version(config.identity.version, state.version)
-    except ConfigError as exc:
-        raise InstallError(
-            "completed uninstall recorded version is invalid; refusing reinstall"
-        ) from exc
-    if lower:
-        raise InstallError(
-            f"checkout version {config.identity.version} is lower than the "
-            f"completed uninstall version {state.version}; refusing reinstall"
-        )
-    history_dir = Path(config.state_dir) / "history"
-    history_name = f"{state.install_id}-{state.status}.json"
-    if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+    if is_v3_fix_forward_path(config.identity.version, state.version):
         try:
-            archived = json.loads(
-                read_private_text(history_dir, history_name, label="state history")
-            )
-        except (ConfigError, json.JSONDecodeError) as exc:
+            lower = is_lower_release_version(config.identity.version, state.version)
+        except ConfigError as exc:
             raise InstallError(
-                "completed uninstall does not match its archived state history"
+                "completed uninstall recorded version is invalid; refusing reinstall"
             ) from exc
-        if archived != state.to_dict():
+        if lower:
             raise InstallError(
-                "completed uninstall does not match its archived state history"
+                f"checkout version {config.identity.version} is lower than the "
+                f"completed uninstall version {state.version}; refusing reinstall"
             )
+        history_dir = Path(config.state_dir) / "history"
+        history_name = f"{state.install_id}-{state.status}.json"
+        if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+            try:
+                archived = json.loads(
+                    read_private_text(history_dir, history_name, label="state history")
+                )
+            except (ConfigError, json.JSONDecodeError) as exc:
+                raise InstallError(
+                    "completed uninstall does not match its archived state history"
+                ) from exc
+            if archived != state.to_dict():
+                raise InstallError(
+                    "completed uninstall does not match its archived state history"
+                )
     identities = {
         "api": "name",
         "proxy": "name",
@@ -1093,6 +1095,10 @@ class ComposeInstaller:
             state_store = StateStore(Path(config.state_dir))
             if previous_state is not None:
                 state_store.archive(previous_state)
+            try:
+                archive_stale_engine_journal(config, install_id)
+            except ConfigError as exc:
+                raise InstallError(str(exc)) from exc
             state_store.save(state)
             state_committed = True
             attempt_store.remove()

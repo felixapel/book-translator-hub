@@ -228,20 +228,40 @@ major-3 install. A missing recorded image is reported by `doctor` as a
 failed `image` check, refuses `reconfigure` before any mutation, and
 leaves `uninstall` on its previous behavior: the journal-resolved owned
 runtime is removed exactly as before, for journaled Rust installs and for
-fresh v3 Rust installs alike.
+fresh v3 Rust installs alike. Images without revision labels
+(pre-operator or foreign images) are refused for `doctor`, `uninstall`
+and `reconfigure` management.
 
 A fresh v3 install (recorded major 3 with no v2-origin journal) has no
 path back to Python: `switch-engine` (either engine) and `rollback-engine`
 refuse. Move a fresh v3.x to a later v3.y only by `uninstall` followed by
 `install` from the newer exact checkout on the same identity and data
 path; there is no update command and `upgrade` remains the v2.1.4-only
-migration. Reinstall after a completed uninstall also refuses, before any
-container, state or data change, a checkout version lower than the
-archived completed state's version or a completed state whose recorded
-install ID does not match its `history/` archive entry. Conversions from
-v2 keep requiring `--accept-candidate-engine`; that candidate
-acknowledgement is retired only for fresh v3 installs and their owned
-lifecycle operations.
+migration. On the v3 fix-forward path only — the checkout major is 3 or
+the archived completed state's major is 3 — reinstall after a completed
+uninstall also refuses, before any container, state or data change, a
+checkout version lower than the archived completed state's version or a
+completed state that does not exactly equal its `history/` archive entry
+(full state equality with `history/<install-id>-<status>.json` when that
+entry is present, in addition to the resource and data-path identity
+checks). Neither new check applies to a major-2 reinstall, which keeps
+its previous behavior. Conversions from v2 keep requiring
+`--accept-candidate-engine`; that candidate acknowledgement is retired
+only for fresh v3 installs and their owned lifecycle operations.
+
+A major-3 checkout on an unjournaled major-2 install is converted only
+by the explicit ADR-025 command `switch-engine --engine rust
+--accept-candidate-engine`: without the candidate flag the command
+refuses and writes no journal, and with it the journal it creates
+records the major-2 origin (prior version, engine, revision and image),
+after which `rollback-engine` and a further `switch-engine` work as the
+journaled pair. A Python switch target from a major-3 checkout still
+refuses. Other commands that would manage the major-2 install from a
+major-3 checkout refuse before any mutation unless that journaled
+conversion exists: `migrate-topology` (recorded hub and source states),
+`rollback-topology` (recorded hub), legacy `upgrade`/`rollback`, and
+`reconfigure` (through the recorded-image reader); `adopt` stays
+Python-only and therefore also refuses a Rust-selected major-3 config.
 
 ## Generated artifacts
 

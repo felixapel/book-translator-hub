@@ -396,10 +396,14 @@ def main(argv: list[str] | None = None) -> int:
             docker = _docker_for(config)
             try:
                 config, plan = _resolve_existing(config, docker)
-            except ConfigError:
+            except (ConfigError, DockerCommandError):
                 # Doctor reports evidence problems as failed checks rather
                 # than aborting: the journal-resolved config below makes
                 # the image/configuration checks fail on the same evidence.
+                # A Docker outage surfaces from inspect_image as
+                # DockerCommandError and is reported the same way, exactly
+                # as the base doctor reported it. Uninstall and
+                # reconfigure keep their base behavior for that error.
                 pass
             if isinstance(config, HubInstallConfig):
                 report = HubDoctor(docker).run(config, plan, deep=args.deep)

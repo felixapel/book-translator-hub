@@ -253,6 +253,82 @@ def is_fresh_v3_install(config) -> bool:
     return _recorded_major(state.get("version")) == 3 and not journal_records_v2_origin(config)
 
 
+def cross_major_refusal(
+    checkout_major: int, recorded_version: object, *, v2_origin: bool
+) -> str | None:
+    """Refusal text when a checkout manages another major's install, or None."""
+    recorded_major = _recorded_major(recorded_version)
+    if recorded_major is None:
+        return (
+            "recorded deployment state identity is invalid; "
+            "refusing to manage this install"
+        )
+    if recorded_major == checkout_major or v2_origin:
+        return None
+    if checkout_major == 3 and recorded_major == 2:
+        return (
+            "a v3 operator refuses to manage a v2 install unless an "
+            "ADR-025 conversion is journaled"
+        )
+    return (
+        f"this operator (major {checkout_major}) refuses to manage a "
+        f"v{recorded_major} install without a journaled ADR-025 conversion"
+    )
+
+
+def journal_records_v2_origin_for_install(backup_dir, install_id: str) -> bool:
+    """True when any journal under ``backup_dir`` records this install's v2 origin.
+
+    Used for installs whose own config (and therefore backup directory) is
+    not the operator config at hand, such as topology-migration sources.
+    Malformed or foreign journals never grant a v2 origin (fail closed).
+    """
+    root = Path(backup_dir) / "engine-switch"
+    if root.is_symlink() or not root.is_dir():
+        return False
+    try:
+        entries = sorted(root.iterdir(), key=lambda entry: entry.name)
+    except OSError:
+        return False
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            journal = EngineJournalStore(backup_dir, entry.name).load_optional()
+        except ConfigError:
+            continue
+        if journal is None or journal["install_id"] != install_id:
+            continue
+        prior = journal.get("prior")
+        version = prior.get("version") if isinstance(prior, dict) else None
+        return _recorded_major(version) == 2
+    return False
+
+
+def archive_stale_engine_journal(config, current_install_id: str) -> Path | None:
+    """Move another install's journal aside at reinstall commit time.
+
+    Installers call this just before saving the new state, once the new
+    install ID is minted: any primary journal recording a different install
+    ID belonged to the previous install of the same name and is kept beside
+    the new install's journal, never deleted. Returns the archive path, or
+    None when no stale journal exists. Detection in the switch/rollback
+    pair is read-only; physical archiving happens only here.
+    """
+    store = EngineJournalStore.for_config(config)
+    journal = store.load_optional()
+    if journal is None or journal["install_id"] == current_install_id:
+        return None
+    archive = store.root / f"{config.install_name}.{journal['install_id']}"
+    if archive.exists() or archive.is_symlink():
+        raise EngineJournalError(
+            "an archived engine journal already exists for that install"
+        )
+    os.replace(store.directory, archive)
+    _fsync_directory(store.root)
+    return archive
+
+
 def switch_in_progress(config) -> bool:
     """True while a switch is recorded that a state change would invalidate."""
     journal = journal_for_install(config)

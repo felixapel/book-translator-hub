@@ -768,14 +768,11 @@ class EngineSwitch:
         store = EngineJournalStore.for_config(config)
         previous = store.load_optional()
         if previous is not None and previous["install_id"] != state.install_id:
-            # A journal from an earlier install of the same name: keep it as
-            # evidence beside the new install's journal. Archive it before
-            # the fresh-v3 refusal below so a reinstall never loses it.
-            archive = store.root / f"{config.install_name}.{previous['install_id']}"
-            if archive.exists() or archive.is_symlink():
-                raise InstallError("an archived engine journal already exists for that install")
-            os.replace(store.directory, archive)
-            _fsync_directory(store.root)
+            # Stale-journal detection is read-only: a journal from an
+            # earlier install of the same name never applies to this one.
+            # Physical archiving happens at reinstall commit (see
+            # btctl_engine.archive_stale_engine_journal), never here, so
+            # every refusal below mutates nothing.
             previous = None
         if is_fresh_v3_install(config):
             raise InstallError(
@@ -936,24 +933,11 @@ class EngineSwitch:
         runtime = self._runtime(config)
         self._require_mountable(config)
         self.docker.require_available()
-        # Archive (never delete) a previous install's journal before the
-        # fresh-v3 refusal, mirroring _switch: after uninstall plus a v3
-        # reinstall the old journal is inert evidence, not a rollback path.
-        try:
-            current_state = runtime.load_state(config)
-        except Exception:
-            current_state = None
-        if current_state is not None:
-            stale_store = EngineJournalStore.for_config(config)
-            stale = stale_store.load_optional()
-            if stale is not None and stale["install_id"] != current_state.install_id:
-                archive = stale_store.root / f"{config.install_name}.{stale['install_id']}"
-                if archive.exists() or archive.is_symlink():
-                    raise InstallError(
-                        "an archived engine journal already exists for that install"
-                    )
-                os.replace(stale_store.directory, archive)
-                _fsync_directory(stale_store.root)
+        # Stale-journal detection is read-only here too: after uninstall
+        # plus a v3 reinstall the old journal was archived at reinstall
+        # commit, and any journal still at the primary path for another
+        # install never counts as this install's v2 origin (see
+        # is_fresh_v3_install), so the refusal below mutates nothing.
         if is_fresh_v3_install(config):
             raise InstallError(
                 "rollback-engine refuses a fresh v3 install without a v2-origin "

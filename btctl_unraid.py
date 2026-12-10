@@ -33,6 +33,7 @@ from btctl_compose import (
     _verify_private_network,
 )
 from btctl_auth import render_authentik_edge
+from btctl_engine import archive_stale_engine_journal
 from btctl_core import (
     ConfigError,
     DeploymentPlan,
@@ -548,6 +549,10 @@ class UnraidInstaller:
             state_store = StateStore(state_dir)
             if previous_state is not None:
                 state_store.archive(previous_state)
+            try:
+                archive_stale_engine_journal(config, install_id)
+            except ConfigError as exc:
+                raise InstallError(str(exc)) from exc
             state_store.save(state)
             state_committed = True
             attempt_store.remove()

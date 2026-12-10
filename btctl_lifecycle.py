@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Protocol
 
 from btctl_auth import render_authentik_edge
-from btctl_engine import switch_in_progress
+from btctl_engine import (
+    cross_major_refusal,
+    journal_records_v2_origin,
+    recorded_state,
+    switch_in_progress,
+)
 from btctl_compose import (
     ComposeAdopter,
     ComposeInstaller,
@@ -903,6 +908,35 @@ class LegacyUpgrade:
         self.health_timeout_seconds = health_timeout_seconds
 
     @staticmethod
+    def _refuse_cross_major(
+        config: InstallConfig, *, fresh_legacy_source: bool = False
+    ) -> None:
+        """Refuse a cross-major checkout before any migration mutation.
+
+        A recorded target state is checked against this checkout (a
+        journaled ADR-025 conversion is the only exception). With no
+        recorded state, ``upgrade`` still manages the exact v2.1.4 legacy
+        source, so a non-major-2 checkout is refused there as well: use a
+        major-2 checkout to upgrade, then convert with switch-engine.
+        """
+        checkout_major = config.identity.major_version
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                checkout_major,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+        elif fresh_legacy_source and checkout_major != 2:
+            refusal = cross_major_refusal(
+                checkout_major, "2.1.4", v2_origin=False
+            )
+        else:
+            return
+        if refusal:
+            raise InstallError(refusal)
+
+    @staticmethod
     def _legacy_values(values: dict[str, str]) -> tuple[str, Path]:
         name = values.get("BT_LEGACY_CONTAINER", "")
         raw_path = values.get("BT_LEGACY_DATA_DIR", "")
@@ -1396,6 +1430,7 @@ class LegacyUpgrade:
                 )
         if switch_in_progress(config):
             raise InstallError("legacy upgrade is refused while an engine switch is recorded; run rollback-engine first")
+        self._refuse_cross_major(config, fresh_legacy_source=True)
         store = StateStore(Path(config.state_dir))
         journal_store = MigrationJournalStore(Path(config.state_dir))
         name, legacy_data = self._legacy_values(values)
@@ -1662,6 +1697,7 @@ class LegacyUpgrade:
                 return self.rollback(config, plan, _operation_locked=True)
         if switch_in_progress(config):
             raise InstallError("legacy rollback is refused while an engine switch is recorded; run rollback-engine first")
+        self._refuse_cross_major(config)
         journal_store = MigrationJournalStore(Path(config.state_dir))
         journal = journal_store.load()
         store = StateStore(Path(config.state_dir))

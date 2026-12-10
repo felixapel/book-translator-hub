@@ -662,6 +662,22 @@ def is_lower_release_version(candidate: str, archived: str) -> bool:
     return key(candidate) < key(archived)
 
 
+def _release_major(version: object) -> int | None:
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        return None
+    return int(version.split(".", 1)[0])
+
+
+def is_v3_fix_forward_path(candidate: str, recorded: str) -> bool:
+    """True when the checkout or the recorded version is major 3.
+
+    The ADR-026 fix-forward reinstall guards (lower checkout version,
+    completed-state history equality) apply only on this path; a major-2
+    reinstall keeps its pre-existing behavior byte-for-byte.
+    """
+    return _release_major(candidate) == 3 or _release_major(recorded) == 3
+
+
 def stable_engine_for_version(version: str) -> str:
     """The ADR-026 stable engine for one validated release major version."""
     if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):

@@ -32,7 +32,12 @@ from btctl_core import (
     _fsync_directory,
     read_private_text,
 )
-from btctl_engine import switch_in_progress
+from btctl_engine import (
+    cross_major_refusal,
+    journal_records_v2_origin,
+    recorded_state,
+    switch_in_progress,
+)
 from btctl_unraid import (
     ContainerSpec,
     _environment_text,
@@ -125,6 +130,15 @@ class ProviderReconfigurer:
                 "reconfigure is refused while an engine switch is recorded; "
                 "run rollback-engine first"
             )
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                config.identity.major_version,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+            if refusal:
+                raise ConfigError(refusal)
         self.docker.require_available()
         paths = self._artifact_paths(config)
         if paths["journal"].exists() or paths["journal"].is_symlink():
