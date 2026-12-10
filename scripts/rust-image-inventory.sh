@@ -50,5 +50,5 @@ if [ "$actual" != "$expected" ]; then
     diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") >&2 || true
     exit 1
 fi
-inventory '/app/bth-candidate --version >/dev/null && nginx -v 2>&1 | grep -qx "nginx version: nginx/1.30.8"'
+inventory '/app/bth-candidate --version >/dev/null && nginx -v 2>&1 | grep -qx "nginx version: nginx/1.30.9"'
 echo "Rust image inventory: Python-free, /app allowlist and nginx pin OK"
