@@ -36,6 +36,40 @@ class ReferenceParity(unittest.TestCase):
         self.assertEqual(len(spawned), 1)
         self.assertIsNotNone(spawned[0].poll())
 
+    def test_exchange_honors_caller_socket_timeout(self):
+        import uuid
+
+        seen = {}
+
+        class FakeResponse:
+            status = 200
+
+            def read(self, _size):
+                return b'{}'
+
+            def getheader(self, name, default=None):
+                return str(uuid.uuid4()) if name == 'X-Request-ID' else (
+                    'application/json' if name == 'Content-Type' else default)
+
+        class FakeConnection:
+            def __init__(self, _host, _port, timeout=None):
+                seen['timeout'] = timeout
+
+            def request(self, *_args, **_kwargs):
+                pass
+
+            def getresponse(self):
+                return FakeResponse()
+
+            def close(self):
+                pass
+
+        with mock.patch.object(reference.http.client, 'HTTPConnection', FakeConnection):
+            reference.exchange(1, None, 'GET', '/ping')
+            self.assertEqual(seen['timeout'], 10)
+            reference.exchange(1, None, 'GET', '/ping', timeout=30)
+            self.assertEqual(seen['timeout'], 30)
+
     def test_normalization_preserves_incidental_fields_not_explicitly_allowed(self):
         value = {'request_id': 'a', 'elapsed_ms': 0, 'nested': {'request_id': 'literal'}}
         self.assertEqual(reference.normalize_json(value, 'a'), {

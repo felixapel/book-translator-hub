@@ -25,11 +25,19 @@ def concurrent_once(requests=16, delay_seconds=0.05):
         for cohort in ('cold', 'warm'):
             def translate(index):
                 start = time.monotonic()
+                # The client socket guard must outlast the reference
+                # engine's own upstream queue window (BT_UPSTREAM_QUEUE_TIMEOUT
+                # defaults to 15 s in the frozen translator): under runner
+                # load a queued request may legitimately wait that long for
+                # one of the two provider slots, and the engine — not this
+                # client — must be the side that answers first. The exact
+                # provider call count and peak-inflight assertions below
+                # are unaffected.
                 response = exchange(port, token, 'POST', '/translate', {
                     'text': f'Synthetic concurrent paragraph {index}.',
                     'source_lang': 'English', 'target_lang': 'Spanish',
                     'book_id': 'synthetic-calibration',
-                }, timing=True)
+                }, timing=True, timeout=30)
                 elapsed = (time.monotonic() - start) * 1000
                 if (response['status'] != 200 or
                         response['body']['cached'] is not (cohort == 'warm')):
