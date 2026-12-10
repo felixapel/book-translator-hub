@@ -961,7 +961,14 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("path: candidate", workflow)
         self.assertIn("python3 trusted/scripts/release_preflight.py", workflow)
         self.assertIn("timeout 60 git -C candidate fetch", workflow)
-        for job in ("backend", "frontend", "docker-smoke"):
+        for job in (
+            "backend",
+            "frontend",
+            "reference-parity",
+            "rust-candidate",
+            "rust-audit",
+            "docker-smoke",
+        ):
             self.assertRegex(
                 workflow,
                 rf"(?m)^  {re.escape(job)}:\n    needs: preflight$",
@@ -999,6 +1006,28 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             './scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"',
             './scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"',
             './scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"',
+            # ADR-026 step 3: the v3 tag gates mirror CI's Rust contracts.
+            "sh scripts/ci-reference-parity.sh",
+            "cargo fmt --all -- --check",
+            "cargo clippy --locked --workspace --all-targets -- -D warnings",
+            "cargo test --locked --workspace",
+            "cargo build --release --locked --workspace",
+            "sh scripts/ci-rust-candidate-smoke.sh",
+            "cargo install --locked cargo-audit --version 0.23.0",
+            "cargo audit --deny yanked",
+            "cargo build --locked --example differential",
+            "BT_REQUIRE_DIFFERENTIAL=1",
+            "-m unittest -v tests.parity.test_differential",
+            'docker build -f Dockerfile.rust --build-arg "BUILD_VERSION=$(tr -d \'\\n\' < VERSION)" --build-arg "BUILD_REVISION=$RELEASE_SHA" -t "$SMOKE_IMAGE-rust" .',
+            './scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"',
+            './scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"',
+            './scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"',
+            './scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"',
         ):
             self.assertIn(command, workflow)
         self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", workflow)
@@ -1027,8 +1056,9 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             self.assertIn(f"`{job}`", candidate)
             self.assertIn(f"\n  {job}:\n", workflow)
         self.assertIn("keep `VERSION` and the Python default unchanged", candidate)
-        self.assertIn("tag-triggered release workflow intentionally repeats the Python", candidate)
-        self.assertIn("exact-commit `main` CI", candidate)
+        normalized = " ".join(candidate.split())
+        self.assertIn("tag-triggered release workflow runs the full gate matrix", normalized)
+        self.assertIn("native Rust browser/session smoke", normalized)
         self.assertIn("frozen v2.5.3 rehearsal", candidate)
 
     def test_topology_rehearsal_keeps_fixture_data_and_rollback_separate(self):
@@ -1095,12 +1125,62 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                 policy["release_yml_sha256"],
             )
 
-    def test_current_release_workflow_lacks_required_v3_jobs(self):
-        # Step 2 of ADR-026 intentionally fails v3 tags closed until the
-        # step-3 workflow change defines every required v3 job.
+    def test_current_release_workflow_defines_required_v3_jobs(self):
+        # Step 3 of ADR-026 defines every required v3 job in the tagged
+        # tree's workflow, so the step-2 preflight job-set check passes
+        # against the real file.
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
         for job in ("reference-parity", "rust-candidate", "rust-audit"):
-            self.assertNotRegex(workflow, rf"(?m)^  {re.escape(job)}:\s*$")
+            self.assertRegex(workflow, rf"(?m)^  {re.escape(job)}:\s*$")
+
+    def test_step2_v3_jobset_check_passes_against_the_real_release_workflow(self):
+        module = _load_preflight_module()
+        jobs = module._workflow_jobs(GITEA_RELEASE.read_text(encoding="utf-8"))
+        missing = [job for job in module.REQUIRED_V3_JOBS if job not in jobs]
+        self.assertEqual(missing, [])
+        self.assertEqual(tuple(module.REQUIRED_V3_JOBS), REQUIRED_V3_JOBS)
+
+    def test_release_rust_gates_assert_engine_and_tag_identity_never_major(self):
+        workflow = GITEA_RELEASE.read_text(encoding="utf-8")
+        for token in (
+            'io.book-translator.engine',
+            'org.opencontainers.image.version',
+            'org.opencontainers.image.revision',
+            'RELEASE_TAG: ${{ gitea.ref_name }}',
+            'RELEASE_SHA: ${{ gitea.sha }}',
+            '"${RELEASE_TAG#v}"',
+        ):
+            self.assertIn(token, workflow)
+        # Every tag cut from main runs the full matrix, so the gates must
+        # never require major version 3 (inactive v2.5.* tags included).
+        self.assertNotRegex(
+            workflow, r"(?im)^[^\n]*\bmajor\b[^\n]*\b3\b|==.?3\.|[\"']v?3\.|= \"3")
+        self.assertNotIn("needs.python", workflow)
+        self.assertNotIn("needs.preflight.outputs", workflow)
+
+    def test_release_docker_smoke_rust_gates_stay_ordered(self):
+        workflow = GITEA_RELEASE.read_text(encoding="utf-8")
+        job = workflow.split("\n  docker-smoke:\n", 1)[1]
+        steps = (
+            "Run the Python-vs-Rust differential check on the pinned reference interpreter",
+            "Build image",
+            "Exercise legacy and bt-admin image commands",
+            "Build the Python-free Rust runtime image",
+            "Assert the Rust image identity matches the tag",
+            "Check the Rust image inventory",
+            "Exercise the Rust image roles",
+            "Exercise the Rust image Community Applications profile",
+            "Exercise the Rust image universal hub",
+            "Exercise the Rust image native browser session",
+            "Exercise the Rust image bt-admin commands",
+            "Rehearse the split engine switch and rollback",
+            "Rehearse the hub engine switch and rollback",
+            "Rehearse the Community Applications digest rollback",
+            "Remove the run-scoped Rust smoke image",
+            "Remove the run-scoped smoke image",
+        )
+        positions = [job.index(f"- name: {step}") for step in steps]
+        self.assertEqual(positions, sorted(positions))
 
     def test_release_is_source_only_and_requires_no_secrets(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")

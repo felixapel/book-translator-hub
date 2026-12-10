@@ -218,6 +218,7 @@ class CIContractTests(unittest.TestCase):
     def test_both_ci_workflows_run_m6a_smoke_gates(self):
         gates = (
             './scripts/rust-image-inventory.sh',
+            './scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"',
             './scripts/engine-switch-smoke.sh',
             './scripts/hub-engine-switch-smoke.sh',
             './scripts/ca-digest-rollback-smoke.sh',
@@ -235,6 +236,7 @@ class CIContractTests(unittest.TestCase):
             'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"',
             'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"',
             'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"',
             'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"',
         )
         for workflow in (GITHUB_CI, GITEA_CI):
@@ -290,6 +292,60 @@ class CIContractTests(unittest.TestCase):
                 self.assertNotRegex(block, r"(?m)^\s*if:")
         # Both providers run the identical gate.
         self.assertEqual(blocks[0], blocks[1])
+
+    def test_native_rust_browser_smoke_is_rust_only_and_pins_the_reader_session(self):
+        # ADR-026 §2 minimum: Chromium over the Rust image's retained proxy,
+        # reader-session POST /bt-api/session, HttpOnly __Host-bt-session
+        # absent from document.cookie, fresh cookie after the proof clears.
+        script = ROOT / "scripts" / "rust-browser-smoke.sh"
+        driver = ROOT / "tests" / "integration" / "rust_browser_smoke.cjs"
+        fixture = ROOT / "tests" / "integration" / "rust_browser_fixture.py"
+        for path in (script, driver, fixture):
+            self.assertTrue(path.is_file(), path)
+        script_text = script.read_text()
+        for token in (
+            'io.book-translator.engine',
+            "rust browser smoke requires the rust engine",
+            "exit 64",
+            "FIXTURE_IMAGE must name a Python fixture image for the rust engine",
+            "rust_browser_smoke.cjs",
+            "BT_AUTH_MODE=reader_session",
+            "BT_BROWSER_AUTH_MODE=reader_session",
+            "BT_TRUSTED_PROXY_HOST",
+            "--cap-drop ALL",
+            "--read-only",
+            "no-new-privileges:true",
+            '-p "127.0.0.1:${EDGE_PORT}:8443"',
+        ):
+            self.assertIn(token, script_text)
+        # The API/proxy roles must launch the Rust image's own entrypoint:
+        # only the fixture and TLS-edge runs may override --entrypoint.
+        for container in ("API_CONTAINER", "PROXY_CONTAINER"):
+            segment = script_text.split(f'--name "${container}"', 1)[1]
+            segment = segment.split("\ndocker run", 1)[0]
+            self.assertNotIn("--entrypoint", segment, container)
+        driver_text = driver.read_text()
+        for token in (
+            "__Host-bt-session",
+            "httpOnly",
+            "document.cookie",
+            "clearCookies",
+            "/bt-api/session",
+            "ignoreHTTPSErrors",
+        ):
+            self.assertIn(token, driver_text)
+        # The browser driver must never launch the Python fixture entrypoint
+        # the edge-trust driver uses; the Rust image runs its own entrypoint.
+        self.assertNotIn("edge_trust_smoke.py", driver_text)
+        self.assertNotIn("--entrypoint", driver_text)
+        command = (
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh '
+            '"$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"'
+        )
+        for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
+            with self.subTest(workflow=workflow):
+                self.assertIn(command, workflow.read_text())
+        self.assertNotIn("edge-trust-smoke.sh \"$SMOKE_IMAGE-rust\"", GITHUB_CI.read_text())
 
     def test_docker_smoke_exercises_the_built_proxy_path(self):
         self.assertIn("./scripts/container-smoke.sh", self.workflow)
