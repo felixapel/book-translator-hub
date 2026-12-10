@@ -6,6 +6,9 @@ without contacting either Gitea or GitHub.
 """
 from __future__ import annotations
 
+import datetime
+import hashlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -21,37 +24,111 @@ GITEA_RELEASE = ROOT / ".gitea" / "workflows" / "release.yml"
 GITEA_CI = ROOT / ".gitea" / "workflows" / "ci.yml"
 GITHUB_RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 GITHUB_CI = ROOT / ".github" / "workflows" / "ci.yml"
-VERSION = "2.1.4"
+POLICY_FILE = ROOT / "docs" / "maintainers" / "maintenance-policy.json"
+VERSION = "2.5.4"
 TAG = f"v{VERSION}"
+TODAYS_RELEASE_JOBS = ("preflight", "backend", "frontend", "docker-smoke")
+REQUIRED_V3_JOBS = (
+    "backend",
+    "frontend",
+    "reference-parity",
+    "rust-candidate",
+    "rust-audit",
+    "docker-smoke",
+)
+_POLICY_ABSENT = object()
+
+
+def _load_preflight_module():
+    spec = importlib.util.spec_from_file_location("release_preflight", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def surfaces_for(version: str) -> dict[str, str]:
+    return {
+        "version_file": version,
+        "package": version,
+        "lock": version,
+        "lock_root": version,
+        "ui": version,
+        "overlay_css": version,
+        "overlay_js": version,
+        "changelog": version,
+        "unreleased": "",
+    }
+
+
+def policy_for(**overrides) -> dict:
+    policy = {
+        "branch": "maintenance/v2.5",
+        "family": "v2.5",
+        "origin_commit": "d" * 40,
+        "window_end": None,
+        "release_yml_sha256": "0" * 64,
+        "state": "inactive",
+    }
+    policy.update(overrides)
+    return policy
+
+
+def commit_policy_on_main(fixture, text: str) -> str:
+    fixture._git("switch", "main")
+    policy_path = (
+        fixture.repo / "docs" / "maintainers" / "maintenance-policy.json"
+    )
+    policy_path.parent.mkdir(parents=True, exist_ok=True)
+    policy_path.write_text(text)
+    fixture._git("add", "docs/maintainers/maintenance-policy.json")
+    fixture._git("commit", "-m", "maintenance policy")
+    return fixture._git("rev-parse", "HEAD").stdout.strip()
 
 
 class ReleaseRepository:
-    """A disposable repository and bare public mirror for preflight tests."""
+    """A disposable repository and bare public mirror for preflight tests.
 
-    def __init__(self, root: Path, versions: dict[str, str] | None = None):
+    ``jobs`` is the job set written to the fixture tree's
+    ``.gitea/workflows/release.yml``; ``False`` omits the file entirely.
+    ``policy`` defaults to an absent policy file (which also counts as
+    ``inactive``); pass a dict for JSON or a string for raw file text.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        versions: dict[str, str] | None = None,
+        *,
+        version: str | None = None,
+        jobs=None,
+        policy=_POLICY_ABSENT,
+    ):
+        self.version = version or VERSION
+        self.tag = f"v{self.version}"
         self.repo = root / "source"
         self.mirror = root / "mirror.git"
         self.repo.mkdir()
         self._git("init", "-b", "main")
         self._git("config", "user.name", "Release Contract Test")
         self._git("config", "user.email", "release-contract@example.invalid")
-        values = {
-            "version_file": VERSION,
-            "package": VERSION,
-            "lock": VERSION,
-            "lock_root": VERSION,
-            "ui": VERSION,
-            "overlay_css": VERSION,
-            "overlay_js": VERSION,
-            "changelog": VERSION,
-            "unreleased": "",
-        }
+        values = surfaces_for(self.version)
         values.update(versions or {})
         self.write_version_surfaces(values)
+        self.write_release_workflow(
+            TODAYS_RELEASE_JOBS if jobs is None else jobs
+        )
+        if policy is not _POLICY_ABSENT:
+            policy_path = (
+                self.repo / "docs" / "maintainers" / "maintenance-policy.json"
+            )
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text(
+                policy if isinstance(policy, str) else json.dumps(policy)
+            )
         self._git("add", ".")
         self._git("commit", "-m", "release fixture")
         self.sha = self._git("rev-parse", "HEAD").stdout.strip()
-        self._git("tag", "-a", TAG, "-m", TAG)
+        self._git("tag", "-a", self.tag, "-m", self.tag)
         subprocess.run(
             ["git", "init", "--bare", str(self.mirror)],
             check=True,
@@ -59,7 +136,7 @@ class ReleaseRepository:
             text=True,
         )
         self._git("remote", "add", "mirror", str(self.mirror))
-        self._git("push", "mirror", "main", TAG)
+        self._git("push", "mirror", "main", self.tag)
 
     def _git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -98,6 +175,19 @@ class ReleaseRepository:
             "# Changelog\n\n## [Unreleased]\n\n"
             f"{values['unreleased']}"
             f"## [{values['changelog']}] - 2026-07-12\n"
+        )
+
+    def write_release_workflow(self, jobs) -> None:
+        workflow = self.repo / ".gitea" / "workflows" / "release.yml"
+        if jobs is False:
+            workflow.unlink(missing_ok=True)
+            return
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        blocks = "".join(
+            f"  {job}:\n    runs-on: ubuntu-latest\n" for job in jobs
+        )
+        workflow.write_text(
+            'name: Release\non:\n  push:\n    tags: ["v*"]\njobs:\n' + blocks
         )
 
     def preflight(
@@ -154,6 +244,8 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertEqual(payload["tag"], TAG)
         self.assertEqual(payload["sha"], fixture.sha)
         self.assertEqual(payload["mirror_sha"], fixture.sha)
+        self.assertEqual(payload["route"], "v2.5-main")
+        self.assertEqual(payload["policy_state"], "inactive")
 
     def test_rejects_non_semver_tag_before_git_ref_interpretation(self):
         fixture = self.fixture()
@@ -285,6 +377,516 @@ class ReleasePreflightTests(unittest.TestCase):
         result = fixture.preflight()
 
         self.assert_failed(result, "mirror tag object")
+
+
+class ReleaseFamilyRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def assert_failed(self, result, fragment: str):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def fixture(self, **kwargs) -> ReleaseRepository:
+        return ReleaseRepository(Path(self.tempdir.name), **kwargs)
+
+    def test_prerelease_versions_and_tags_are_rejected(self):
+        for version in (
+            "2.5.4-rc.1",
+            "2.5.4-alpha.1",
+            "2.5.4-1",
+            "3.0.0-rc.1",
+            "3.0.0-beta.2",
+        ):
+            with self.subTest(version=version):
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = ReleaseRepository(
+                        Path(directory), version=version
+                    )
+                    result = fixture.preflight(tag=f"v{version}")
+                self.assert_failed(result, "prerelease")
+
+    def test_unknown_families_are_rejected(self):
+        for version in ("2.6.0", "2.4.0", "2.1.4", "4.0.0", "1.0.0", "0.9.9"):
+            with self.subTest(version=version):
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = ReleaseRepository(
+                        Path(directory), version=version
+                    )
+                    result = fixture.preflight(tag=f"v{version}")
+                self.assert_failed(result, "unsupported release family")
+
+    def test_v3_with_every_required_job_passes(self):
+        fixture = self.fixture(
+            version="3.0.0", jobs=("preflight",) + REQUIRED_V3_JOBS
+        )
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["route"], "v3-main")
+        self.assertEqual(payload["policy_state"], "inactive")
+
+    def test_v3_with_inactive_policy_passes(self):
+        fixture = self.fixture(
+            version="3.0.0",
+            jobs=("preflight",) + REQUIRED_V3_JOBS,
+            policy=policy_for(),
+        )
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["route"], "v3-main")
+
+    def test_v3_missing_each_required_job_fails(self):
+        for missing in REQUIRED_V3_JOBS:
+            with self.subTest(missing=missing):
+                jobs = tuple(
+                    job
+                    for job in ("preflight",) + REQUIRED_V3_JOBS
+                    if job != missing
+                )
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = ReleaseRepository(
+                        Path(directory), version="3.0.0", jobs=jobs
+                    )
+                    result = fixture.preflight(tag="v3.0.0")
+                self.assert_failed(result, "missing required jobs")
+                self.assertIn(missing, result.stderr)
+
+    def test_v3_with_todays_release_jobs_fails_closed(self):
+        fixture = self.fixture(version="3.0.0", jobs=TODAYS_RELEASE_JOBS)
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assert_failed(result, "missing required jobs")
+        for job in ("reference-parity", "rust-candidate", "rust-audit"):
+            self.assertIn(job, result.stderr)
+
+    def test_v3_without_release_workflow_fails_closed(self):
+        fixture = self.fixture(version="3.0.0", jobs=False)
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assert_failed(result, "required v3 jobs")
+
+    def test_v3_tag_outside_main_fails(self):
+        fixture = self.fixture(
+            version="3.0.0", jobs=("preflight",) + REQUIRED_V3_JOBS
+        )
+        fixture._git("switch", "-c", "unmerged")
+        (fixture.repo / "unmerged.txt").write_text("not on main\n")
+        fixture._git("add", "unmerged.txt")
+        fixture._git("commit", "-m", "unmerged release")
+        fixture.sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+        fixture._git("tag", "-f", "-a", "v3.0.0", "-m", "v3.0.0")
+        fixture._git("push", "--force", "mirror", "v3.0.0")
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assert_failed(result, "not reachable from")
+
+    def test_v25_missing_and_inactive_policy_pass_on_main(self):
+        cases = {
+            "missing": {},
+            "inactive": {"policy": policy_for(window_end="2000-01-01")},
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(policy=name):
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = ReleaseRepository(Path(directory), **kwargs)
+                    result = fixture.preflight()
+                self.assertEqual(
+                    result.returncode, 0, result.stdout + result.stderr
+                )
+                payload = json.loads(result.stdout)
+                self.assertEqual(payload["route"], "v2.5-main")
+                self.assertEqual(payload["policy_state"], "inactive")
+
+    def test_real_current_state_shape_passes(self):
+        fixture = self.fixture(
+            version="2.5.3",
+            policy={
+                "branch": "maintenance/v2.5",
+                "family": "v2.5",
+                "origin_commit": "ddcaa33fe59b3e2785658202a48a308776c4b0d0",
+                "release_yml_sha256": "c0d1e4a68e92062e1fba1894b8bbe47016f1a66bff765c85259a66e624b641d2",
+                "state": "inactive",
+            },
+        )
+
+        result = fixture.preflight(tag="v2.5.3")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout)["route"], "v2.5-main"
+        )
+
+
+def maintenance_scenario(
+    root: Path,
+    *,
+    candidate: str = "2.5.4",
+    window_end: str = "2999-12-31",
+    policy_overrides: dict | None = None,
+    candidate_pin_drift: bool = False,
+    drop_candidate_workflow: bool = False,
+    extra_mirror_patches: tuple[int, ...] = (),
+    candidate_on_main: bool = False,
+) -> ReleaseRepository:
+    fixture = ReleaseRepository(root, version="2.5.3")
+    origin = fixture.sha
+    pin = hashlib.sha256(
+        (fixture.repo / ".gitea" / "workflows" / "release.yml").read_bytes()
+    ).hexdigest()
+    policy = {
+        "branch": "maintenance/v2.5",
+        "family": "v2.5",
+        "origin_commit": origin,
+        "window_end": window_end,
+        "release_yml_sha256": pin,
+        "state": "active",
+    }
+    policy.update(policy_overrides or {})
+    candidate_tag = f"v{candidate}"
+    if candidate_on_main:
+        fixture.write_version_surfaces(surfaces_for(candidate))
+        fixture._git("add", ".")
+        fixture._git("commit", "-m", "main candidate")
+        candidate_sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+        fixture._git("tag", "-a", candidate_tag, "-m", candidate_tag)
+        fixture._git("push", "mirror", candidate_tag)
+        commit_policy_on_main(fixture, json.dumps(policy))
+    else:
+        commit_policy_on_main(fixture, json.dumps(policy))
+        fixture._git("switch", "-c", "maintenance/v2.5", origin)
+        fixture.write_version_surfaces(surfaces_for(candidate))
+        workflow = fixture.repo / ".gitea" / "workflows" / "release.yml"
+        if drop_candidate_workflow:
+            workflow.unlink()
+        elif candidate_pin_drift:
+            workflow.write_text(workflow.read_text() + "# drift\n")
+        fixture._git("add", "-A")
+        fixture._git("commit", "-m", "maintenance candidate")
+        candidate_sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+        fixture._git("tag", "-a", candidate_tag, "-m", candidate_tag)
+        fixture._git("push", "mirror", candidate_tag)
+        fixture._git(
+            "update-ref",
+            "refs/remotes/origin/maintenance/v2.5",
+            candidate_sha,
+        )
+    for patch in extra_mirror_patches:
+        extra_tag = f"v2.5.{patch}"
+        fixture._git("tag", "-a", extra_tag, "-m", extra_tag, origin)
+        fixture._git("push", "mirror", extra_tag)
+    fixture.sha = candidate_sha
+    fixture.tag = candidate_tag
+    fixture.version = candidate
+    fixture.origin_sha = origin
+    fixture._git("checkout", "--detach", candidate_sha)
+    return fixture
+
+
+class MaintenancePolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def assert_failed(self, result, fragment: str):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def scenario(self, **kwargs) -> ReleaseRepository:
+        return maintenance_scenario(Path(self.tempdir.name), **kwargs)
+
+    def test_malformed_policy_files_fail_closed_for_v25(self):
+        def without(key, value=None):
+            policy = dict(value if value is not None else policy_for())
+            del policy[key]
+            return json.dumps(policy)
+
+        def active(**overrides):
+            policy = policy_for(
+                state="active",
+                window_end="2999-12-31",
+                origin_commit="d" * 40,
+                release_yml_sha256="0" * 64,
+            )
+            policy.update(overrides)
+            return json.dumps(policy)
+
+        def active_without(key):
+            policy = policy_for(
+                state="active",
+                window_end="2999-12-31",
+                origin_commit="d" * 40,
+                release_yml_sha256="0" * 64,
+            )
+            del policy[key]
+            return json.dumps(policy)
+
+        cases = {
+            "not json": "{oops",
+            "json array": "[]",
+            "missing state": without("state"),
+            "missing branch": without("branch"),
+            "missing family": without("family"),
+            "extra key": json.dumps(policy_for(extra="nope")),
+            "bad state": json.dumps(policy_for(state="enabled")),
+            "state null": json.dumps(policy_for(state=None)),
+            "branch null": json.dumps(policy_for(branch=None)),
+            "family null": json.dumps(policy_for(family=None)),
+            "branch wrong type": json.dumps(policy_for(branch=123)),
+            "wrong branch": json.dumps(
+                policy_for(branch="maintenance/v2.6")
+            ),
+            "wrong family": json.dumps(policy_for(family="v2.6")),
+            "family without v": json.dumps(policy_for(family="2.5")),
+            "active without origin": active_without("origin_commit"),
+            "active origin null": active(origin_commit=None),
+            "active bad origin": active(origin_commit="xyz"),
+            "active without window": active_without("window_end"),
+            "active window null": active(window_end=None),
+            "active window wrong format": active(window_end="2026/01/01"),
+            "active window invalid date": active(window_end="2026-13-40"),
+            "active without pin": active_without("release_yml_sha256"),
+            "active pin null": active(release_yml_sha256=None),
+            "active bad pin format": active(release_yml_sha256="zz"),
+            "active next_patch string": active(next_patch="soon"),
+            "active next_patch bool": active(next_patch=True),
+            "active next_patch negative": active(next_patch=-1),
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = ReleaseRepository(Path(directory))
+                    commit_policy_on_main(fixture, text)
+                    fixture._git("checkout", "--detach", fixture.sha)
+                    result = fixture.preflight()
+                self.assert_failed(result, "maintenance policy")
+
+    def test_inactive_policy_ignores_optional_fields(self):
+        fixture = ReleaseRepository(Path(self.tempdir.name))
+        commit_policy_on_main(
+            fixture,
+            json.dumps(
+                {
+                    "state": "inactive",
+                    "branch": "maintenance/v2.5",
+                    "family": "v2.5",
+                    "origin_commit": "xyz",
+                    "window_end": "whenever",
+                    "release_yml_sha256": 123,
+                    "next_patch": "soon",
+                }
+            ),
+        )
+        fixture._git("checkout", "--detach", fixture.sha)
+
+        result = fixture.preflight()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["route"], "v2.5-main")
+
+    def test_malformed_policy_also_blocks_v3(self):
+        fixture = ReleaseRepository(
+            Path(self.tempdir.name),
+            version="3.0.0",
+            jobs=("preflight",) + REQUIRED_V3_JOBS,
+            policy="{oops",
+        )
+
+        result = fixture.preflight(tag="v3.0.0")
+
+        self.assert_failed(result, "maintenance policy")
+
+    def test_active_maintenance_release_passes(self):
+        fixture = self.scenario()
+
+        result = fixture.preflight()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["route"], "v2.5-maintenance")
+        self.assertEqual(payload["policy_state"], "active")
+
+    def test_active_window_expired_fails(self):
+        fixture = self.scenario(window_end="2000-01-01")
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "window expired")
+
+    def test_active_window_boundaries_with_injected_today(self):
+        fixture = self.scenario(window_end="2026-06-15")
+        module = _load_preflight_module()
+        cases = (
+            (datetime.date(2026, 6, 14), True),
+            (datetime.date(2026, 6, 15), True),
+            (datetime.date(2026, 6, 16), False),
+        )
+        for today, passes in cases:
+            with self.subTest(today=today.isoformat(), passes=passes):
+                if passes:
+                    result = module.verify_release(
+                        fixture.repo,
+                        "v2.5.4",
+                        fixture.sha,
+                        "refs/heads/main",
+                        str(fixture.mirror),
+                        today=today,
+                    )
+                    self.assertEqual(result["route"], "v2.5-maintenance")
+                else:
+                    with self.assertRaises(module.PreflightError) as caught:
+                        module.verify_release(
+                            fixture.repo,
+                            "v2.5.4",
+                            fixture.sha,
+                            "refs/heads/main",
+                            str(fixture.mirror),
+                            today=today,
+                        )
+                    self.assertIn("window expired", str(caught.exception))
+
+    def test_active_pin_must_match_origin_tree(self):
+        fixture = self.scenario(
+            policy_overrides={"release_yml_sha256": "0" * 64}
+        )
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "pin")
+        self.assertIn("origin", result.stderr)
+
+    def test_active_candidate_release_yml_drift_fails(self):
+        fixture = self.scenario(candidate_pin_drift=True)
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "pin")
+        self.assertIn("candidate", result.stderr)
+
+    def test_active_missing_candidate_release_yml_fails(self):
+        fixture = self.scenario(drop_candidate_workflow=True)
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "release.yml")
+        self.assertIn("candidate", result.stderr)
+
+    def test_active_unknown_origin_commit_fails(self):
+        fixture = self.scenario(
+            policy_overrides={"origin_commit": "f" * 40}
+        )
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "origin")
+
+    def test_active_release_on_main_fails(self):
+        fixture = self.scenario(candidate_on_main=True)
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "maintenance line")
+
+    def test_active_release_unrelated_to_origin_fails(self):
+        fixture = self.scenario()
+        fixture._git("switch", "--orphan", "maintenance-alt")
+        fixture.write_version_surfaces(surfaces_for("2.5.4"))
+        fixture.write_release_workflow(TODAYS_RELEASE_JOBS)
+        fixture._git("add", "-A")
+        fixture._git("commit", "-m", "orphan candidate")
+        fixture.sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+        fixture._git("tag", "-f", "-a", "v2.5.4", "-m", "v2.5.4")
+        fixture._git("push", "--force", "mirror", "v2.5.4")
+        fixture._git("checkout", "--detach", fixture.sha)
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "maintenance origin")
+
+    def test_active_release_not_on_local_maintenance_tip_fails(self):
+        fixture = self.scenario()
+        fixture._git(
+            "update-ref",
+            "refs/remotes/origin/maintenance/v2.5",
+            fixture.origin_sha,
+        )
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "maintenance branch")
+
+    def test_active_missing_maintenance_ref_fails(self):
+        fixture = self.scenario()
+        fixture._git(
+            "update-ref",
+            "-d",
+            "refs/remotes/origin/maintenance/v2.5",
+        )
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "maintenance branch")
+
+    def test_active_next_patch_override_allows_skip(self):
+        fixture = self.scenario(
+            candidate="2.5.6", policy_overrides={"next_patch": 6}
+        )
+
+        result = fixture.preflight(tag="v2.5.6")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout)["route"], "v2.5-maintenance"
+        )
+
+    def test_active_next_patch_override_mismatch_fails(self):
+        fixture = self.scenario(policy_overrides={"next_patch": 9})
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "next patch")
+
+    def test_active_next_patch_gap_fails(self):
+        fixture = self.scenario(extra_mirror_patches=(5,))
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "next patch")
+
+    def test_active_next_patch_jump_fails(self):
+        fixture = self.scenario(candidate="2.5.6")
+
+        result = fixture.preflight(tag="v2.5.6")
+
+        self.assert_failed(result, "next patch")
+
+    def test_active_next_patch_without_mirrored_base_fails(self):
+        fixture = self.scenario()
+        fixture._git(
+            "--git-dir",
+            str(fixture.mirror),
+            "update-ref",
+            "-d",
+            "refs/tags/v2.5.3",
+        )
+
+        result = fixture.preflight()
+
+        self.assert_failed(result, "next patch")
 
 
 class ReleaseWorkflowContractTests(unittest.TestCase):
@@ -451,6 +1053,54 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("sh scripts/ci-docker-names.sh", workflow)
         self.assertNotIn("bt-release-smoke-${{ gitea.run_id }}", workflow)
         self.assertNotIn("bt-release-audit:${{ gitea.run_id }}", workflow)
+
+    def test_shipped_maintenance_policy_is_inactive_and_well_formed(self):
+        policy = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(policy),
+            {
+                "branch",
+                "family",
+                "origin_commit",
+                "release_yml_sha256",
+                "state",
+            },
+        )
+        self.assertEqual(policy["branch"], "maintenance/v2.5")
+        self.assertEqual(policy["family"], "v2.5")
+        self.assertEqual(policy["state"], "inactive")
+        self.assertNotIn("window_end", policy)
+        self.assertNotIn("next_patch", policy)
+        self.assertEqual(
+            policy["origin_commit"],
+            "ddcaa33fe59b3e2785658202a48a308776c4b0d0",
+        )
+        self.assertRegex(policy["release_yml_sha256"], r"^[0-9a-f]{64}$")
+        # In a full checkout the pin must hash the origin tree's workflow;
+        # shallow CI checkouts may not carry the origin commit object.
+        shown = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(ROOT),
+                "show",
+                f"{policy['origin_commit']}:.gitea/workflows/release.yml",
+            ],
+            check=False,
+            capture_output=True,
+        )
+        if shown.returncode == 0:
+            self.assertEqual(
+                hashlib.sha256(shown.stdout).hexdigest(),
+                policy["release_yml_sha256"],
+            )
+
+    def test_current_release_workflow_lacks_required_v3_jobs(self):
+        # Step 2 of ADR-026 intentionally fails v3 tags closed until the
+        # step-3 workflow change defines every required v3 job.
+        workflow = GITEA_RELEASE.read_text(encoding="utf-8")
+        for job in ("reference-parity", "rust-candidate", "rust-audit"):
+            self.assertNotRegex(workflow, rf"(?m)^  {re.escape(job)}:\s*$")
 
     def test_release_is_source_only_and_requires_no_secrets(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")

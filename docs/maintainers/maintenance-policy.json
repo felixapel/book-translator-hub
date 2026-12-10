@@ -1,0 +1,7 @@
+{
+  "state": "inactive",
+  "branch": "maintenance/v2.5",
+  "family": "v2.5",
+  "origin_commit": "ddcaa33fe59b3e2785658202a48a308776c4b0d0",
+  "release_yml_sha256": "c0d1e4a68e92062e1fba1894b8bbe47016f1a66bff765c85259a66e624b641d2"
+}
