@@ -1193,5 +1193,632 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("Provenance", workflow)
 
 
+def _rewrite_fixture_workflow(fixture, text, tag):
+    workflow = fixture.repo / ".gitea" / "workflows" / "release.yml"
+    workflow.parent.mkdir(parents=True, exist_ok=True)
+    workflow.write_text(text)
+    fixture._git("add", ".gitea/workflows/release.yml")
+    fixture._git("commit", "-m", "custom release workflow")
+    fixture.sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+    fixture._git("tag", "-f", "-a", tag, "-m", tag)
+    fixture._git("push", "--force", "mirror", tag)
+    fixture._git("checkout", "--detach", fixture.sha)
+
+
+class MalformedTagShapeTests(unittest.TestCase):
+    def test_malformed_tag_shapes_are_rejected_cleanly(self):
+        cases = [
+            ("v2.5.03", "valid SemVer"),
+            ("v3.01.0", "valid SemVer"),
+            ("V2.5.3", "valid SemVer"),
+            ("v3.0.0+build", "valid SemVer"),
+            ("v2.5.3+build", "valid SemVer"),
+            ("v2.5.3\n", "valid SemVer"),
+            ("v2.5.3 ", "valid SemVer"),
+            ("v2.5.3\t", "valid SemVer"),
+            ("v2.5.3\u200b", "valid SemVer"),
+            ("v\uff12.\uff15.\uff13", "valid SemVer"),
+            ("v2.5.3-01", "valid SemVer"),
+            ("v2.5.3-", "valid SemVer"),
+            ("v2.5.3-rc.1", "prerelease"),
+            ("v2.5.3rc1", "valid SemVer"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(Path(directory))
+            for tag, fragment in cases:
+                with self.subTest(tag=repr(tag)):
+                    result = fixture.preflight(tag=tag)
+                    self.assertEqual(
+                        result.returncode, 2, result.stdout + result.stderr
+                    )
+                    self.assertIn("release preflight rejected:", result.stderr)
+                    self.assertIn(fragment, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
+    def test_nul_and_overlong_tags_are_rejected_by_the_module(self):
+        module = _load_preflight_module()
+        tags = ("v2.5.3\x00", "v" + "2" * 5000 + ".5.3", "v2.5.3" + "x" * 200)
+        for tag in tags:
+            with self.subTest(tag=repr(tag[:24])):
+                with self.assertRaises(module.PreflightError):
+                    module.verify_release(
+                        Path("."),
+                        tag,
+                        "0" * 40,
+                        "refs/heads/main",
+                        "https://example.invalid/repo.git",
+                    )
+
+
+class CandidatePolicyIsolationTests(unittest.TestCase):
+    def _candidate_active_fixture(self, root, main_policy):
+        fixture = ReleaseRepository(root, version="2.5.3")
+        origin = fixture.sha
+        pin = hashlib.sha256(
+            (
+                fixture.repo / ".gitea" / "workflows" / "release.yml"
+            ).read_bytes()
+        ).hexdigest()
+        if main_policy is not None:
+            commit_policy_on_main(fixture, json.dumps(main_policy))
+        fixture._git("switch", "-c", "maintenance/v2.5", origin)
+        active = {
+            "branch": "maintenance/v2.5",
+            "family": "v2.5",
+            "origin_commit": origin,
+            "window_end": "2999-12-31",
+            "release_yml_sha256": pin,
+            "state": "active",
+        }
+        policy_path = (
+            fixture.repo / "docs" / "maintainers" / "maintenance-policy.json"
+        )
+        policy_path.parent.mkdir(parents=True, exist_ok=True)
+        policy_path.write_text(json.dumps(active))
+        fixture.write_version_surfaces(surfaces_for("2.5.4"))
+        fixture._git("add", "-A")
+        fixture._git("commit", "-m", "candidate active policy")
+        candidate_sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+        fixture._git("tag", "-a", "v2.5.4", "-m", "v2.5.4")
+        fixture._git("push", "mirror", "v2.5.4")
+        fixture._git(
+            "update-ref",
+            "refs/remotes/origin/maintenance/v2.5",
+            candidate_sha,
+        )
+        fixture.sha = candidate_sha
+        fixture._git("checkout", "--detach", candidate_sha)
+        return fixture
+
+    def test_candidate_active_policy_ignored_when_main_inactive_or_missing(self):
+        cases = {"inactive main": policy_for(), "missing main": None}
+        for name, main_policy in cases.items():
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as directory:
+                    fixture = self._candidate_active_fixture(
+                        Path(directory), main_policy
+                    )
+                    result = fixture.preflight(tag="v2.5.4")
+                self.assertEqual(
+                    result.returncode, 2, result.stdout + result.stderr
+                )
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(
+                    "not reachable from refs/heads/main", result.stderr
+                )
+
+    def test_local_maintenance_branch_ignored_for_remote_ref(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = maintenance_scenario(Path(directory))
+            fixture._git(
+                "update-ref",
+                "refs/heads/maintenance/v2.5",
+                fixture.sha,
+            )
+            fixture._git(
+                "update-ref",
+                "refs/remotes/origin/maintenance/v2.5",
+                fixture.origin_sha,
+            )
+            result = fixture.preflight()
+            self.assertEqual(
+                result.returncode, 2, result.stdout + result.stderr
+            )
+            self.assertIn("maintenance branch", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            fixture._git(
+                "update-ref",
+                "-d",
+                "refs/remotes/origin/maintenance/v2.5",
+            )
+            result = fixture.preflight()
+            self.assertEqual(
+                result.returncode, 2, result.stdout + result.stderr
+            )
+            self.assertIn("maintenance branch", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+
+class WorkflowJobScannerTests(unittest.TestCase):
+    def test_comments_and_blank_lines_between_jobs_do_not_stop_scan(self):
+        module = _load_preflight_module()
+        text = (
+            "jobs:\n"
+            "  backend:\n"
+            "\n"
+            "# a comment at column zero\n"
+            "  frontend:\n"
+            "    # an indented comment\n"
+            "\n"
+            "# another column-zero comment\n"
+            "  docker-smoke:\n"
+            "other-top-level:\n"
+            "  hidden:\n"
+        )
+        self.assertEqual(
+            module._workflow_jobs(text),
+            {"backend", "frontend", "docker-smoke"},
+        )
+
+    def test_job_named_only_in_a_comment_does_not_count(self):
+        module = _load_preflight_module()
+        text = (
+            "jobs:\n"
+            "# backend:\n"
+            "  # frontend:\n"
+            "  docker-smoke:\n"
+        )
+        jobs = module._workflow_jobs(text)
+        self.assertNotIn("backend", jobs)
+        self.assertNotIn("frontend", jobs)
+        self.assertIn("docker-smoke", jobs)
+
+    def test_quoted_job_keys_count_but_mismatched_quotes_do_not(self):
+        module = _load_preflight_module()
+        text = (
+            "jobs:\n"
+            '  "backend":\n'
+            "  'frontend':\n"
+            '  "docker-smoke\':\n'
+            "  plain:\n"
+        )
+        jobs = module._workflow_jobs(text)
+        self.assertIn("backend", jobs)
+        self.assertIn("frontend", jobs)
+        self.assertIn("plain", jobs)
+        self.assertNotIn("docker-smoke", jobs)
+
+    def test_scan_stops_at_next_top_level_key(self):
+        module = _load_preflight_module()
+        text = "jobs:\n  backend:\nother:\n  frontend:\n"
+        self.assertEqual(module._workflow_jobs(text), {"backend"})
+
+    def test_v3_workflow_with_comments_blanks_and_quoted_keys_passes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(
+                Path(directory),
+                version="3.0.0",
+                jobs=("preflight",) + REQUIRED_V3_JOBS,
+            )
+            blocks = []
+            for index, job in enumerate(REQUIRED_V3_JOBS):
+                if index == 2:
+                    blocks.append("\n# a column-zero comment\n")
+                if index == 4:
+                    blocks.append("\n")
+                if job == "rust-candidate":
+                    key = '"rust-candidate"'
+                elif job == "rust-audit":
+                    key = "'rust-audit'"
+                else:
+                    key = job
+                blocks.append(f"  {key}:\n    runs-on: ubuntu-latest\n")
+            text = (
+                'name: Release\non:\n  push:\n    tags: ["v*"]\njobs:\n'
+                + "".join(blocks)
+                + "# trailing column-zero comment\n"
+            )
+            _rewrite_fixture_workflow(fixture, text, "v3.0.0")
+            result = fixture.preflight(tag="v3.0.0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["route"], "v3-main")
+
+    def test_v3_job_named_only_in_a_comment_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(
+                Path(directory),
+                version="3.0.0",
+                jobs=("preflight",) + REQUIRED_V3_JOBS,
+            )
+            blocks = []
+            for job in REQUIRED_V3_JOBS:
+                if job == "rust-audit":
+                    blocks.append("# rust-audit:\n  # rust-audit:\n")
+                else:
+                    blocks.append(
+                        f"  {job}:\n    runs-on: ubuntu-latest\n\n"
+                    )
+            text = (
+                'name: Release\non:\n  push:\n    tags: ["v*"]\njobs:\n'
+                + "".join(blocks)
+            )
+            _rewrite_fixture_workflow(fixture, text, "v3.0.0")
+            result = fixture.preflight(tag="v3.0.0")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("missing required jobs", result.stderr)
+        self.assertIn("rust-audit", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
+class PreflightRobustnessTests(unittest.TestCase):
+    def test_policy_json_oversized_integer_is_a_clean_error(self):
+        module = _load_preflight_module()
+        raw = (
+            '{"branch": "maintenance/v2.5", "family": "v2.5", '
+            '"origin_commit": "' + "d" * 40 + '", "window_end": "2999-12-31", '
+            '"release_yml_sha256": "' + "0" * 64 + '", "state": "active", '
+            '"next_patch": ' + "1" * 5000 + "}"
+        ).encode()
+        with self.assertRaises(module.PreflightError) as caught:
+            module._parse_policy(raw)
+        self.assertIn("not valid JSON", str(caught.exception))
+
+    def test_policy_json_recursion_is_a_clean_error(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        with mock.patch.object(
+            module.json, "loads", side_effect=RecursionError("deep")
+        ):
+            with self.assertRaises(module.PreflightError) as caught:
+                module._parse_policy(b"{}")
+        self.assertIn("not valid JSON", str(caught.exception))
+
+    def test_read_json_oversized_integer_and_recursion_are_clean(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "package.json"
+            path.write_text('{"version": ' + "1" * 5000 + "}")
+            with self.assertRaises(module.PreflightError) as caught:
+                module._read_json(path, "package.json")
+            self.assertIn("not valid JSON", str(caught.exception))
+            with mock.patch.object(
+                module.json, "loads", side_effect=RecursionError("deep")
+            ):
+                with self.assertRaises(module.PreflightError):
+                    module._read_json(path, "package.json")
+
+    def test_mirror_patch_number_is_bounded_before_int(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        listing = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="a" * 40 + "\trefs/tags/v2.5." + "9" * 5000 + "\n",
+            stderr="",
+        )
+        with mock.patch.object(module, "_git", return_value=listing):
+            with self.assertRaises(module.PreflightError) as caught:
+                module._mirror_v25_patches(
+                    Path("."), "https://example.invalid/repo.git"
+                )
+        self.assertIn("patch", str(caught.exception))
+
+    def test_git_output_decoding_tolerates_invalid_utf8(self):
+        module = _load_preflight_module()
+        from unittest import mock
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            bindir = Path(directory)
+            fake_git = bindir / "git"
+            fake_git.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "sys.stdout.buffer.write(b'\\xff\\xfe\\n')\n"
+            )
+            fake_git.chmod(0o755)
+            path_value = str(bindir) + os.pathsep + os.environ["PATH"]
+            with mock.patch.dict(os.environ, {"PATH": path_value}):
+                result = module._git(
+                    Path("."), ["rev-parse", "HEAD"], label="fake git"
+                )
+        self.assertIn("\udcff", result.stdout)
+
+    def test_tree_blob_rejects_non_regular_file_modes(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        cases = (
+            ("120000", "blob"),
+            ("160000", "commit"),
+            ("040000", "tree"),
+        )
+        for mode, kind in cases:
+            with self.subTest(mode=mode, kind=kind):
+                listing = subprocess.CompletedProcess(
+                    args=[],
+                    returncode=0,
+                    stdout=f"{mode} {kind} " + "b" * 40 + "\tpath\x00",
+                    stderr="",
+                )
+                with mock.patch.object(module, "_git", return_value=listing):
+                    with self.assertRaises(module.PreflightError) as caught:
+                        module._tree_blob(
+                            Path("."), "a" * 40, "path", "label",
+                            max_bytes=1024,
+                        )
+                self.assertIn("not a regular file", str(caught.exception))
+
+    def test_tree_blob_rejects_entry_for_a_different_path(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        listing = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="100644 blob " + "b" * 40 + "\tother\x00",
+            stderr="",
+        )
+        with mock.patch.object(module, "_git", return_value=listing):
+            with self.assertRaises(module.PreflightError) as caught:
+                module._tree_blob(
+                    Path("."), "a" * 40, "path", "label", max_bytes=1024
+                )
+        self.assertIn("not a regular file", str(caught.exception))
+
+    def test_tree_blob_rejects_oversized_blob_before_reading_it(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        listing = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="100644 blob " + "b" * 40 + "\tpath\x00",
+            stderr="",
+        )
+        oversized = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="2049\n", stderr=""
+        )
+
+        def fake_git(repository, args, **kwargs):
+            if args[0] == "ls-tree":
+                return listing
+            return oversized
+
+        with mock.patch.object(module, "_git", side_effect=fake_git):
+            with mock.patch.object(module.subprocess, "run") as run:
+                with self.assertRaises(module.PreflightError) as caught:
+                    module._tree_blob(
+                        Path("."), "a" * 40, "path", "label", max_bytes=1024
+                    )
+        self.assertIn("maximum size", str(caught.exception))
+        run.assert_not_called()
+
+    def test_tree_blob_rejects_unparseable_blob_size(self):
+        module = _load_preflight_module()
+        from unittest import mock
+
+        listing = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="100644 blob " + "b" * 40 + "\tpath\x00",
+            stderr="",
+        )
+        bogus = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="bogus\n", stderr=""
+        )
+
+        def fake_git(repository, args, **kwargs):
+            if args[0] == "ls-tree":
+                return listing
+            return bogus
+
+        with mock.patch.object(module, "_git", side_effect=fake_git):
+            with self.assertRaises(module.PreflightError):
+                module._tree_blob(
+                    Path("."), "a" * 40, "path", "label", max_bytes=1024
+                )
+
+
+class TreeBlobIntegrationTests(unittest.TestCase):
+    def assert_failed(self, result, fragment):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_symlink_policy_is_rejected(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(Path(directory), version="2.5.3")
+            original_sha = fixture.sha
+            policy_path = (
+                fixture.repo
+                / "docs"
+                / "maintainers"
+                / "maintenance-policy.json"
+            )
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.symlink_to(os.path.join("..", "..", "VERSION"))
+            fixture._git("switch", "main")
+            fixture._git(
+                "add", "docs/maintainers/maintenance-policy.json"
+            )
+            fixture._git("commit", "-m", "symlink policy")
+            fixture._git("checkout", "--detach", original_sha)
+            result = fixture.preflight(tag="v2.5.3")
+        self.assert_failed(result, "not a regular file")
+        self.assertIn("maintenance policy", result.stderr)
+
+    def test_oversized_policy_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(Path(directory), version="2.5.3")
+            original_sha = fixture.sha
+            text = json.dumps(policy_for()) + " " * 70000
+            commit_policy_on_main(fixture, text)
+            fixture._git("checkout", "--detach", original_sha)
+            result = fixture.preflight(tag="v2.5.3")
+        self.assert_failed(result, "maximum size")
+        self.assertIn("maintenance policy", result.stderr)
+
+    def test_symlink_workflow_is_rejected_for_v3(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(
+                Path(directory),
+                version="3.0.0",
+                jobs=("preflight",) + REQUIRED_V3_JOBS,
+            )
+            workflow = (
+                fixture.repo / ".gitea" / "workflows" / "release.yml"
+            )
+            workflow.unlink()
+            workflow.symlink_to(os.path.join("..", "..", "VERSION"))
+            fixture._git("add", ".gitea/workflows/release.yml")
+            fixture._git("commit", "-m", "symlink workflow")
+            fixture.sha = fixture._git("rev-parse", "HEAD").stdout.strip()
+            fixture._git("tag", "-f", "-a", "v3.0.0", "-m", "v3.0.0")
+            fixture._git("push", "--force", "mirror", "v3.0.0")
+            fixture._git("checkout", "--detach", fixture.sha)
+            result = fixture.preflight(tag="v3.0.0")
+        self.assert_failed(result, "not a regular file")
+
+    def test_oversized_workflow_is_rejected_for_v3(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = ReleaseRepository(
+                Path(directory),
+                version="3.0.0",
+                jobs=("preflight",) + REQUIRED_V3_JOBS,
+            )
+            blocks = "".join(
+                f"  {job}:\n    runs-on: ubuntu-latest\n"
+                for job in REQUIRED_V3_JOBS
+            )
+            text = (
+                'name: Release\non:\n  push:\n    tags: ["v*"]\njobs:\n'
+                + blocks
+                + "#" + "x" * 1100000 + "\n"
+            )
+            _rewrite_fixture_workflow(fixture, text, "v3.0.0")
+            result = fixture.preflight(tag="v3.0.0")
+        self.assert_failed(result, "maximum size")
+
+
+class MirrorAndNextPatchTests(unittest.TestCase):
+    def assert_failed(self, result, fragment):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_mirror_regex_rejects_leading_zero_patches(self):
+        module = _load_preflight_module()
+        self.assertIsNone(
+            module.MIRROR_V25_RE.fullmatch("refs/tags/v2.5.04")
+        )
+        self.assertIsNone(
+            module.MIRROR_V25_RE.fullmatch("refs/tags/v2.5.00")
+        )
+        self.assertIsNotNone(
+            module.MIRROR_V25_RE.fullmatch("refs/tags/v2.5.0")
+        )
+        self.assertIsNotNone(
+            module.MIRROR_V25_RE.fullmatch("refs/tags/v2.5.4")
+        )
+
+    def test_leading_zero_mirror_tag_does_not_raise_highest_patch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = maintenance_scenario(Path(directory))
+            fixture._git(
+                "tag", "-a", "v2.5.05", "-m", "v2.5.05", fixture.origin_sha
+            )
+            fixture._git("push", "mirror", "v2.5.05")
+            result = fixture.preflight()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout)["route"], "v2.5-maintenance"
+        )
+
+    def test_next_patch_override_reusing_published_number_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = maintenance_scenario(
+                Path(directory),
+                policy_overrides={"next_patch": 4},
+                extra_mirror_patches=(5,),
+            )
+            fixture._git(
+                "tag", "-a", "already-published", "-m", "already published",
+                fixture.origin_sha,
+            )
+            fixture._git("push", "mirror", "already-published")
+            other_object = fixture._git(
+                "rev-parse", "refs/tags/already-published"
+            ).stdout.strip()
+            fixture._git(
+                "--git-dir", str(fixture.mirror), "update-ref",
+                "refs/tags/v2.5.4", other_object,
+            )
+            result = fixture.preflight()
+        self.assert_failed(result, "next patch")
+        self.assertIn("already mirrored", result.stderr)
+
+    def test_next_patch_zero_fails_for_a_positive_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = maintenance_scenario(
+                Path(directory), policy_overrides={"next_patch": 0}
+            )
+            result = fixture.preflight()
+        self.assert_failed(result, "next patch")
+
+    def test_next_patch_parser_edges(self):
+        module = _load_preflight_module()
+        base = {
+            "branch": "maintenance/v2.5",
+            "family": "v2.5",
+            "origin_commit": "d" * 40,
+            "window_end": "2999-12-31",
+            "release_yml_sha256": "0" * 64,
+            "state": "active",
+        }
+        for value in (-1, True, False):
+            with self.subTest(next_patch=repr(value)):
+                policy = dict(base, next_patch=value)
+                raw = json.dumps(policy).encode()
+                with self.assertRaises(module.PreflightError) as caught:
+                    module._parse_policy(raw)
+                self.assertIn("next_patch", str(caught.exception))
+        policy = dict(base, next_patch=0)
+        parsed = module._parse_policy(json.dumps(policy).encode())
+        self.assertEqual(parsed["approved_next_patch"], 0)
+
+
+class ReleaseRunbookReviewFixesTests(unittest.TestCase):
+    def test_runbook_records_review_fix_contracts(self):
+        runbook = (ROOT / "docs" / "maintainers" / "release.md").read_text(
+            encoding="utf-8"
+        )
+        normalized = " ".join(runbook.split())
+        for phrase in (
+            "already published historical source releases are unaffected",
+            "publications from historical families are now gated "
+            "and rejected",
+            "matching single- or double-quoted job keys",
+            "a job named only in a comment does not count",
+            "fetch-depth: 0",
+            "fetches all heads from the Gitea authority into "
+            "`refs/remotes/origin/*`",
+            "pinned workflow hash guarantees that checkout stays true",
+            "`.github/workflows/publish-image.yml`",
+            "mirror must be current before a CA publication",
+            "step 7 owns any change there",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, normalized)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

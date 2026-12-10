@@ -339,12 +339,17 @@ The validator from protected `main`
 routes each tag by stable version family. Prerelease tags are always rejected.
 Every other new stable family besides `v3.*` and `v2.5.*` is also rejected as
 unsupported, including a hypothetical `v2.6.*` release from `main` before
-cutover and earlier `2.x` minors; only already published historical tags are
-unaffected, because preflight gates new publications only.
+cutover and earlier `2.x` minors; only already published historical source
+releases are unaffected, because preflight gates new publications only. New
+publications from historical families are now gated and rejected (for example
+a new `v2.4.x` image).
 
 - `v3.*` (major 3) requires protected-`main` ancestry, and the tagged tree's
   `.gitea/workflows/release.yml` must define `backend`, `frontend`,
   `reference-parity`, `rust-candidate`, `rust-audit` and `docker-smoke`.
+  The job scanner skips blank lines and comments between jobs, stops at the
+  next top-level key, and accepts unquoted or matching single- or
+  double-quoted job keys; a job named only in a comment does not count.
   The step-3 workflow defines all six jobs (each gated by the trusted
   `preflight`), so a tree carrying it passes the job-set check; a tree that
   drops any required job still fails closed.
@@ -385,9 +390,16 @@ patch plus one, unless `next_patch` replaces that derivation. Maintenance
 ancestry reads `refs/remotes/origin/<branch>` in the candidate checkout: a
 missing ref fails closed, the origin commit must be an ancestor of the tagged
 commit, the tagged commit must not be an ancestor of protected `main`, and
-it must be reachable from that ref. The GitHub image workflow is unchanged:
-it already delegates to the same trusted preflight, CA publication routing
-belongs to the later ADR step, and missing evidence fails closed there too.
+it must be reachable from that ref. The active maintenance route relies on
+the frozen v2.5.3 workflow's candidate checkout: it uses `actions/checkout`
+with `fetch-depth: 0`, which fetches all heads from the Gitea authority into
+`refs/remotes/origin/*`. The pinned workflow hash guarantees that checkout
+stays true while the route is active. The GitHub image workflow
+(`.github/workflows/publish-image.yml`) is unchanged: it runs the same
+preflight against the GitHub mirror's `main` and policy, so the mirror must
+be current before a CA publication is dispatched. CA publication routing
+belongs to the later ADR step (step 7 owns any change there), and missing
+evidence fails closed there too.
 
 ## Publish source and mirror
 
