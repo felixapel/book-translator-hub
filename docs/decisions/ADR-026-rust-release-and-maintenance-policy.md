@@ -4,7 +4,7 @@
 - Date: 2026-12-09
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) and the [M7 qualification gate](../maintainers/rust-runtime-parity.md#support-milestone-gates-and-unresolved-decisions)
 - Extends: [ADR-001](ADR-001-gitea-release-authority.md), [ADR-008](ADR-008-source-only-releases.md), [ADR-011](ADR-011-containerized-unraid-bootstrap.md), [ADR-012](ADR-012-community-applications-image.md)
-- Amends: [ADR-024](ADR-024-python-free-runtime-image.md) ("operator selection of the Rust image" non-goal) and [ADR-025](ADR-025-rehearsed-engine-switch.md) §1 ("Default unchanged" clause), for a qualified stable v3 line only
+- Amends: [ADR-024](ADR-024-python-free-runtime-image.md) ("operator selection of the Rust image" and "any default, release, tag or Community Applications change" non-goals) and [ADR-025](ADR-025-rehearsed-engine-switch.md) §1 ("Commands" and "Default unchanged" clauses), for a qualified stable v3 line only; the journaled pair remains for v2-origin installs until they move by reinstall
 
 ## Context
 
@@ -27,8 +27,12 @@ would authorize reviewed policy implementation, not a release or deployment.
 ### 1. Keep one release authority and immutable source identity
 
 - Gitea remains authoritative. GitHub mirrors the same annotated tag
-  object and peeled commit before the tag is pushed to Gitea. Never move,
-  recreate or silently substitute a published tag or image version.
+  object and peeled commit before the tag is pushed to Gitea; that
+  pre-gate GitHub object is a mirror object, not a source release. The
+  Gitea release record is created only after the gates pass, and a
+  failed gate leaves the version burnt: fix forward under a new
+  version. Never move, recreate or silently substitute a published tag
+  or image version.
 - Use the validator from protected main before executing candidate tag
   code. Gitea runs the workflow definition from the tagged commit's tree
   (`.gitea/workflows/release.yml` at that tree), while the trusted
@@ -38,20 +42,25 @@ would authorize reviewed policy implementation, not a release or deployment.
   `maintenance/v2.5` (for example the origin commit) is routed by version
   family — `v3.*` requires major 3 and main ancestry. While the §3 policy
   state is `inactive` (a missing policy file also counts as `inactive`),
-  `v2.5.*` follows the existing protected-main ancestry rule with the
-  Python gates, still rejecting prerelease and unknown families. Once
-  `active`, `v2.5.*` requires maintenance ancestry, the `release.yml` pin
-  and the next unused patch. An existing published tag is never re-tagged.
-  v3 tags point at ancestors of protected main and run the main-line v3
-  tag workflow with Rust and Python gates; active `v2.5.x` tags point at
-  `maintenance/v2.5` commits. The maintenance policy file (§3) pins
-  the sha256 of
+  a `v2.5.*` tag cut from protected main follows the existing
+  protected-main ancestry rule and runs main's full unconditional tag
+  workflow, Rust jobs included (no `if:`), still rejecting prerelease
+  and unknown families. Once `active`, `v2.5.*` requires maintenance
+  ancestry, the `release.yml` pin and the next unused patch. An
+  existing published tag is never re-tagged. v3 tags point at ancestors
+  of protected main and run the main-line v3 tag workflow with Rust and
+  Python gates; active `v2.5.x` tags point at `maintenance/v2.5`
+  commits. The maintenance policy file (§3) pins the sha256 of
   `.gitea/workflows/release.yml` in the recorded origin commit's tree.
-  For trees that still run the preflight, the trusted preflight rejects
-  an active `v2.5.*` tag whose tree's `release.yml` does not match the
-  pin (drift detection), and rejects a `v3.*` tag whose tree's
-  `release.yml` lacks any required v3 job (`backend`, `frontend`,
-  `reference-parity`, `rust-candidate`, `rust-audit`, `docker-smoke`).
+  For trees that still run the preflight, the trusted preflight applies
+  the pin only to active `v2.5.*` tags (rejecting a `release.yml` sha256
+  mismatch as drift) and the v3 job-set check only to `v3.*` tags
+  (rejecting a tree that lacks any required v3 job: `backend`,
+  `frontend`, `reference-parity`, `rust-candidate`, `rust-audit`,
+  `docker-smoke`). The "Python-only gates" guarantee therefore applies
+  only to active maintenance tags: the pinned origin `release.yml` has
+  only `preflight`, `backend`, `frontend`, `docker-smoke`. The v3 Rust
+  gates assert engine `rust` and version equal to the tag, never major 3.
   Because Gitea executes the workflow from the tagged tree, a tree that
   omits the `preflight` job would evade these checks; its presence is
   guaranteed only by review and branch protection. The primary control is
@@ -108,45 +117,64 @@ would authorize reviewed policy implementation, not a release or deployment.
   host, for split and hub and through the containerized Unraid bootstrap,
   are M7 gates; `switch-engine` through the bootstrap stays M6b, because
   the containerized fallback refuses `switch-engine` today.
-- Stable engine selection is a pure function of the validated release
-  identity: the major version of `ReleaseIdentity.version` from the
-  validated checkout (`btctl_core.py`). Major 3 selects Rust for fresh
-  split and hub installs; major 2 selects Python. Selection never comes
-  from an environment variable, tag substring, branch or ambient host
-  state. The accepted stable v3 line passes `Dockerfile.rust` explicitly
+- Engine selection has two modes. For a fresh install (no install
+  record) it is a pure function of the validated release identity: the
+  major version of `ReleaseIdentity.version` from the validated checkout
+  (`btctl_core.py`). Major 3 selects Rust, major 2 selects Python and
+  any other major is refused. Selection never comes from an environment
+  variable, tag substring, branch or ambient host state. An existing
+  install resolves its engine from the journal and the recorded image;
+  the release identity is not consulted. A fresh v3 install is an
+  install record whose recorded `version` has major 3 and whose ADR-025
+  journal has no v2-origin record. A recorded major-2 version, or a
+  recorded image labeled `python` or unlabeled, is a v2 install: a v3
+  operator refuses it unless the journal records a v2-origin conversion.
+  The journal takes precedence over the label; any disagreement fails
+  closed. `doctor`, `uninstall` and `reconfigure` read the engine with
+  the existing `runtime_image_contract` reader (`ENGINE_LABEL` =
+  `io.book-translator.engine`, `btctl_docker.py`), which treats
+  unlabeled images as legacy Python, and verify the
+  `io.book-translator.revision` label (`LABEL_REVISION_KEY`) against the
+  recorded revision. The `org.opencontainers.image.revision` label baked
+  into the Dockerfiles is not the operator's check. A missing or
+  unreadable recorded image fails closed before mutation for `install`
+  and `reconfigure`, is a failed check for `doctor`, and does not change
+  `uninstall`: it keeps today's journaled-Rust behavior, resolving the
+  engine from the journal (`resolve_engine`, `btctl_engine.py`) and
+  removing only state-owned runtime objects. Split state records the
+  image tag and hub state records `resources.hub.image_id` today; both
+  resolve by inspecting the recorded image, so no state-shape change is
+  needed. The accepted stable v3 line passes `Dockerfile.rust` explicitly
   to the existing exact-source image builder and keeps the
   engine-qualified image name, engine label, verified image ID and
   existing state shape. The stock-Unraid dispatcher must carry the same
   policy through its containerized operator and preserve the existing
   archive/identity checks; no host Python, Git or compiler may be newly
-  required for ordinary install. The stable-selection implementation
-  must make `doctor`, `uninstall` and `reconfigure` resolve the engine
-  via a new engine-label reader for `io.book-translator.engine` on the
-  recorded image, and verify its `io.book-translator.revision` label
-  (`LABEL_REVISION_KEY`) against the recorded revision. The
-  `org.opencontainers.image.revision` label baked
-  into the Dockerfiles is not the operator's check. Split state records
-  the image tag and hub state records
-  `resources.hub.image_id` today; both resolve by inspecting the recorded
-  image, so no state-shape change is needed. A v3 operator refuses to
-  manage a v2 install unless an ADR-025 conversion is journaled. `adopt`
-  stays Python. Only the stable default-selection gate retires the
-  candidate-only `--accept-candidate-engine` requirement, and only for
-  fresh v3 installs and their owned lifecycle operations; `switch-engine`
+  required for ordinary install. `adopt` stays Python. Only the stable
+  default-selection gate retires the candidate-only
+  `--accept-candidate-engine` requirement, and only for fresh v3
+  installs and their owned lifecycle operations; `switch-engine`
   conversions from v2 keep requiring it. Cross-revision conversion
   remains explicit and journaled under ADR-025; no implied migration,
   relabeling or automatic fallback of an existing v2 deployment. A fresh
   v3 Rust install has no supported path back to Python. On a fresh v3
-  install (no ADR-025 journal recording a v2 origin) both
-  `switch-engine --engine python` and `rollback-engine` refuse; a fresh
-  v3.x moves to a later v3.y only by `btctl uninstall` (which keeps
-  reader data and the translation database) followed by `btctl install`
-  from the newer exact v3 checkout on the same identity and data path —
-  no new update command, and `upgrade` stays the v2.1.4-only migration.
-  The journaled `switch-engine` / `rollback-engine` pair remains only
-  for installs whose journal records a v2 origin from an explicit
-  switch. Users who have not upgraded stay on the v2.5
-  maintenance line for its window. Until this change is separately
+  install both `switch-engine --engine python` and `rollback-engine`
+  refuse. `install` accepts an archived `uninstalled`/`rolled_back`
+  state only when the install ID and data path match, and refuses a
+  lower checkout version than the archived one, failing closed before
+  any change. `uninstall` keeps reader data, the translation database
+  and the ADR-025 journal; the journal lives in
+  `<BT_BACKUP_DIR>/engine-switch/<install name>/`, outside the state
+  dir. A v2-origin journaled install that is uninstalled and reinstalled
+  from a v3 checkout becomes a v3 install: its journal is archived
+  (kept), and from then on both commands refuse, because a pre-switch
+  snapshot would lose newer data. The pair remains for v2-origin
+  installs until they move by reinstall. A fresh v3.x moves to a later
+  v3.y only by `btctl uninstall` followed by `btctl install` from the
+  newer exact v3 checkout on the same identity and data path — no new
+  update command, and `upgrade` stays the v2.1.4-only migration. Users
+  who have not upgraded stay on the v2.5 maintenance line for its
+  window. Until this change is separately
   approved and qualified, retain the current Python default and candidate
   opt-in.
 - Before creating a v3 tag, land a separate protected policy/workflow
@@ -198,8 +226,8 @@ would authorize reviewed policy implementation, not a release or deployment.
     runner block, per `test_ci_contract`) and in the v3 `release.yml`,
     added in the same PR as the tag gates.
   Record the mapping for every
-  existing gate, not silent deletion. The v2.5 maintenance tag retains
-  its Python `backend`, `frontend`, `docker-smoke` and trusted
+  existing gate, not silent deletion. The active maintenance tag retains
+  its Python-only `backend`, `frontend`, `docker-smoke` and trusted
   maintenance `preflight` gates. The exact required contexts and
   engine-appropriate replacements must be independently reviewed before
   enabling either new release route.
@@ -211,15 +239,20 @@ would authorize reviewed policy implementation, not a release or deployment.
   independent review and stock-host/browser acceptance. (Owner-only forge
   step) Set the protected-main required contexts to those six, configure
   per-route `v*` tag protection, and record the settings and date in the
-  authoritative release issue. Record the immutable commit, image IDs
-  and result in the release issue. Never reuse physical or CI evidence
+  authoritative release issue. This step is standing protection:
+  configure it before the release PR is approved. Record the immutable
+  commit, image IDs and result in the release issue. Never reuse
+  physical or CI evidence
   from a different commit. Local source-only results are supplemental
   evidence.
-- Perform source publication only after those gates; the tag workflow
-  must then pass the full applicable gate matrix (the required contexts
-  above) before the v3 source release is declared qualified. Do not
-  rerun a failed gate to hide its failure or promote an unqualified tag.
-  Fix forward under a new immutable version if a published tag fails.
+- The tag is pushed to the GitHub mirror first, then to Gitea
+  ([release runbook](../maintainers/release.md)); source publication —
+  the Gitea release record — happens only after those gates pass. The
+  tag workflow must then pass the full applicable gate matrix (the
+  required contexts above) before the v3 source release is declared
+  qualified. Do not rerun a failed gate to hide its failure or promote
+  an unqualified tag. A failed gate leaves the version burnt: fix
+  forward under a new immutable version.
 
 ### 3. Maintain a narrow v2.5 line after stable cutover
 
@@ -241,12 +274,13 @@ would authorize reviewed policy implementation, not a release or deployment.
   the settings and date in the release issue. Verify authoritative forge
   configuration before use.
 - Every v2.5.x fix is a reviewed PR to `maintenance/v2.5`, normally a
-  cherry-pick from main that references the original PR and never
-  carries `.gitea/workflows/release.yml` (that file stays at the origin
-  tree's version; split any cherry-pick that would change it); main is
-  never merged into the maintenance branch. The owner approves creating
-  the branch and each maintenance release; the release operator tags the
-  approved commit.
+  cherry-pick from main that references the original PR. A fix that
+  cannot be a cherry-pick requires an owner-approved exception recorded
+  in the release issue. No fix carries `.gitea/workflows/release.yml`
+  (that file stays at the origin tree's version; split any cherry-pick
+  that would change it); main is never merged into the maintenance
+  branch. The owner approves creating the branch and each maintenance
+  release; the release operator tags the approved commit.
 - Maintain only critical correctness/security fixes and reviewed pin
   refreshes or cold-build repairs for six calendar months. The clock
   starts at `published_at` of the first qualified v3 Gitea release
@@ -259,23 +293,36 @@ would authorize reviewed policy implementation, not a release or deployment.
   before expiry. No new feature, state schema, reader, host or
   architecture support.
 - Before creating the maintenance branch, land and qualify trusted-policy
-  support for the fixed maintenance line. A protected machine-readable
-  policy file on main (created by the validator implementation step in
-  "Implementation sequence") is read by the trusted preflight and holds:
-  the maintenance branch name, the origin commit, the version family, the
-  window end date, the sha256 of `.gitea/workflows/release.yml` in the
-  recorded origin commit's tree, and a state of `inactive` or `active`.
-  `inactive` (also a missing file) disables the maintenance route:
-  `v2.5.*` follows the §1 protected-main rule. `active` enables the
-  maintenance route. Once `active`, the validator fails closed on a
-  missing branch, wrong family, non-ancestry to the maintenance line, a
-  non-next patch, an expired window or a `release.yml` sha256 mismatch.
-  A missing required v3 job fails the v3 route (§1), not the maintenance
-  validator. Once `active`, new stable `v2.5.<patch>` releases are
-  restricted to the approved protected maintenance ancestry and exactly
-  (highest mirrored `v2.5.*` release tag) + 1; a deliberate skip requires
-  an owner-reviewed policy-file change, recorded in the release issue.
-  New stable v3 releases remain on
+  support for the fixed maintenance line. The policy file is
+  `docs/maintainers/maintenance-policy.json` on protected main (created
+  by the validator implementation step in "Implementation sequence"),
+  parsed with the standard library only; the trusted preflight reads it
+  and it holds: `state` (`inactive` or `active`), `branch`, `family`,
+  `origin_commit`, `window_end` (YYYY-MM-DD), `release_yml_sha256` (the
+  sha256 of `.gitea/workflows/release.yml` in the recorded origin
+  commit's tree) and optional `next_patch`. `inactive` needs only
+  `state`, `branch` and `family`; the other fields are ignored.
+  `active` requires all of them except `next_patch`. Missing, null or
+  malformed values, an unknown state or unparseable JSON fail closed; a
+  missing file still means `inactive`. `inactive` disables the
+  maintenance route: `v2.5.*` follows the §1 protected-main rule.
+  `active` enables it: the validator fails closed on a missing branch,
+  wrong family, non-ancestry to the maintenance line, a non-next patch,
+  an expired window or a `release.yml` sha256 mismatch. The window is
+  checked against the preflight runner's UTC date, which must be on or
+  before `window_end` (inclusive). Maintenance ancestry is checked
+  against `refs/remotes/origin/<branch>` in the candidate checkout
+  (fetch-depth 0); a missing ref fails closed. A missing required v3 job
+  fails the v3 route (§1), not the maintenance validator. Once `active`,
+  new stable `v2.5.<patch>` releases are restricted to the approved
+  protected maintenance ancestry and exactly the next patch:
+  `next_patch` when the policy file sets it (a deliberate skip is an
+  owner-reviewed policy PR recorded in the release issue), otherwise
+  (highest mirrored `v2.5.*` release tag) + 1. The v2.5-era
+  `release.yml` wrapper never changes, so the validator CLI is
+  append-only: existing flags keep their meaning and new inputs take
+  safe defaults from the trusted checkout or the policy file. New
+  stable v3 releases remain on
   protected main. Do not accept an operator-selected arbitrary branch or
   widen ancestry based on candidate-controlled configuration. Confirm
   the required contexts on the exact commit (Python `backend`,
@@ -336,10 +383,11 @@ would authorize reviewed policy implementation, not a release or deployment.
    step (protected-main required contexts and per-route `v*` tag
    protection, recorded with date in the release issue).
 4. (Owner-only) Finish physical stock-host qualification per ADR-024 §8
-   and explicitly approve the stable release PR/cutover; rerun the
-   required gates on its exact protected merge
-   commit. Only the release operator may publish the verified annotated
-   tag and source release following the runbook.
+   and explicitly approve the stable release PR/cutover; run the
+   required gates fresh on its exact protected merge commit — fresh
+   evidence for that commit, never overwriting a failed result. Only
+   the release operator may publish the verified annotated tag and
+   source release following the runbook.
 5. After the first qualified stable v3 cutover, confirm the fixed release
    rules and protected maintenance validator are in force before creating
    the v2.5 maintenance line or issuing any maintenance tag; when the
@@ -356,12 +404,13 @@ Ordered scoped PRs. Steps marked owner-only need the owner's action.
    "Required review and acceptance order" item 1).
 2. Fail-closed trusted preflight on main: reject prerelease versions and
    tags (including unknown families), route the v3 and `v2.5.x` families,
-   and read the maintenance policy file created by this step (state
-   `inactive` until activation; a missing file also counts as
-   `inactive`). While `inactive`, `v2.5.x` follows the protected-main
-   ancestry rule with the Python gates; once `active`, ancestry, family,
-   next-patch, pin and window checks fail closed. No `if:` conditionals
-   are added.
+   and read `docs/maintainers/maintenance-policy.json`, created by this
+   step with state `inactive`; a missing file also counts as `inactive`.
+   While `inactive`, a `v2.5.x` tag cut from protected main follows the
+   protected-main ancestry rule and runs main's full unconditional tag
+   workflow, Rust jobs included (no `if:`); once `active`, ancestry,
+   family, next-patch, pin and window checks fail closed. No `if:`
+   conditionals are added.
 3. v3 tag gates in `.gitea/workflows/release.yml` without `if:`,
    implementing the §2 context mapping exactly, including the missing
    native Rust browser/session smoke. Mirror any `ci.yml` change in both
@@ -373,8 +422,9 @@ Ordered scoped PRs. Steps marked owner-only need the owner's action.
    exact commit (owner-only), then the tag: GitHub mirror first, then
    Gitea.
 6. Maintenance activation: an owner-reviewed PR merged to protected main
-   sets the policy file to `active` with its origin commit, window end
-   date and pin; separately, the owner (owner-only forge step) creates
+   sets `maintenance-policy.json` to `state: active` with
+   `origin_commit`, `window_end` and `release_yml_sha256` (§3);
+   separately, the owner (owner-only forge step) creates
    and protects `maintenance/v2.5` with branch deletion disabled in its
    protection rule. Both are recorded in the release issue.
 7. CA Rust publication and promotion (§4), each step separately gated.
@@ -397,10 +447,11 @@ is incomplete. A failed physical gate, missing retained build input, or
 unapproved policy keeps the v2 release/default in place. The maintenance
 line adds a bounded period of independent Python qualification and branch
 protection work. A fresh v3 install is fix-forward only by uninstall +
-reinstall (§2): there is no supported path back to Python, and on a
-fresh install both `switch-engine --engine python` and `rollback-engine`
-refuse for lack of a v2-origin journal. Installs whose journal records
-a v2 origin keep the ADR-025 `switch-engine`/`rollback-engine` pair.
+reinstall (§2): there is no supported path back to Python, and both
+`switch-engine --engine python` and `rollback-engine` refuse. The
+journaled pair remains for v2-origin installs until they move by
+reinstall; a reinstalled v3 install keeps its archived journal but the
+pair refuses, because a pre-switch snapshot would lose newer data.
 CA digest rollback remains a
 separate digest-pinned operation. No production action or new release is
 implied by this proposed record.
