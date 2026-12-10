@@ -58,6 +58,8 @@ docker build -t "cwa-translate:${VERSION}-candidate" .
 ./scripts/edge-trust-smoke.sh "cwa-translate:${VERSION}-candidate"
 ./scripts/btctl-lifecycle-smoke.sh "cwa-translate:${VERSION}-candidate" release
 ./scripts/hub-container-smoke.sh "cwa-translate:${VERSION}-candidate" release-hub
+./scripts/hub-btctl-lifecycle-smoke.sh "cwa-translate:${VERSION}-candidate" release-hl
+./scripts/admin-abi-smoke.sh "cwa-translate:${VERSION}-candidate" release-abi
 ./scripts/btctl-bootstrap-smoke.sh release
 ./scripts/ca-container-smoke.sh "cwa-translate:${VERSION}-candidate" release-ca
 python3 scripts/release_preflight.py --help
@@ -66,6 +68,36 @@ python3 scripts/release_preflight.py --help
 Use an independent review for authentication, migration, Docker privilege,
 release-workflow or public-interface changes. A required failure blocks the
 candidate; fix it on the branch and let protected CI evaluate the new commit.
+
+### Additive Rust candidate gates
+
+For untagged Rust work, keep `VERSION` and the Python default unchanged. In
+addition to the normal gates above, require the exact candidate commit's
+`reference-parity`, `rust-candidate`, `rust-audit` and `docker-smoke` jobs to
+succeed. Confirm the required contexts on the authoritative forge before
+merging; a local run is not evidence of branch protection or a remote runner.
+
+The source-only Rust gate includes the frozen reference corpus, formatting,
+Clippy, workspace tests, release binaries, non-root candidate lifecycle
+(including the real watchdog), M2/M3/M4 and admin ABI replays, and the
+cross-engine storage/EPUB round-trip. Use the pinned Python 3.11.15 reference
+interpreter and exact dependency lock documented in the
+[parity guide](rust-runtime-parity.md). The existing CI scripts are the
+canonical entrypoints; do not replace unavailable Docker or advisory checks
+with source-only success. Rust audit uses the workflow-pinned `cargo-audit`
+and a current advisory database. Physical cold-build, reader and rollback
+evidence is recorded separately below; publishing a prerelease or v3 stable
+still requires the accepted release and maintenance policy in
+[ADR-022](../decisions/ADR-022-incremental-rust-runtime.md).
+The separate [proposed release and maintenance policy](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
+specifies the required cutover and tag-gate changes; it is not in force.
+
+The current tag-triggered release workflow intentionally repeats the Python
+release gates only. The candidate-only differential, Rust image, engine
+switch and CA digest-rollback jobs live in exact-commit `main` CI and remain
+required evidence before a candidate can be promoted; merely passing the
+tag's Python gates does not qualify Rust. The frozen v2.5.3 rehearsal
+baseline is retained until a separate reviewed baseline decision.
 
 ## Merge and required physical acceptance
 

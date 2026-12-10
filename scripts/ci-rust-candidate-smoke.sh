@@ -10,6 +10,8 @@ proxy_binary="$(dirname "$binary")/bth-proxy-config"
 test -x "$proxy_binary"
 admin_binary="$(dirname "$binary")/bt-admin"
 test -x "$admin_binary"
+hub_binary="$(dirname "$binary")/bth-hub"
+test -x "$hub_binary"
 work="$(mktemp -d "${TMPDIR:-/tmp}/bth-candidate-ci.XXXXXX")"
 trap 'rm -rf -- "$work"' EXIT HUP INT TERM
 chmod 0755 "$work"
@@ -25,7 +27,7 @@ install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/
     tests/parity/fixtures/reference-configuration.json tests/parity/fixtures/reference-validation.json \
     tests/parity/fixtures/reference-m2-export.json tests/parity/fixtures/reference-m3-scenarios.json \
     tests/parity/fixtures/reference-m4-scenarios.json tests/parity/fixtures/reference-m4-proxy.json \
-    tests/parity/fixtures/reference-m45-admin.json "$work/tests/parity/fixtures/"
+    tests/parity/fixtures/reference-m45-admin.json tests/parity/fixtures/reference-source.json "$work/tests/parity/fixtures/"
 if [ "$(id -u)" -eq 0 ]; then
     command -v setpriv >/dev/null
     setpriv --reuid=101 --regid=102 --clear-groups --no-new-privs \

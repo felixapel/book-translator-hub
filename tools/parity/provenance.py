@@ -12,6 +12,22 @@ import unicodedata
 from tools.parity.source import REVISION, ROOT
 
 
+def git_metadata(root=ROOT):
+    """Optional Git provenance, with no ambient repository overrides."""
+    if not (root / '.git').exists():
+        return None, None
+    env = {'PATH': os.defpath, 'LANG': 'C.UTF-8', 'GIT_NO_REPLACE_OBJECTS': '1',
+           'GIT_OPTIONAL_LOCKS': '0'}
+    try:
+        revision = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+                                           text=True, timeout=10, env=env).strip()
+        dirty = bool(subprocess.check_output(['git', '-C', str(root), 'status', '--porcelain'],
+                                             text=True, timeout=10, env=env))
+        return revision, dirty
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None, None
+
+
 def describe():
     cpu_model = next((line.split(':', 1)[1].strip()
                       for line in Path('/proc/cpuinfo').read_text().splitlines()
@@ -19,11 +35,7 @@ def describe():
     memory = next(line.split(':', 1)[1].strip()
                   for line in Path('/proc/meminfo').read_text().splitlines()
                   if line.startswith('MemTotal:'))
-    harness_revision = None
-    harness_dirty = None
-    if (ROOT / '.git').exists():
-        harness_revision = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True, timeout=10).strip()
-        harness_dirty = bool(subprocess.check_output(['git', '-C', str(ROOT), 'status', '--porcelain'], timeout=10))
+    harness_revision, harness_dirty = git_metadata()
     fixtures = ROOT / 'tests/parity/fixtures'
     return {
         'reference_revision': REVISION, 'execution': 'local source, no runtime image',

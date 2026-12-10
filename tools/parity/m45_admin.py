@@ -53,6 +53,7 @@ OPERATOR_GID = 4242
 RUNTIME = (101, 102)
 KEY = 'reader_session_key'
 INCIDENTAL = 'incidental-failure'
+HTTP_PROBES = ('probe-http', 'probe-auth', 'probe-reader-auth')
 
 
 # ------------------------------------------------------------------ trees
@@ -248,7 +249,8 @@ def build_cases():
         cases.append({'name': f'image-version-{label}', 'operation': 'image-version',
                       'version': content, 'steps': [{'expected': expected}]})
     # Container probes: the image's default user.
-    for route in ('200-html', '200-html-upper', '200-json', '200-none', '200-malformed', '204',
+    for route in ('200-html', '200-chunked-html',
+                  '200-html-upper', '200-json', '200-none', '200-malformed', '204',
                   '301', '302', '304', '307', '399', '401', '403', '404', '418', '499',
                   '500', '503', 'short-200', 'reset-200', 'refused'):
         for operation in ('probe-http', 'probe-auth'):
@@ -283,6 +285,25 @@ class Authority(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - stdlib hook
         route = self.path.strip('/')
+        if route == '200-chunked-html':
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Transfer-Encoding', 'chunked')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            chunk = b'<p>authority</p>' * 200
+            framed = f'{len(chunk):x}\r\n'.encode('ascii') + chunk + b'\r\n'
+            # Header-only probes may close without reading the body.
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(framed * 3 + b'0\r\n\r\n')
+                self.wfile.flush()
+            return
+        if route == '103-then-200-html':
+            self.send_response_only(103)
+            self.send_header('Link', '</style.css>; rel=preload; as=style')
+            self.end_headers()
+            route = '200-html'
         if route in ('short-200', 'reset-200'):
             # A declared 10000-byte body cut after 100 bytes, by a clean close
             # or by a reset (SO_LINGER 0) that the client sees after the data.
@@ -307,7 +328,8 @@ class Authority(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
         self.end_headers()
-        self.wfile.write(body)
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(body)
 
     def log_message(self, format, *args):  # noqa: A002 - stdlib signature
         pass
@@ -372,7 +394,8 @@ def as_identity(identity, argv):
 def execute(identity, argv, cwd):
     completed = subprocess.run(as_identity(identity, argv), cwd=cwd, capture_output=True,
                                timeout=30, check=False, env={'PATH': os.defpath, 'LANG': 'C.UTF-8'})
-    return completed.returncode, completed.stdout.decode('utf-8', 'surrogateescape')
+    return (completed.returncode, completed.stdout.decode('utf-8', 'surrogateescape'),
+            'diagnostic' if completed.stderr else 'empty')
 
 
 def world_executable(path: str) -> str:
@@ -424,9 +447,11 @@ def run_case(case, command_for, port):
                 environment['url'] = f'http://127.0.0.1:{port}/{case["route"]}'
         for step in case['steps']:
             identity, argv = command_for(operation, step, environment)
-            code, stdout = execute(identity, argv, base)
+            code, stdout, stderr = execute(identity, argv, base)
             observation = {'exit': code, 'stdout': stdout,
                            'tree': snapshot(data) if 'tree' in case else None}
+            if operation in HTTP_PROBES:
+                observation['stderr'] = stderr
             if case.get('sentinel'):
                 observation['sentinel'] = describe(base, sentinel)
             observations.append(observation)
@@ -533,7 +558,8 @@ def conforms(expected, observed):
     if any(observed.get(key) != expected.get(key) for key in ('stdout', 'tree', 'sentinel')):
         return False
     if expected['exit'] in (0, 2, 3):
-        return observed['exit'] == expected['exit']
+        return (observed['exit'] == expected['exit'] and
+                ('stderr' not in expected or expected['stderr'] == observed.get('stderr')))
     return observed['exit'] != 0
 
 

@@ -2783,6 +2783,355 @@
    ]
   },
   {
+   "name": "stream-content-then-eof-retry",
+   "observations": [
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 266, \"stream\": true, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Stream closes early.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": [
+       {
+        "data": {
+         "cached": false,
+         "delta": "Partial"
+        },
+        "event": null
+       },
+       {
+        "data": {
+         "error": "provider_stream_interrupted",
+         "error_code": "provider_stream_interrupted",
+         "request_id": "<request-id>"
+        },
+        "event": "error"
+       }
+      ],
+      "headers": {
+       "Cache-Control": "no-cache",
+       "Content-Type": "text/event-stream; charset=utf-8",
+       "X-Accel-Buffering": "no"
+      },
+      "status": 200
+     }
+    },
+    {
+     "rows": []
+    },
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 266, \"stream\": true, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Stream closes early.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": [
+       {
+        "data": {
+         "cached": false,
+         "delta": "Complete"
+        },
+        "event": null
+       },
+       {
+        "data": {
+         "backend": "local",
+         "cached": false,
+         "elapsed_ms": "<nonnegative elapsed_ms>",
+         "request_id": "<request-id>",
+         "translated": "Complete"
+        },
+        "event": "done"
+       }
+      ],
+      "headers": {
+       "Cache-Control": "no-cache",
+       "Content-Type": "text/event-stream; charset=utf-8",
+       "X-Accel-Buffering": "no"
+      },
+      "status": 200
+     }
+    },
+    {
+     "rows": [
+      [
+       "9a4bac9805e32418171255348c85afe8cf4aa0d43bea644b81828fb6fa08db6e",
+       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
+       "English",
+       "Spanish",
+       "Complete",
+       "local",
+       "synthetic-primary",
+       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
+       "cwa-translate-single/v1"
+      ]
+     ]
+    },
+    {
+     "metrics": {
+      "batch_group_size_buckets": {
+       "2_4": 0,
+       "5_8": 0,
+       "9_10": 0,
+       "over_10": 0,
+       "single": 0
+      },
+      "batch_group_source_token_buckets": {
+       "over_600": 0,
+       "up_to_128": 0,
+       "up_to_256": 0,
+       "up_to_450": 0,
+       "up_to_600": 0
+      },
+      "batch_groups_total": 0,
+      "batch_paragraphs_total": 0,
+      "batch_partial_failure_segments": 0,
+      "cache_hits": 0,
+      "cache_misses": 2,
+      "errors": 1,
+      "http_responses": {
+       "2xx": 3,
+       "3xx": 0,
+       "4xx": 0,
+       "5xx": 0
+      },
+      "http_responses_total": 3,
+      "outcomes": {
+       "api_rate_limited": 0,
+       "auth_rate_limited": 0,
+       "auth_rejected": 0,
+       "auth_unavailable": 0,
+       "batch_partial_failure_requests": 0,
+       "csrf_rejected": 0,
+       "internal_error": 0,
+       "invalid_provider_response": 0,
+       "provider_unavailable": 1,
+       "translation_failed": 0,
+       "work_budget_exhausted": 0
+      },
+      "provider_calls": {
+       "attempts": 2,
+       "failures": 1,
+       "rate_limited": 0,
+       "successes": 1
+      },
+      "segment_recovery": {
+       "envelope_retry_groups": 0,
+       "envelope_retry_recovered_groups": 0,
+       "paragraph_fallback_failed_segments": 0,
+       "paragraph_fallback_groups": 0,
+       "paragraph_fallback_recovered_segments": 0
+      },
+      "singleflight": {
+       "active_entries": 0,
+       "capacity_rejections": 0,
+       "followers_waiting": 0,
+       "leaders": 0,
+       "retained_entries": 0,
+       "shared_results": 0,
+       "wait_timeouts": 0
+      },
+      "total_requests": 2,
+      "translation_latency_ms_buckets": {
+       "over_5000": 0,
+       "up_to_1000": 0,
+       "up_to_250": 2,
+       "up_to_2500": 0,
+       "up_to_500": 0,
+       "up_to_5000": 0
+      },
+      "work_budget_reasons": {
+       "attempts": 0,
+       "cancelled": 0,
+       "deadline": 0,
+       "input_bytes": 0,
+       "output_tokens": 0,
+       "queue": 0,
+       "unknown": 0
+      }
+     }
+    }
+   ],
+   "rules": [
+    {
+     "responses": [
+      {
+       "raw_sse": "data: {\"choices\":[{\"delta\":{\"content\":\"Partial\"}}]}\n\n"
+      },
+      {
+       "deltas": [
+        "Complete"
+       ],
+       "finish": "stop"
+      }
+     ],
+     "when": {
+      "contains": "Stream closes early."
+     }
+    }
+   ],
+   "steps": [
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Stream closes early."
+     },
+     "path": "/translate/stream"
+    },
+    {
+     "op": "rows"
+    },
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Stream closes early."
+     },
+     "path": "/translate/stream"
+    },
+    {
+     "op": "rows"
+    },
+    {
+     "op": "metrics"
+    }
+   ]
+  },
+  {
+   "name": "stream-content-with-stop",
+   "observations": [
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 264, \"stream\": true, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Combined stop.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": [
+       {
+        "data": {
+         "cached": false,
+         "delta": "Hola"
+        },
+        "event": null
+       },
+       {
+        "data": {
+         "backend": "local",
+         "cached": false,
+         "elapsed_ms": "<nonnegative elapsed_ms>",
+         "request_id": "<request-id>",
+         "translated": "Hola"
+        },
+        "event": "done"
+       }
+      ],
+      "headers": {
+       "Cache-Control": "no-cache",
+       "Content-Type": "text/event-stream; charset=utf-8",
+       "X-Accel-Buffering": "no"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": [
+       {
+        "data": {
+         "cached": true,
+         "delta": "Hola"
+        },
+        "event": null
+       },
+       {
+        "data": {
+         "cached": true,
+         "elapsed_ms": "<nonnegative elapsed_ms>",
+         "request_id": "<request-id>",
+         "translated": "Hola"
+        },
+        "event": "done"
+       }
+      ],
+      "headers": {
+       "Cache-Control": "no-cache",
+       "Content-Type": "text/event-stream; charset=utf-8",
+       "X-Accel-Buffering": "no"
+      },
+      "status": 200
+     }
+    },
+    {
+     "rows": [
+      [
+       "4e3b3f0e7c4b375eb7a5f0bf3e3a8f2ba605b6631aad17920bcd51213afc340a",
+       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
+       "English",
+       "Spanish",
+       "Hola",
+       "local",
+       "synthetic-primary",
+       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
+       "cwa-translate-single/v1"
+      ]
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "responses": [
+      {
+       "raw_sse": "data: {\"choices\":[{\"delta\":{\"content\":\"Hola\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      }
+     ],
+     "when": {
+      "contains": "Combined stop."
+     }
+    }
+   ],
+   "steps": [
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Combined stop."
+     },
+     "path": "/translate/stream"
+    },
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Combined stop."
+     },
+     "path": "/translate/stream"
+    },
+    {
+     "op": "rows"
+    }
+   ]
+  },
+  {
    "name": "batch-groups-cache-and-partial-hits",
    "observations": [
     {
@@ -6216,6 +6565,173 @@
     },
     {
      "op": "metrics"
+    }
+   ]
+  },
+  {
+   "name": "cache-cleanup-invalidates-stats",
+   "observations": [
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 264, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Old paragraph.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": {
+       "backend": "local",
+       "cached": false,
+       "elapsed_ms": "<nonnegative elapsed_ms>",
+       "request_id": "<request-id>",
+       "translated": "ES:Old paragraph."
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [
+      {
+       "authorization": null,
+       "body": "{\"model\": \"synthetic-primary\", \"max_tokens\": 264, \"messages\": [{\"role\": \"system\", \"content\": \"You are a professional literary translator. Translate the following text from English to Spanish.\\n\\nRules:\\n1. Preserve ALL formatting: paragraphs, line breaks, quotes, italics markers (*text*), bold markers (**text**).\\n2. Maintain the author's voice, tone, and style. Literary quality is paramount.\\n3. Do NOT add any commentary, notes, or explanations.\\n4. Return ONLY the translated text, nothing else.\"}, {\"role\": \"user\", \"content\": \"Fresh paragraph.\"}], \"temperature\": 0.3}",
+       "content_type": "application/json",
+       "path": "/v1/chat/completions"
+      }
+     ],
+     "response": {
+      "body": {
+       "backend": "local",
+       "cached": false,
+       "elapsed_ms": "<nonnegative elapsed_ms>",
+       "request_id": "<request-id>",
+       "translated": "ES:Fresh paragraph."
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "aged": 1
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": {
+       "db_size_mb": "<nonnegative db_size_mb>",
+       "language_pairs": {
+        "English→Spanish": 2
+       },
+       "legacy_tables_preserved": 0,
+       "max_entries": 100000,
+       "schema_version": 2,
+       "total_entries": 2,
+       "total_hits": 0,
+       "ttl_days": 90
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": {
+       "days": 1,
+       "deleted": 1
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "provider": [],
+     "response": {
+      "body": {
+       "db_size_mb": "<nonnegative db_size_mb>",
+       "language_pairs": {
+        "English→Spanish": 1
+       },
+       "legacy_tables_preserved": 0,
+       "max_entries": 100000,
+       "schema_version": 2,
+       "total_entries": 1,
+       "total_hits": 0,
+       "ttl_days": 90
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "status": 200
+     }
+    },
+    {
+     "rows": [
+      [
+       "e6d4e0c7538568a1c47d245c3484d0e832103f8371a40ca8ac257f615b704547",
+       "033d96d7122350c8c72f4863ec2dabdab951b221f65bf6146feb430c6c20a0fb",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "ce10ec59566142dc24f9e3866c41f5c76ad3a0ae1b60f4b7368f3406c63528d9",
+       "9ade48eefde9e9909d9b97037a587772edfc46262ba95b049726c2a19f6a5cef",
+       "English",
+       "Spanish",
+       "ES:Fresh paragraph.",
+       "local",
+       "synthetic-primary",
+       "a83f3ecf5bde9277e9ca15198969e88b161266ea8cf0402c71dcc2803b6e6f10",
+       "cwa-translate-single/v1"
+      ]
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Old paragraph."
+     },
+     "path": "/translate"
+    },
+    {
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Fresh paragraph."
+     },
+     "path": "/translate"
+    },
+    {
+     "days": 2,
+     "op": "age_row",
+     "translated": "ES:Old paragraph."
+    },
+    {
+     "method": "GET",
+     "path": "/stats"
+    },
+    {
+     "json": {
+      "days": 1
+     },
+     "path": "/cache/cleanup"
+    },
+    {
+     "method": "GET",
+     "path": "/stats"
+    },
+    {
+     "op": "rows"
     }
    ]
   },

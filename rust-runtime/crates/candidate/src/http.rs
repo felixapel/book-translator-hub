@@ -569,15 +569,18 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
         {
             return response;
         }
-        return crate::m2_http::dispatch(
-            request,
-            &state.config,
-            *policy,
-            storage,
-            context.id,
-            tenant,
-        )
-        .await;
+        let invalidates_stats = path == "/cache/cleanup"
+            || (path == "/glossary" && matches!(*request.method(), Method::POST | Method::DELETE));
+        let response =
+            crate::m2_http::dispatch(request, &state.config, *policy, storage, context.id, tenant)
+                .await;
+        if invalidates_stats
+            && response.status().is_success()
+            && let Some(m3) = &state.m3
+        {
+            m3.invalidate_stats();
+        }
+        return response;
     }
     unavailable(context.id)
 }

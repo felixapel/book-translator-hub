@@ -7564,6 +7564,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7579,6 +7580,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7594,6 +7596,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7611,6 +7614,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7628,6 +7632,75 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-http-200-chunked-html",
+   "operation": "probe-http",
+   "route": "200-chunked-html",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "stderr": "empty",
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-auth-200-chunked-html",
+   "operation": "probe-auth",
+   "route": "200-chunked-html",
+   "steps": [
+    {}
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 0,
+     "stderr": "empty",
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-cwa-200-chunked-html",
+   "operation": "probe-reader-auth",
+   "route": "200-chunked-html",
+   "steps": [
+    {
+     "reader": "cwa"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 3,
+     "stderr": "empty",
+     "stdout": "",
+     "tree": null
+    }
+   ],
+   "name": "probe-reader-auth-kavita-200-chunked-html",
+   "operation": "probe-reader-auth",
+   "route": "200-chunked-html",
+   "steps": [
+    {
+     "reader": "kavita"
+    }
+   ]
+  },
+  {
+   "expect": [
+    {
+     "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7643,6 +7716,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7658,6 +7732,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7675,6 +7750,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7692,6 +7768,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7707,6 +7784,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7722,6 +7800,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7739,6 +7818,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7756,6 +7836,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7771,6 +7852,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7786,6 +7868,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7803,6 +7886,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7820,6 +7904,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7835,6 +7920,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7850,6 +7936,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7867,6 +7954,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7884,6 +7972,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7899,6 +7988,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7914,6 +8004,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7931,6 +8022,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7948,6 +8040,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7963,6 +8056,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7978,6 +8072,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -7995,6 +8090,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8012,6 +8108,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8027,6 +8124,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8042,6 +8140,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8059,6 +8158,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8076,6 +8176,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8091,6 +8192,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8106,6 +8208,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8123,6 +8226,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8140,6 +8244,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8155,6 +8260,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8170,6 +8276,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8187,6 +8294,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8204,6 +8312,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8219,6 +8328,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8234,6 +8344,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8251,6 +8362,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8268,6 +8380,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8283,6 +8396,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8298,6 +8412,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8315,6 +8430,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8332,6 +8448,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8347,6 +8464,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8362,6 +8480,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8379,6 +8498,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8396,6 +8516,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8411,6 +8532,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8426,6 +8548,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8443,6 +8566,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8460,6 +8584,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8475,6 +8600,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8490,6 +8616,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8507,6 +8634,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8524,6 +8652,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8539,6 +8668,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8554,6 +8684,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8571,6 +8702,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8588,6 +8720,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8603,6 +8736,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8618,6 +8752,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8635,6 +8770,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8652,6 +8788,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8667,6 +8804,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8682,6 +8820,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8699,6 +8838,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8716,6 +8856,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8731,6 +8872,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8746,6 +8888,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8763,6 +8906,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8780,6 +8924,7 @@
    "expect": [
     {
      "exit": 0,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8795,6 +8940,7 @@
    "expect": [
     {
      "exit": 3,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8810,6 +8956,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8827,6 +8974,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8844,6 +8992,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8859,6 +9008,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8874,6 +9024,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }
@@ -8891,6 +9042,7 @@
    "expect": [
     {
      "exit": 2,
+     "stderr": "empty",
      "stdout": "",
      "tree": null
     }

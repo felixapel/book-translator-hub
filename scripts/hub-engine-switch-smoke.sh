@@ -24,9 +24,10 @@ DATA_DIR="$WORK_DIR/data"
 BACKUP_DIR="$WORK_DIR/backup"
 ENV_FILE="$WORK_DIR/hub.env"
 COOKIE_FILE="$WORK_DIR/session.cookie"
+CWA_COOKIE_FILE="$WORK_DIR/cwa-session.cookie"
 RELEASE_DIR="$WORK_DIR/release"
 SCRATCH_DIR="$WORK_DIR/scratch"
-PROVIDER_FIXTURE="$WORK_DIR/provider.py"
+PROVIDER_FIXTURE="$ROOT_DIR/tests/integration/engine_provider_fixture.py"
 INSTALL_NAME="${SMOKE_PREFIX}-managed"
 HUB_CONTAINER="$INSTALL_NAME"
 CWA_NETWORK="${SMOKE_PREFIX}-cwa-net"
@@ -158,45 +159,7 @@ CANDIDATE_OPERATOR=("$ROOT_DIR/btctl")
 
 # Reader and provider fixtures. Every role under test runs operator-built
 # images; the smoke image only hosts the Python fixtures.
-cat >"$PROVIDER_FIXTURE" <<'PY'
-import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
-
-class Handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length))
-            system = payload["messages"][0]["content"]
-            user = payload["messages"][-1]["content"]
-            if "cwa-translate-segments/v1" in system:
-                envelope = json.loads(user)
-                content = json.dumps({
-                    "protocol": "cwa-translate-segments/v1",
-                    "translations": [
-                        {"id": segment["id"], "text": "translated:" + segment["text"]}
-                        for segment in envelope["segments"]
-                    ],
-                })
-            else:
-                content = "translated:" + user
-            body = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": content}}]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        except Exception:
-            self.send_response(400)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-    def log_message(self, *args):
-        pass
-
-HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
-PY
-chmod 0644 "$PROVIDER_FIXTURE"
+test -r "$PROVIDER_FIXTURE"
 test -r "$ROOT_DIR/tests/python/test_kavita_auth_fixture.py"
 test -r "$ROOT_DIR/tests/python/test_cwa_strong_fixture.py"
 
@@ -283,23 +246,50 @@ chmod 0600 "$ENV_FILE"
 # -- assertions ---------------------------------------------------------------
 
 api_client() {
-    local command="$1"
-    shift
+    local reader="$1" command="$2" port cookie_file
+    shift 2
+    case "$reader" in
+        cwa) port="$CWA_PORT"; cookie_file="$CWA_COOKIE_FILE" ;;
+        kavita) port="$KAVITA_PORT"; cookie_file="$COOKIE_FILE" ;;
+        *) fail "unknown reader $reader" ;;
+    esac
     tools "$command" \
-        --base "http://127.0.0.1:${KAVITA_PORT}" \
-        --origin "http://127.0.0.1:${KAVITA_PORT}" \
-        --cookie-file "$COOKIE_FILE" "$@"
+        --base "http://127.0.0.1:${port}" \
+        --origin "http://127.0.0.1:${port}" \
+        --cookie-file "$cookie_file" "$@"
 }
 
 # A recreated API has no sessions: authenticate afresh, then act.
+api_login() {
+    case "$1" in
+        cwa) api_client cwa login --mode cwa-reader-session ;;
+        kavita) api_client kavita login --mode bearer ;;
+        *) fail "unknown reader $1" ;;
+    esac
+}
+
 api_write() {
-    api_client login --mode bearer
-    api_client write "$1"
+    local reader
+    for reader in cwa kavita; do
+        api_login "$reader"
+        api_client "$reader" write "$1"
+    done
 }
 
 api_verify() {
-    api_client login --mode bearer
-    api_client verify "$@"
+    local reader
+    for reader in cwa kavita; do
+        api_login "$reader"
+        api_client "$reader" verify "$@"
+    done
+}
+
+api_verify_absent() {
+    local reader
+    for reader in cwa kavita; do
+        api_login "$reader"
+        api_client "$reader" verify-absent "$@"
+    done
 }
 
 assert_doctor() {
@@ -422,10 +412,19 @@ assert_prior_restored rolled-back 1 v2 rust
     --accept-candidate-engine --yes --json >/dev/null
 assert_switched 2 v2 rust
 
-# -- g. failed switch: an unhealthy Rust image must restore v2.5.3 ---------------
+# -- g. restore the snapshot: discard only the second Rust attempt's writes -----
 
-"${CANDIDATE_OPERATOR[@]}" rollback-engine --env "$ENV_FILE" --yes --json >/dev/null
+api_write rust2
+api_verify v2 rust rust2
+assert_data_unchanged
+"${CANDIDATE_OPERATOR[@]}" rollback-engine --env "$ENV_FILE" --restore-snapshot --yes --json \
+    | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "installed"'
+test "$(journal_field restore_snapshot)" = "true" \
+    || fail "journal does not record the snapshot restore"
 assert_prior_restored rolled-back 2 v2 rust
+api_verify_absent rust2 --present v2 rust
+
+# -- h. failed switch: an unhealthy Rust image must restore v2.5.3 ---------------
 
 git clone --quiet --no-hardlinks "$ROOT_DIR" "$SCRATCH_DIR"
 python3 - "$SCRATCH_DIR/Dockerfile.rust" <<'PY'
@@ -467,7 +466,7 @@ assert_prior_restored switch-failed 3 v2 rust
 # path that recreates it from the recorded artifacts is the one exercised.
 test "$(journal_field phase)" = prior-removed || fail "the switch failed before the prior runtime was replaced"
 
-# -- h. forward to Rust again: deep doctor and uninstall run there --------------
+# -- i. forward to Rust again: deep doctor and uninstall run there --------------
 #
 # The candidate operator must manage a Rust-switched install end to end. Its
 # doctor and uninstall load with journaled engine resolution, so the journal
