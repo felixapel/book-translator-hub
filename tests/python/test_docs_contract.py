@@ -313,7 +313,7 @@ class DocumentationContractTests(unittest.TestCase):
             ("ADR-023-runtime-admin-image-abi.md", "Accepted", "accepted (2026-12-10)"),
             ("ADR-024-python-free-runtime-image.md", "Accepted", "accepted (2026-12-10)"),
             ("ADR-025-rehearsed-engine-switch.md", "Accepted", "accepted (2026-12-10)"),
-            ("ADR-026-rust-release-and-maintenance-policy.md", "Proposed", "proposed"),
+            ("ADR-026-rust-release-and-maintenance-policy.md", "Accepted", "accepted (2026-12-10)"),
         ):
             header = "\n".join(
                 (root / "docs/decisions" / filename)

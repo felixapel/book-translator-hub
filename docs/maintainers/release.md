@@ -89,8 +89,9 @@ and a current advisory database. Physical cold-build, reader and rollback
 evidence is recorded separately below; publishing a prerelease or v3 stable
 still requires the accepted release and maintenance policy in
 [ADR-022](../decisions/ADR-022-incremental-rust-runtime.md).
-The separate [proposed release and maintenance policy](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
-specifies the required cutover and tag-gate changes; it is not in force.
+The separate [accepted release and maintenance policy](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
+specifies the required cutover and tag-gate changes, which are not yet
+implemented.
 
 The current tag-triggered release workflow intentionally repeats the Python
 release gates only. The candidate-only differential, Rust image, engine

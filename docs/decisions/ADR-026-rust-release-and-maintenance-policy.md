@@ -1,7 +1,7 @@
 # ADR-026: Gate Rust stable promotion and the v2.5 maintenance line
 
-- Status: Proposed
-- Date: 2026-12-09
+- Status: Accepted
+- Date: 2026-12-10
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) and the [M7 qualification gate](../maintainers/rust-runtime-parity.md#support-milestone-gates-and-unresolved-decisions)
 - Extends: [ADR-001](ADR-001-gitea-release-authority.md), [ADR-008](ADR-008-source-only-releases.md), [ADR-011](ADR-011-containerized-unraid-bootstrap.md), [ADR-012](ADR-012-community-applications-image.md)
 - Amends: [ADR-024](ADR-024-python-free-runtime-image.md) ("operator selection of the Rust image" non-goal) and [ADR-025](ADR-025-rehearsed-engine-switch.md) §1 ("Default unchanged" clause), for a qualified stable v3 line only
@@ -17,12 +17,12 @@ would not prove the intended Rust release artifact passed the tag gates.
 The current release ancestry rule also accepts only the protected main
 line; it does not authorize a second maintenance release line.
 
-This proposal defines the policy and implementation prerequisites for a
+This decision defines the policy and implementation prerequisites for a
 future stable cutover. It changes no current workflow, branch, version,
 default engine, publication path or support claim. Acceptance of this ADR
-would authorize reviewed policy implementation, not a release or deployment.
+authorizes reviewed policy implementation, not a release or deployment.
 
-## Proposed decision
+## Decision
 
 ### 1. Keep one release authority and immutable source identity
 
@@ -403,4 +403,4 @@ refuse for lack of a v2-origin journal. Installs whose journal records
 a v2 origin keep the ADR-025 `switch-engine`/`rollback-engine` pair.
 CA digest rollback remains a
 separate digest-pinned operation. No production action or new release is
-implied by this proposed record.
+implied by this accepted record.
