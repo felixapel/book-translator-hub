@@ -33,11 +33,28 @@ would authorize reviewed policy implementation, not a release or deployment.
   code. Gitea runs the workflow definition from the tagged commit's tree
   (`.gitea/workflows/release.yml` at that tree), while the trusted
   preflight job checks out the validator from `main` (`ref: main`), so one
-  trusted preflight on main validates both tag families. Route by family:
-  v3 tags point at ancestors of protected main and run the main-line v3
-  tag workflow with Rust and Python gates; `v2.5.x` tags point at
-  `maintenance/v2.5` commits whose tree carries the v2.5-era Python-only
-  `release.yml`. Keep matching version surfaces, an empty `Unreleased`
+  trusted preflight on main validates both tag families. Route by family,
+  not ancestry alone: a commit ancestral to both main and
+  `maintenance/v2.5` (for example the origin commit) is routed by version
+  family — `v3.*` requires major 3 and main ancestry, `v2.5.*` requires
+  maintenance ancestry plus `active` policy state and the next unused
+  patch. An existing published tag is never re-tagged. v3 tags point at
+  ancestors of protected main and run the main-line v3 tag workflow with
+  Rust and Python gates; `v2.5.x` tags point at `maintenance/v2.5`
+  commits whose tree carries the v2.5-era Python-only `release.yml`. The
+  maintenance policy file (§3) also pins the sha256 of that v2.5-era
+  `release.yml`: the trusted preflight rejects a `v2.5.*` tag whose
+  tree's `release.yml` does not match the pin, and rejects a `v3.*` tag
+  whose tree's `release.yml` lacks any required v3 job (`preflight`,
+  `backend`, `frontend`, `reference-parity`, `rust-candidate`,
+  `rust-audit`, `docker-smoke`). Because Gitea executes the workflow
+  from the tagged tree, a tree that omits the preflight call would evade
+  these checks, so they are defense in depth. The primary control is
+  that only reviewed, branch-protected content reaches either line and
+  only the release operator may create `v*` tags. Per-route tag
+  protection limits tag creation to named users or teams by name
+  pattern; it cannot require status checks or workflow gates to pass.
+  Keep matching version surfaces, an empty `Unreleased`
   section, exact checked-out SHA, approved branch ancestry and mirror
   identity checks. Workflows carry no `if:` job or step conditionals;
   required contexts must pass unconditionally. A failure or unavailable
@@ -97,8 +114,10 @@ would authorize reviewed policy implementation, not a release or deployment.
   required for ordinary install. Existing installs: `doctor`,
   `uninstall` and `reconfigure` resolve the engine from the
   `io.book-translator.engine` label of the recorded image and verify its
-  `org.opencontainers.image.revision` label against the recorded
-  revision. Split state records the image tag and hub state records
+  `io.book-translator.revision` label (`LABEL_REVISION_KEY`) against the
+  recorded revision. The `org.opencontainers.image.revision` label baked
+  into the Dockerfiles is not the operator's check. Split state records
+  the image tag and hub state records
   `resources.hub.image_id` today; both resolve by inspecting the recorded
   image, so no state-shape change is needed. A v3 operator refuses to
   manage a v2 install unless an ADR-025 conversion is journaled. `adopt`
@@ -144,7 +163,22 @@ would authorize reviewed policy implementation, not a release or deployment.
   `ca-container-smoke.sh` and `hub-container-smoke.sh` session checks. A
   native Rust browser/session smoke is still missing and must be added by
   the tag-gate implementation step; no such script exists today, so name
-  it only when that step creates it. Record the mapping for every
+  it only when that step creates it. Minimum content:
+  - Drive the Rust image's own retained nginx/proxy route in Chromium,
+    reusing the browser flow of the existing native fixture
+    (`tests/integration/edge_trust_browser.cjs`) but launching the Rust
+    image's own entrypoint, not the Python fixture entrypoint that
+    fixture launches today.
+  - Log in through the reader-session mechanism the Rust CA/hub smokes
+    already exercise: `POST /bt-api/session` through the retained proxy,
+    issuing the HttpOnly `__Host-bt-session` cookie.
+  - Assert the authenticated reader session works in the browser: the
+    cookie is HttpOnly and absent from `document.cookie`, and a fresh
+    cookie is issued after the proof is cleared.
+  - Run in both `ci.yml` copies (byte-identical outside the docker-smoke
+    runner block, per `test_ci_contract`) and in the v3 `release.yml`,
+    added in the same PR as the tag gates.
+  Record the mapping for every
   existing gate, not silent deletion. The v2.5 maintenance tag retains
   its Python `backend`, `frontend`, `docker-smoke` and trusted
   maintenance `preflight` gates. The exact required contexts and
@@ -208,10 +242,13 @@ would authorize reviewed policy implementation, not a release or deployment.
   policy file on main (created by the validator implementation step in
   "Implementation sequence") is read by the trusted preflight and holds:
   the maintenance branch name, the origin commit, the version family, the
-  window end date, and a state of `absent`, `inactive` or `active`.
+  window end date, the sha256 of the v2.5-era Python-only
+  `.gitea/workflows/release.yml`, and a state of `absent`, `inactive` or
+  `active`.
   `absent` and `inactive` reject maintenance tags. The validator fails
   closed on a missing branch, wrong family, non-ancestry to the
-  maintenance line, a non-next patch, or an expired window. New stable
+  maintenance line, a non-next patch, an expired window, a
+  `release.yml` sha256 mismatch, or a missing required v3 job. New stable
   `v2.5.<patch>` releases are restricted to the approved protected
   maintenance ancestry and the next unused patch, where next unused =
   (highest mirrored `v2.5.*` release tag) + 1; skipping a number requires
@@ -275,17 +312,19 @@ would authorize reviewed policy implementation, not a release or deployment.
 3. (Owner-only forge step, in this order) Update the protected-main
    required contexts to `backend`, `frontend`, `reference-parity`,
    `rust-candidate`, `rust-audit` and `docker-smoke`; configure per-route
-   `v*` tag protection; protect `maintenance/v2.5` with branch deletion
-   disabled when that branch exists; record the settings and their date
-   in the release issue.
+   `v*` tag protection; record the settings and their date in the
+   release issue.
 4. Finish physical qualification and explicitly approve the stable release
    PR/cutover; rerun the required gates on its exact protected merge
    commit. Only the release operator may publish the verified annotated
    tag and source release following the runbook.
 5. After the first qualified stable v3 cutover, confirm the fixed release
    rules and protected maintenance validator are in force before creating
-   the v2.5 maintenance line or issuing any maintenance tag. Independently
-   approve and qualify CA publication/promotion, if desired.
+   the v2.5 maintenance line or issuing any maintenance tag; when the
+   branch is created, (owner-only forge step) protect
+   `maintenance/v2.5` with branch deletion disabled in its protection
+   rule. Independently approve and qualify CA publication/promotion, if
+   desired.
 
 ## Implementation sequence
 
@@ -310,9 +349,9 @@ Ordered scoped PRs. Steps marked owner-only need the owner's action.
    exact commit (owner-only), then the tag: GitHub mirror first, then
    Gitea.
 6. Maintenance activation (owner-only): the owner creates and protects
-   `maintenance/v2.5` and sets the policy file state to `active` with its
-   origin commit and window end date; settings recorded in the release
-   issue.
+   `maintenance/v2.5` with branch deletion disabled in its protection
+   rule and sets the policy file state to `active` with its origin
+   commit and window end date; settings recorded in the release issue.
 7. CA Rust publication and promotion (§4), each step separately gated.
 
 ## Alternatives considered
