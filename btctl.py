@@ -24,7 +24,13 @@ from btctl_core import (
 )
 from btctl_compose import ComposeAdopter, ComposeInstaller, InstallError
 from btctl_docker import DockerCLI, DockerCommandError
-from btctl_engine import resolve_engine, switch_in_progress
+from btctl_engine import (
+    MissingRecordedImageError,
+    is_fresh_v3_install,
+    resolve_engine,
+    resolve_existing_engine,
+    switch_in_progress,
+)
 from btctl_engine_switch import EngineSwitch
 from btctl_hub import (
     HubDoctor,
@@ -304,6 +310,18 @@ def _print_payload(payload: dict[str, object], *, compact: bool) -> None:
     )
 
 
+def _plan_for(config):
+    if isinstance(config, HubInstallConfig):
+        return HubPlan.from_config(config)
+    return DeploymentPlan.from_config(config)
+
+
+def _resolve_existing(config, docker):
+    """Resolve an existing install's engine from its recorded image labels."""
+    resolved = resolve_existing_engine(config, docker)
+    return resolved, _plan_for(resolved)
+
+
 def _docker_for(config: InstallConfig) -> DockerCLI:
     if config.install_profile == "unraid":
         if os.geteuid() != 0:
@@ -375,12 +393,18 @@ def main(argv: list[str] | None = None) -> int:
             config, plan, _ = _load_config(
                 args.repository, args.env, allow_legacy_cwa=True, journaled_engine=True
             )
+            docker = _docker_for(config)
+            try:
+                config, plan = _resolve_existing(config, docker)
+            except ConfigError:
+                # Doctor reports evidence problems as failed checks rather
+                # than aborting: the journal-resolved config below makes
+                # the image/configuration checks fail on the same evidence.
+                pass
             if isinstance(config, HubInstallConfig):
-                report = HubDoctor(_docker_for(config)).run(
-                    config, plan, deep=args.deep
-                )
+                report = HubDoctor(docker).run(config, plan, deep=args.deep)
             else:
-                report = DeploymentDoctor(_docker_for(config)).run(
+                report = DeploymentDoctor(docker).run(
                     config, plan, deep=args.deep
                 )
             _print_payload(report.to_dict(), compact=args.json)
@@ -392,10 +416,18 @@ def main(argv: list[str] | None = None) -> int:
             if not args.yes:
                 print(json.dumps(plan.to_dict(), sort_keys=True, indent=2))
                 raise ConfigError("uninstall requires --yes after reviewing ownership")
+            docker = _docker_for(config)
+            try:
+                config, plan = _resolve_existing(config, docker)
+            except MissingRecordedImageError:
+                # Uninstall keeps its pre-reader behavior when the recorded
+                # image is gone: the journal-resolved config above drives
+                # the same owned-runtime removal as before (ADR-026 #4).
+                pass
             if isinstance(config, HubInstallConfig):
-                state = HubUninstaller(_docker_for(config)).uninstall(config, plan)
+                state = HubUninstaller(docker).uninstall(config, plan)
             else:
-                state = RuntimeUninstaller(_docker_for(config)).uninstall(config, plan)
+                state = RuntimeUninstaller(docker).uninstall(config, plan)
             _print_payload(state.to_dict(), compact=args.json)
             return 0
         if args.command == "upgrade":
@@ -438,7 +470,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if isinstance(config, HubInstallConfig):
                 raise ConfigError("hub provider changes require a reviewed reinstall in this release")
-            reconfigurer = ProviderReconfigurer(_docker_for(config))
+            docker = _docker_for(config)
+            config, plan = _resolve_existing(config, docker)
+            reconfigurer = ProviderReconfigurer(docker)
             if not args.yes:
                 preview = reconfigurer.preview(config, plan)
                 _print_payload(preview, compact=args.json)
@@ -476,6 +510,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "switch-engine":
             config, plan, _ = _load_config(args.repository, args.env)
+            if is_fresh_v3_install(config):
+                raise ConfigError(
+                    "engine switches refuse a fresh v3 install without a "
+                    "journaled v2 origin; move to a later v3 patch by "
+                    "uninstall plus reinstall on retained data"
+                )
+            if args.engine == "python" and config.identity.major_version == 3:
+                raise ConfigError(
+                    "the stable v3 line selects the Rust engine; refusing a "
+                    "Python engine switch target from this checkout"
+                )
             if args.engine == "rust" and not args.accept_candidate_engine:
                 raise ConfigError(
                     "the Rust engine is an unreleased candidate; "
@@ -491,6 +536,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "rollback-engine":
             config, plan, _ = _load_config(args.repository, args.env)
+            if is_fresh_v3_install(config):
+                raise ConfigError(
+                    "rollback-engine refuses a fresh v3 install without a "
+                    "journaled v2 origin; move to a later v3 patch by "
+                    "uninstall plus reinstall on retained data"
+                )
             if not args.yes:
                 raise ConfigError("rollback-engine requires --yes")
             state = EngineSwitch(_docker_for(config)).rollback(

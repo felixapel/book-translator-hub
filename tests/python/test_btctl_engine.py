@@ -17,9 +17,23 @@ from unittest import mock
 
 import btctl
 from btctl_compose import ComposeInstaller, InstallError
-from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity
+from btctl_core import (
+    LABEL_ENGINE_KEY,
+    LABEL_REVISION_KEY,
+    ConfigError,
+    DeploymentPlan,
+    InstallConfig,
+    ReleaseIdentity,
+    stable_engine_for_version,
+)
 from btctl_docker import DockerCLI, DockerCommandError
-from btctl_engine import EngineJournalStore, engine_policy_error, resolve_engine
+from btctl_engine import (
+    EngineJournalStore,
+    engine_policy_error,
+    is_fresh_v3_install,
+    resolve_engine,
+    resolve_existing_engine,
+)
 from btctl_engine_switch import (
     EngineSwitch,
     host_manifest,
@@ -35,6 +49,8 @@ from tests.python.test_btctl_unraid import values as unraid_values
 
 PRIOR = ReleaseIdentity(version="2.5.3", sha="1" * 40)
 TARGET = ReleaseIdentity(version="2.5.3", sha="2" * 40)
+V3 = ReleaseIdentity(version="3.0.0", sha="3" * 40)
+V3_NEXT = ReleaseIdentity(version="3.0.1", sha="4" * 40)
 PYTHON = {"io.book-translator.engine": "python", "io.book-translator.admin-abi": "1"}
 RUST = {"io.book-translator.engine": "rust", "io.book-translator.admin-abi": "1"}
 
@@ -1074,6 +1090,631 @@ class HubEngineSwitchTests(unittest.TestCase):
             self.assertTrue(switched.image.endswith("-rust"))
             for reader in readers:
                 self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before"])
+
+
+class StableSelectionTests(unittest.TestCase):
+    def test_stable_engine_is_a_pure_function_of_release_major(self):
+        for version, expected in (
+            ("2.5.3", "python"),
+            ("2.5.4", "python"),
+            ("3.0.0", "rust"),
+            ("3.1.4", "rust"),
+        ):
+            with self.subTest(version=version):
+                self.assertEqual(stable_engine_for_version(version), expected)
+        for version in ("4.0.0", "1.0.0", "3.0", "v3.0.0", ""):
+            with self.subTest(version=version):
+                with self.assertRaises(ConfigError):
+                    stable_engine_for_version(version)
+
+    def test_engine_label_key_matches_image_contract(self):
+        self.assertEqual(LABEL_ENGINE_KEY, "io.book-translator.engine")
+
+    def test_split_and_hub_configs_select_by_identity_major(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for identity, engine in ((PRIOR, "python"), (V3, "rust")):
+                with self.subTest(engine=engine):
+                    split = InstallConfig.from_mapping(values(root), identity)
+                    self.assertEqual(split.engine, engine)
+                    self.assertEqual(split.image.endswith("-rust"), engine == "rust")
+                    self.assertEqual(
+                        DeploymentPlan.from_config(split).image, split.image
+                    )
+                    hub = HubInstallConfig.from_mapping(hub_values(root), identity)
+                    self.assertEqual(hub.engine, engine)
+                    self.assertEqual(hub.image.endswith("-rust"), engine == "rust")
+
+
+class FreshV3InstallTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.repository = self.root / "checkout"
+        self.repository.mkdir()
+        self.config = InstallConfig.from_mapping(values(self.root), V3)
+        self.docker = EngineDocker()
+        self.installed = ComposeInstaller(self.docker).install(
+            self.config,
+            DeploymentPlan.from_config(self.config),
+            self.repository,
+        )
+        self.docker.networks["cwa-translate-test-private"]["Internal"] = True
+        self.data = Path(self.config.data_dir)
+        write_rows(self.data / "translations.db", "v3-before")
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_fresh_split_install_builds_rust_and_doctor_passes(self):
+        self.assertTrue(self.installed.image.endswith("-rust"))
+        self.assertIn(
+            ("build_image", self.installed.image, "Dockerfile.rust"),
+            self.docker.calls,
+        )
+        image = self.docker.images[self.installed.image]
+        labels = image["Config"]["Labels"]
+        self.assertEqual(labels[LABEL_ENGINE_KEY], "rust")
+        self.assertEqual(labels[LABEL_REVISION_KEY], V3.sha)
+        self.assertTrue(is_fresh_v3_install(self.config))
+        report = DeploymentDoctor(self.docker).run(
+            self.config, DeploymentPlan.from_config(self.config)
+        )
+        self.assertTrue(report.ok, report.checks)
+
+    def test_engine_policy_allows_fresh_v3_rust_without_a_journal(self):
+        image_id = self.docker.images[self.installed.image]["Id"]
+        self.assertIsNone(engine_policy_error(self.config, RUST, image_id))
+        self.assertIsNotNone(engine_policy_error(self.config, PYTHON, image_id))
+        self.assertIsNotNone(engine_policy_error(self.config, {}, image_id))
+
+    def test_uninstall_then_reinstall_next_v3_patch_retains_data(self):
+        from btctl_lifecycle import RuntimeUninstaller
+
+        resolved = resolve_existing_engine(self.config, self.docker)
+        self.assertEqual(resolved.engine, "rust")
+        RuntimeUninstaller(self.docker).uninstall(
+            resolved, DeploymentPlan.from_config(resolved)
+        )
+        self.assertEqual(rows(self.data / "translations.db"), ["v3-before"])
+        following = InstallConfig.from_mapping(values(self.root), V3_NEXT)
+        reinstalled = ComposeInstaller(self.docker).install(
+            following, DeploymentPlan.from_config(following), self.repository
+        )
+        self.assertEqual(reinstalled.version, "3.0.1")
+        self.assertTrue(reinstalled.image.endswith("-rust"))
+        self.assertIn(
+            ("build_image", reinstalled.image, "Dockerfile.rust"), self.docker.calls
+        )
+        self.assertEqual(rows(self.data / "translations.db"), ["v3-before"])
+
+
+class FreshV3HubAndUnraidTests(unittest.TestCase):
+    def test_fresh_hub_install_builds_rust_and_reinstall_retains_data(self):
+        from btctl_hub import HubDoctor, HubInstaller, HubUninstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3)
+            docker = HubEngineDocker()
+            docker.verify_hub_data_directory = lambda *_a: None
+            docker.compose_down = lambda *_a: setattr(docker, "hub", None)
+            docker.remove_hub_data_credentials = (
+                lambda _i, path, readers: [
+                    (Path(path) / reader / "reader_session_key").unlink(
+                        missing_ok=True
+                    )
+                    for reader in readers
+                ]
+            )
+            installed = HubInstaller(docker).install(
+                config, HubPlan.from_config(config), root
+            )
+            self.assertTrue(installed.image.endswith("-rust"))
+            self.assertIn(
+                ("build_image", installed.image, "Dockerfile.rust"), docker.calls
+            )
+            image_id = installed.resources["hub"]["image_id"]
+            self.assertEqual(docker.hub["Image"], image_id)
+            self.assertEqual(
+                docker.images[image_id]["Config"]["Labels"][LABEL_ENGINE_KEY],
+                "rust",
+            )
+            for reader in ("cwa", "kavita"):
+                write_rows(
+                    Path(config.data_dir) / reader / "translations.db",
+                    f"{reader}-v3",
+                )
+            self.assertEqual(
+                resolve_existing_engine(config, docker).engine, "rust"
+            )
+            report = HubDoctor(docker).run(config, HubPlan.from_config(config))
+            self.assertTrue(report.ok, report.checks)
+            HubUninstaller(docker).uninstall(config, HubPlan.from_config(config))
+            following = HubInstallConfig.from_mapping(hub_values(root), V3_NEXT)
+            reinstalled = HubInstaller(docker).install(
+                following, HubPlan.from_config(following), root
+            )
+            self.assertEqual(reinstalled.version, "3.0.1")
+            self.assertTrue(reinstalled.image.endswith("-rust"))
+            for reader in ("cwa", "kavita"):
+                self.assertEqual(
+                    rows(Path(config.data_dir) / reader / "translations.db"),
+                    [f"{reader}-v3"],
+                )
+
+    def test_fresh_unraid_install_builds_rust(self):
+        from btctl_unraid import UnraidInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = InstallConfig.from_mapping(unraid_values(root), V3)
+            docker = UnraidEngineDocker()
+            installed = UnraidInstaller(
+                docker, prepare_data=lambda path: path.mkdir()
+            ).install(config, DeploymentPlan.from_config(config), root)
+            self.assertTrue(installed.image.endswith("-rust"))
+            image = docker.images[installed.image]
+            self.assertEqual(
+                image["Config"]["Labels"][LABEL_ENGINE_KEY], "rust"
+            )
+            self.assertEqual(
+                image["Config"]["Labels"][LABEL_REVISION_KEY], V3.sha
+            )
+            self.assertEqual(
+                docker.containers["cwa-translate-test-api"]["Image"], image["Id"]
+            )
+            self.assertEqual(resolve_existing_engine(config, docker).engine, "rust")
+
+
+class EngineLabelReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.repository = self.root / "checkout"
+        self.repository.mkdir()
+        self.docker = EngineDocker()
+        self.v2 = InstallConfig.from_mapping(values(self.root), PRIOR)
+        self.v2_state = ComposeInstaller(self.docker).install(
+            self.v2, DeploymentPlan.from_config(self.v2), self.repository
+        )
+        self.v3 = InstallConfig.from_mapping(values(self.root), V3)
+        self.v3_state = None
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def install_v3(self):
+        other = tempfile.mkdtemp(dir=self.root)
+        root = Path(other)
+        config = InstallConfig.from_mapping(values(root), V3)
+        docker = EngineDocker()
+        state = ComposeInstaller(docker).install(
+            config, DeploymentPlan.from_config(config), self.repository
+        )
+        return config, docker, state
+
+    def test_matching_labels_resolve_both_majors(self):
+        self.assertEqual(
+            resolve_existing_engine(self.v2, self.docker).engine, "python"
+        )
+        config, docker, _state = self.install_v3()
+        self.assertEqual(resolve_existing_engine(config, docker).engine, "rust")
+
+    def test_tampered_engine_revision_and_missing_labels_fail_closed(self):
+        config, docker, state = self.install_v3()
+        labels = docker.images[state.image]["Config"]["Labels"]
+        cases = (
+            ("engine", lambda: labels.__setitem__(LABEL_ENGINE_KEY, "python")),
+            ("missing", lambda: (labels.pop(LABEL_ENGINE_KEY), labels.pop(
+                "io.book-translator.admin-abi"))),
+            ("partial", lambda: labels.pop("io.book-translator.admin-abi")),
+            ("revision", lambda: labels.__setitem__(LABEL_REVISION_KEY, "9" * 40)),
+            (
+                "revision-missing",
+                lambda: (
+                    labels.pop(LABEL_REVISION_KEY, None),
+                    labels.pop("io.cwa-translate.revision", None),
+                ),
+            ),
+        )
+        original = dict(labels)
+        for name, damage in cases:
+            with self.subTest(name=name):
+                labels.clear()
+                labels.update(original)
+                damage()
+                with self.assertRaises(ConfigError):
+                    resolve_existing_engine(config, docker)
+
+    def test_missing_recorded_image_fails_closed(self):
+        _config, docker, state = self.install_v3()
+        image_id = docker.images[state.image]["Id"]
+        docker.images.pop(state.image)
+        docker.images.pop(image_id)
+        with self.assertRaises(ConfigError):
+            resolve_existing_engine(_config, docker)
+
+    def test_v3_operator_refuses_an_unjournaled_v2_install(self):
+        with self.assertRaisesRegex(ConfigError, "refuses to manage"):
+            resolve_existing_engine(self.v3, self.docker)
+
+    def test_journal_and_label_must_agree(self):
+        target = InstallConfig.from_mapping(values(self.root), TARGET)
+        EngineSwitch(self.docker).switch(target, self.repository, engine="rust")
+        resolved = resolve_engine(target)
+        self.assertEqual(resolved.engine, "rust")
+        self.assertEqual(
+            resolve_existing_engine(target, self.docker).engine, "rust"
+        )
+        labels = self.docker.images[resolved.image]["Config"]["Labels"]
+        labels[LABEL_ENGINE_KEY] = "python"
+        with self.assertRaisesRegex(ConfigError, "journal"):
+            resolve_existing_engine(target, self.docker)
+
+    def test_hub_reader_uses_recorded_image_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3)
+            docker = HubEngineDocker()
+            docker.verify_hub_data_directory = lambda *_a: None
+            from btctl_hub import HubInstaller
+
+            installed = HubInstaller(docker).install(
+                config, HubPlan.from_config(config), root
+            )
+            image_id = installed.resources["hub"]["image_id"]
+            self.assertEqual(resolve_existing_engine(config, docker).engine, "rust")
+            docker.images[image_id]["Config"]["Labels"][LABEL_REVISION_KEY] = "9" * 40
+            with self.assertRaises(ConfigError):
+                resolve_existing_engine(config, docker)
+
+
+class FreshV3RefusalTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.repository = self.root / "checkout"
+        self.repository.mkdir()
+        self.config = InstallConfig.from_mapping(values(self.root), V3)
+        self.docker = EngineDocker()
+        ComposeInstaller(self.docker).install(
+            self.config, DeploymentPlan.from_config(self.config), self.repository
+        )
+        write_rows(Path(self.config.data_dir) / "translations.db", "fresh-v3")
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_switch_and_rollback_refuse_on_a_fresh_v3_install(self):
+        switch = EngineSwitch(self.docker)
+        for engine in ("python", "rust"):
+            with self.subTest(engine=engine):
+                with self.assertRaisesRegex(InstallError, "fresh v3"):
+                    switch.switch(self.config, self.repository, engine=engine)
+        with self.assertRaisesRegex(InstallError, "fresh v3"):
+            switch.rollback(self.config)
+
+    def _env_file(self, mapping, name="split.env"):
+        env = self.root / name
+        env.write_text(
+            "".join(f"{key}={value}\n" for key, value in mapping.items()),
+            encoding="utf-8",
+        )
+        env.chmod(0o600)
+        return env
+
+    def test_cli_refuses_fresh_v3_switch_and_rollback_without_candidate_flag(self):
+        env = self._env_file(values(self.root))
+        for argv in (
+            ["switch-engine", "--env", str(env), "--engine", "python", "--yes"],
+            ["switch-engine", "--env", str(env), "--engine", "rust", "--yes"],
+            ["rollback-engine", "--env", str(env), "--yes"],
+        ):
+            with self.subTest(argv=argv[0] + argv[3] if len(argv) > 3 else argv[0]):
+                with mock.patch("btctl._release_identity", return_value=V3), \
+                        mock.patch("btctl.validate_unraid_config_paths"), \
+                        redirect_stderr(StringIO()) as error:
+                    self.assertEqual(btctl.main(argv), 64)
+                self.assertIn("fresh v3", error.getvalue())
+
+    def test_cli_keeps_candidate_flag_for_v2_conversions(self):
+        env = self._env_file(values(self.root), "v2.env")
+        # The recorded install in this root is the fresh v3 one; rebuild a
+        # v2-origin root for the conversion checks.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "checkout"
+            repository.mkdir()
+            prior = InstallConfig.from_mapping(values(root), PRIOR)
+            docker = EngineDocker()
+            ComposeInstaller(docker).install(
+                prior, DeploymentPlan.from_config(prior), repository
+            )
+            write_rows(Path(prior.data_dir) / "translations.db", "v2-data")
+            env2 = root / "split.env"
+            env2.write_text(
+                "".join(f"{k}={v}\n" for k, v in values(root).items()),
+                encoding="utf-8",
+            )
+            env2.chmod(0o600)
+            target = InstallConfig.from_mapping(values(root), TARGET)
+            EngineSwitch(docker).switch(target, repository, engine="rust")
+            with mock.patch("btctl._release_identity", return_value=TARGET), \
+                    mock.patch("btctl.validate_unraid_config_paths"), \
+                    redirect_stderr(StringIO()) as error:
+                self.assertEqual(
+                    btctl.main([
+                        "switch-engine", "--env", str(env2),
+                        "--engine", "rust", "--yes",
+                    ]),
+                    64,
+                )
+                self.assertIn("--accept-candidate-engine", error.getvalue())
+            # A v3 checkout switching a v2 install back to Python is refused
+            # as an unstable target, not silently built.
+            rolled = EngineSwitch(docker)
+            rolled.rollback(target)
+            with mock.patch("btctl._release_identity", return_value=V3), \
+                    mock.patch("btctl.validate_unraid_config_paths"), \
+                    redirect_stderr(StringIO()) as error:
+                self.assertEqual(
+                    btctl.main([
+                        "switch-engine", "--env", str(env2),
+                        "--engine", "python", "--yes",
+                    ]),
+                    64,
+                )
+                self.assertIn("stable v3", error.getvalue())
+
+
+class ReconfigureAndDispatcherTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.repository = self.root / "checkout"
+        self.repository.mkdir()
+        self.config = InstallConfig.from_mapping(values(self.root), V3)
+        self.docker = EngineDocker()
+        ComposeInstaller(self.docker).install(
+            self.config, DeploymentPlan.from_config(self.config), self.repository
+        )
+        self.docker.networks["cwa-translate-test-private"]["Internal"] = True
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def _env_file(self, mapping):
+        env = self.root / "reconfigure.env"
+        env.write_text(
+            "".join(f"{key}={value}\n" for key, value in mapping.items()),
+            encoding="utf-8",
+        )
+        env.chmod(0o600)
+        return env
+
+    def test_reconfigure_on_rust_v3_uses_reader_and_needs_confirmation(self):
+        changed = {**values(self.root), "LLM_MODEL": "other-model"}
+        env = self._env_file(changed)
+        with mock.patch("btctl._release_identity", return_value=V3), \
+                mock.patch("btctl.validate_unraid_config_paths"), \
+                mock.patch("btctl._docker_for", return_value=self.docker), \
+                mock.patch("sys.stdout", StringIO()), \
+                redirect_stderr(StringIO()) as error:
+            self.assertEqual(btctl.main(["reconfigure", "--env", str(env)]), 64)
+        self.assertIn("requires --yes", error.getvalue())
+        # A tampered revision label is refused by the reader before any
+        # provider cutover can start.
+        labels = self.docker.images[self.config.image]["Config"]["Labels"]
+        labels[LABEL_REVISION_KEY] = "9" * 40
+        calls = list(self.docker.calls)
+        with mock.patch("btctl._release_identity", return_value=V3), \
+                mock.patch("btctl.validate_unraid_config_paths"), \
+                mock.patch("btctl._docker_for", return_value=self.docker), \
+                redirect_stderr(StringIO()) as error:
+            self.assertEqual(
+                btctl.main(["reconfigure", "--env", str(env), "--yes"]), 64
+            )
+        self.assertIn("revision", error.getvalue())
+        self.assertEqual(
+            [call for call in self.docker.calls[len(calls):]
+             if call[0] in {"compose_recreate_service", "remove_container"}],
+            [],
+        )
+
+    def test_containerized_dispatcher_carries_selection_and_refuses_switch(self):
+        from btctl_container import _config_for_command, command_path_access
+
+        for command in ("switch-engine", "rollback-engine"):
+            with self.assertRaises(ConfigError):
+                command_path_access(command)
+        env = self._env_file(unraid_values(self.root))
+        for identity, engine in ((V3, "rust"), (TARGET, "python")):
+            with self.subTest(engine=engine):
+                with mock.patch(
+                    "btctl_container._release_identity", return_value=identity
+                ):
+                    config, _values = _config_for_command(
+                        "install", self.repository, env, identity.sha
+                    )
+                self.assertEqual(config.engine, engine)
+
+    def test_adopt_stays_python_only(self):
+        from btctl_compose import ComposeAdopter
+
+        with self.assertRaisesRegex(InstallError, "Python"):
+            ComposeAdopter(self.docker).adopt(
+                self.config, DeploymentPlan.from_config(self.config)
+            )
+
+
+class ClarificationTests(unittest.TestCase):
+    def _split_root(self, root: Path, identity):
+        repository = root / "checkout"
+        repository.mkdir(exist_ok=True)
+        config = InstallConfig.from_mapping(values(root), identity)
+        docker = EngineDocker()
+        state = ComposeInstaller(docker).install(
+            config, DeploymentPlan.from_config(config), repository
+        )
+        return repository, config, docker, state
+
+    def _env_file(self, root: Path, mapping):
+        env = root / "split.env"
+        env.write_text(
+            "".join(f"{key}={value}\n" for key, value in mapping.items()),
+            encoding="utf-8",
+        )
+        env.chmod(0o600)
+        return env
+
+    def test_doctor_reports_missing_recorded_image_as_failed_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _repo, config, docker, state = self._split_root(root, V3)
+            image_id = docker.images[state.image]["Id"]
+            docker.images.pop(state.image)
+            docker.images.pop(image_id)
+            env = self._env_file(root, values(root))
+            stdout = StringIO()
+            with mock.patch("btctl._release_identity", return_value=V3), \
+                    mock.patch("btctl.validate_unraid_config_paths"), \
+                    mock.patch("btctl._docker_for", return_value=docker), \
+                    mock.patch("sys.stdout", stdout), \
+                    redirect_stderr(StringIO()):
+                self.assertEqual(btctl.main(["doctor", "--env", str(env)]), 1)
+            report = json.loads(stdout.getvalue())
+            self.assertFalse(report["ok"])
+            self.assertIn(
+                "failed",
+                [c["status"] for c in report["checks"] if c["name"] == "image"],
+            )
+
+    def test_uninstall_with_missing_image_keeps_previous_behavior(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _repo, config, docker, state = self._split_root(root, V3)
+            write_rows(Path(config.data_dir) / "translations.db", "kept")
+            image_id = docker.images[state.image]["Id"]
+            docker.images.pop(state.image)
+            docker.images.pop(image_id)
+            env = self._env_file(root, values(root))
+            with mock.patch("btctl._release_identity", return_value=V3), \
+                    mock.patch("btctl.validate_unraid_config_paths"), \
+                    mock.patch("btctl._docker_for", return_value=docker), \
+                    mock.patch("sys.stdout", StringIO()), \
+                    redirect_stderr(StringIO()):
+                self.assertEqual(
+                    btctl.main(["uninstall", "--env", str(env), "--yes"]), 0
+                )
+            from btctl_core import StateStore
+
+            self.assertEqual(
+                StateStore(Path(config.state_dir)).load().status, "uninstalled"
+            )
+            self.assertEqual(
+                rows(Path(config.data_dir) / "translations.db"), ["kept"]
+            )
+
+    def test_fix_forward_refuses_lower_checkout_and_tampered_history(self):
+        from btctl_lifecycle import RuntimeUninstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository, config, docker, state = self._split_root(root, V3_NEXT)
+            write_rows(Path(config.data_dir) / "translations.db", "newer")
+            RuntimeUninstaller(docker).uninstall(
+                config, DeploymentPlan.from_config(config)
+            )
+            state_bytes = (Path(config.state_dir) / "state.json").read_bytes()
+            builds = [c for c in docker.calls if c[0] == "build_image"]
+            lower = InstallConfig.from_mapping(values(root), V3)
+            with self.assertRaisesRegex(InstallError, "lower"):
+                ComposeInstaller(docker).install(
+                    lower, DeploymentPlan.from_config(lower), repository
+                )
+            self.assertEqual(
+                (Path(config.state_dir) / "state.json").read_bytes(), state_bytes
+            )
+            self.assertEqual(
+                builds, [c for c in docker.calls if c[0] == "build_image"]
+            )
+            history = Path(config.state_dir) / "history"
+            history.mkdir(mode=0o700)
+            forged = history / f"{state.install_id}-uninstalled.json"
+            forged.write_text("{}\n", encoding="utf-8")
+            forged.chmod(0o600)
+            with self.assertRaisesRegex(InstallError, "archived state history"):
+                ComposeInstaller(docker).install(
+                    config, DeploymentPlan.from_config(config), repository
+                )
+            self.assertEqual(
+                rows(Path(config.data_dir) / "translations.db"), ["newer"]
+            )
+
+    def test_hub_fix_forward_refuses_lower_checkout(self):
+        from btctl_hub import HubInstaller, HubUninstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3_NEXT)
+            docker = HubEngineDocker()
+            docker.verify_hub_data_directory = lambda *_a: None
+            docker.compose_down = lambda *_a: setattr(docker, "hub", None)
+            docker.remove_hub_data_credentials = (
+                lambda _i, path, readers: [
+                    (Path(path) / reader / "reader_session_key").unlink(
+                        missing_ok=True
+                    )
+                    for reader in readers
+                ]
+            )
+            HubInstaller(docker).install(config, HubPlan.from_config(config), root)
+            HubUninstaller(docker).uninstall(config, HubPlan.from_config(config))
+            builds = [c for c in docker.calls if c[0] == "build_image"]
+            lower = HubInstallConfig.from_mapping(hub_values(root), V3)
+            with self.assertRaisesRegex(InstallError, "lower"):
+                HubInstaller(docker).install(
+                    lower, HubPlan.from_config(lower), root
+                )
+            self.assertEqual(
+                builds, [c for c in docker.calls if c[0] == "build_image"]
+            )
+
+    def test_v2_origin_reinstall_from_v3_archives_journal_and_refuses_pair(self):
+        from btctl_lifecycle import RuntimeUninstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository, prior, docker, installed = self._split_root(root, PRIOR)
+            target = InstallConfig.from_mapping(values(root), TARGET)
+            EngineSwitch(docker).switch(target, repository, engine="rust")
+            write_rows(Path(prior.data_dir) / "translations.db", "under-rust")
+            journal = EngineJournalStore.for_config(target)
+            old_id = journal.load()["install_id"]
+            self.assertEqual(old_id, installed.install_id)
+            rust = resolve_engine(target)
+            RuntimeUninstaller(docker).uninstall(
+                rust, DeploymentPlan.from_config(rust)
+            )
+            v3 = InstallConfig.from_mapping(values(root), V3)
+            ComposeInstaller(docker).install(
+                v3, DeploymentPlan.from_config(v3), repository
+            )
+            self.assertEqual(
+                rows(Path(prior.data_dir) / "translations.db"), ["under-rust"]
+            )
+            self.assertTrue(is_fresh_v3_install(v3))
+            with self.assertRaisesRegex(InstallError, "fresh v3"):
+                EngineSwitch(docker).rollback(v3)
+            archived = (
+                Path(v3.backup_dir) / "engine-switch"
+                / f"{v3.install_name}.{old_id}" / "journal.json"
+            )
+            self.assertTrue(archived.is_file())
+            self.assertEqual(json.loads(archived.read_text())["install_id"], old_id)
+            with self.assertRaisesRegex(InstallError, "fresh v3"):
+                EngineSwitch(docker).switch(v3, repository, engine="python")
 
 
 if __name__ == "__main__":

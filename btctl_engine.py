@@ -1,9 +1,13 @@
-"""Journal-backed runtime engine policy for the local operator (ADR-025).
+"""Journal-backed runtime engine policy for the local operator (ADR-025/026).
 
 The released operator manages only Python-engine images. A Rust-engine image
 is accepted only while the install's engine-switch journal records that exact
 image ID as the active runtime: the target of a switch in progress or
-completed, or the prior image a rollback or failed switch returns to.
+completed, or the prior image a rollback or failed switch returns to. ADR-026
+retires that journal-only refusal for a fresh install of the stable v3 line,
+whose engine stable selection (``btctl_core.stable_engine_for_version``)
+derives from the validated release identity. Existing installs are resolved
+by ``resolve_existing_engine`` from the recorded image's engine label.
 
 The journal lives in ``<BT_BACKUP_DIR>/engine-switch/<install name>/`` and
 never in the state directory, whose v2.5.3 allowlist rejects unknown entries.
@@ -20,7 +24,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from btctl_core import ConfigError, _fsync_directory, ensure_directory_durable, read_private_text
+from btctl_core import (
+    LABEL_REVISION_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    ConfigError,
+    _SEMVER_RE,
+    _fsync_directory,
+    ensure_directory_durable,
+    read_private_text,
+)
 from btctl_docker import runtime_image_contract
 
 
@@ -42,6 +54,10 @@ _SIDE_FIELDS = frozenset(
 
 class EngineJournalError(ConfigError):
     """The engine-switch journal is missing, unsafe or malformed."""
+
+
+class MissingRecordedImageError(ConfigError):
+    """The recorded runtime image is missing or has no recorded identity."""
 
 
 class EngineJournalStore:
@@ -175,8 +191,8 @@ def validate_journal(payload: Any) -> dict[str, Any]:
     return dict(payload)
 
 
-def _state_install_id(config) -> str | None:
-    """The install ID in state.json, or None when no readable state exists."""
+def recorded_state(config) -> dict[str, Any] | None:
+    """The recorded state.json object, or None when no readable state exists."""
     state_dir = Path(config.state_dir)
     if not (state_dir / "state.json").exists():
         return None
@@ -184,7 +200,19 @@ def _state_install_id(config) -> str | None:
         payload = json.loads(read_private_text(state_dir, "state.json", label="deployment state"))
     except (ConfigError, json.JSONDecodeError):
         return None
-    value = payload.get("install_id") if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) else None
+
+
+def _recorded_major(version: object) -> int | None:
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        return None
+    return int(version.split(".", 1)[0])
+
+
+def _state_install_id(config) -> str | None:
+    """The install ID in state.json, or None when no readable state exists."""
+    payload = recorded_state(config)
+    value = payload.get("install_id") if payload is not None else None
     return value if isinstance(value, str) else None
 
 
@@ -198,6 +226,31 @@ def journal_for_install(config) -> dict[str, Any] | None:
     if journal is None or journal["install_id"] != _state_install_id(config):
         return None
     return journal
+
+
+def journal_records_v2_origin(config) -> bool:
+    """True when this install's own journal records a v2 prior runtime."""
+    try:
+        journal = journal_for_install(config)
+    except ConfigError:
+        return False
+    if journal is None:
+        return False
+    prior = journal.get("prior")
+    version = prior.get("version") if isinstance(prior, dict) else None
+    return _recorded_major(version) == 2
+
+
+def is_fresh_v3_install(config) -> bool:
+    """True for a recorded major-3 install with no v2-origin journal.
+
+    A journal left by an earlier install of the same name never counts:
+    ``journal_for_install`` already requires the recorded install ID.
+    """
+    state = recorded_state(config)
+    if state is None:
+        return False
+    return _recorded_major(state.get("version")) == 3 and not journal_records_v2_origin(config)
 
 
 def switch_in_progress(config) -> bool:
@@ -222,6 +275,11 @@ def engine_policy_error(config, labels: dict | None, image_id: object) -> str | 
     if engine != expected or engine not in ENGINES:
         return "local image runtime engine is not supported by this operator"
     if engine == "python":
+        return None
+    # ADR-026: the stable v3 line selects Rust by validated release
+    # identity, so a major-3 operator needs no journal for its own Rust
+    # runtime. Major-2 operators keep the journal-only admission below.
+    if _recorded_major(getattr(getattr(config, "identity", None), "version", None)) == 3:
         return None
     try:
         journal = journal_for_install(config)
@@ -253,3 +311,104 @@ def resolve_engine(config: Any) -> Any:
     ):
         return replace(config, engine=record["engine"])
     return config
+
+
+def resolve_existing_engine(config: Any, docker) -> Any:
+    """Resolve one existing install's engine from its recorded image labels.
+
+    Doctor, uninstall and reconfigure use this reader (ADR-026): split
+    state records the image tag and hub state ``resources.hub.image_id``;
+    the inspected image's ``io.book-translator.engine`` label decides the
+    engine and its revision label must match the recorded revision. A
+    journaled ADR-025 conversion must agree with the label. Any missing,
+    malformed or disagreeing evidence fails closed with ``ConfigError``.
+    When no readable state exists the config is returned unchanged so the
+    caller's own state checks report the problem.
+    """
+    state = recorded_state(config)
+    if state is None:
+        return config
+    recorded_version = state.get("version")
+    recorded_revision = state.get("revision")
+    recorded_major = _recorded_major(recorded_version)
+    if (
+        recorded_major is None
+        or not isinstance(recorded_revision, str)
+        or not recorded_revision
+    ):
+        raise ConfigError(
+            "recorded deployment state identity is invalid; refusing to manage this install"
+        )
+    try:
+        checkout_major = config.identity.major_version
+    except ConfigError as exc:
+        raise ConfigError(
+            "validated release identity is invalid; refusing to manage this install"
+        ) from exc
+    v2_origin = journal_records_v2_origin(config)
+    if recorded_major != checkout_major and not v2_origin:
+        raise ConfigError(
+            f"this operator (major {checkout_major}) refuses to manage a "
+            f"v{recorded_major} install without a journaled ADR-025 conversion; "
+            "use the recording checkout or switch-engine from a supported checkout"
+        )
+    resources = state.get("resources") if isinstance(state.get("resources"), dict) else {}
+    hub = resources.get("hub") if isinstance(resources.get("hub"), dict) else {}
+    reference = str(hub.get("image_id") or "") or str(state.get("image") or "")
+    if not reference:
+        raise MissingRecordedImageError(
+            "recorded runtime image identity is missing; refusing to manage this install"
+        )
+    image = docker.inspect_image(reference)
+    if image is None:
+        raise MissingRecordedImageError(
+            "recorded runtime image is unavailable; refusing to manage this install"
+        )
+    labels = (image.get("Config") or {}).get("Labels") or {}
+    if not isinstance(labels, dict):
+        raise ConfigError(
+            "recorded runtime image labels are invalid; refusing to manage this install"
+        )
+    try:
+        engine, _abis = runtime_image_contract(labels)
+    except ValueError as exc:
+        raise ConfigError(
+            "recorded runtime image engine labels are invalid; refusing to manage this install"
+        ) from exc
+    revisions = [
+        labels[key]
+        for key in (LABEL_REVISION_KEY, LEGACY_LABEL_REVISION_KEY)
+        if key in labels
+    ]
+    if not revisions or any(value != recorded_revision for value in revisions):
+        raise ConfigError(
+            "recorded runtime image revision label does not match deployment state; "
+            "refusing to manage this install"
+        )
+    try:
+        journal = journal_for_install(config)
+    except ConfigError as exc:
+        raise ConfigError(
+            "the engine-switch journal could not be verified; refusing to manage this install"
+        ) from exc
+    if journal is not None:
+        record = journal[active_side(journal)]
+        if record.get("engine") != engine:
+            raise ConfigError(
+                "recorded runtime image engine disagrees with the engine-switch journal; "
+                "refusing to manage this install"
+            )
+        recorded_image_id = record.get("image_id")
+        if recorded_image_id and image.get("Id") != recorded_image_id:
+            raise ConfigError(
+                "recorded runtime image ID disagrees with the engine-switch journal; "
+                "refusing to manage this install"
+            )
+    if not v2_origin:
+        expected = {2: "python", 3: "rust"}.get(recorded_major)
+        if expected is None or engine != expected:
+            raise ConfigError(
+                "recorded runtime image engine does not match its recorded release major; "
+                "refusing to manage this install"
+            )
+    return replace(config, engine=engine)

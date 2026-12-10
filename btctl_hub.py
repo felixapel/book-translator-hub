@@ -42,6 +42,8 @@ from btctl_core import (
     OperationLock,
     operation_lock_targets,
     ReleaseIdentity,
+    is_lower_release_version,
+    stable_engine_for_version,
     StateStore,
     _absolute_dir,
     _require_disjoint_directories,
@@ -227,6 +229,7 @@ class HubInstallConfig:
             reader_networks=networks,
             reader_image_ids=image_ids,
             environment=_runtime_environment(values, runtime),
+            engine=stable_engine_for_version(identity.version),
         )
 
 
@@ -602,6 +605,32 @@ def _verify_completed_hub_state(config: HubInstallConfig, prior: HubState) -> No
         or prior.resources["data"].get("path") != config.data_dir
     ):
         raise InstallError("completed hub state belongs to different resources")
+    try:
+        lower = is_lower_release_version(config.identity.version, prior.version)
+    except ConfigError as exc:
+        raise InstallError(
+            "completed hub state recorded version is invalid; refusing reinstall"
+        ) from exc
+    if lower:
+        raise InstallError(
+            f"checkout version {config.identity.version} is lower than the "
+            f"completed hub version {prior.version}; refusing reinstall"
+        )
+    history_dir = Path(config.state_dir) / "history"
+    history_name = f"{prior.install_id}-{prior.status}.json"
+    if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+        try:
+            archived = json.loads(
+                read_private_text(history_dir, history_name, label="hub state history")
+            )
+        except (ConfigError, json.JSONDecodeError) as exc:
+            raise InstallError(
+                "completed hub state does not match its archived state history"
+            ) from exc
+        if archived != prior.to_dict():
+            raise InstallError(
+                "completed hub state does not match its archived state history"
+            )
     # Include readers the replacement configuration might no longer enable.
     if prior.resources["hub"].get("removed") is not True or not set(prior.readers) <= {"cwa", "kavita"}:
         raise InstallError("completed hub state has incomplete removal evidence")
@@ -926,7 +955,13 @@ class HubInstaller:
                 LABEL_SOURCE_KEY: "local-checkout",
                 LABEL_TOPOLOGY_KEY: "hub",
             }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(config)
             ensure_directory_durable(data_dir, enforce_existing_mode=False)
             reader_names = tuple(

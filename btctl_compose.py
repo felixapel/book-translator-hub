@@ -41,6 +41,8 @@ from btctl_core import (
     StateStore,
     _fsync_directory,
     ensure_directory_durable,
+    is_lower_release_version,
+    read_private_text,
 )
 
 
@@ -77,6 +79,32 @@ def _completed_uninstall_for_reinstall(
         raise InstallError("deployment state already exists; use doctor or upgrade")
     if state.install_profile != config.install_profile:
         raise InstallError("completed uninstall belongs to a different install profile")
+    try:
+        lower = is_lower_release_version(config.identity.version, state.version)
+    except ConfigError as exc:
+        raise InstallError(
+            "completed uninstall recorded version is invalid; refusing reinstall"
+        ) from exc
+    if lower:
+        raise InstallError(
+            f"checkout version {config.identity.version} is lower than the "
+            f"completed uninstall version {state.version}; refusing reinstall"
+        )
+    history_dir = Path(config.state_dir) / "history"
+    history_name = f"{state.install_id}-{state.status}.json"
+    if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+        try:
+            archived = json.loads(
+                read_private_text(history_dir, history_name, label="state history")
+            )
+        except (ConfigError, json.JSONDecodeError) as exc:
+            raise InstallError(
+                "completed uninstall does not match its archived state history"
+            ) from exc
+        if archived != state.to_dict():
+            raise InstallError(
+                "completed uninstall does not match its archived state history"
+            )
     identities = {
         "api": "name",
         "proxy": "name",
@@ -221,7 +249,10 @@ def _probe_runtime_dependencies(
 
 
 class ComposeDocker(DockerProbeBase, Protocol):
-    def build_image(self, repository: Path, image: str, labels: dict[str, str]) -> None: ...
+    def build_image(
+        self, repository: Path, image: str, labels: dict[str, str],
+        *, dockerfile: str = "Dockerfile",
+    ) -> None: ...
     def prepare_data_directory(self, image: str, path: Path) -> None: ...
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None: ...
     def compose_validate(self, document: Path, project: str) -> None: ...
@@ -980,7 +1011,13 @@ class ComposeInstaller:
                     for key, value in image_labels.items()
                     if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(
                 config, self.docker.inspect_image(config.image)
             )
@@ -1146,6 +1183,11 @@ class ComposeAdopter:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.adopt(config, plan, _operation_locked=True)
+        if config.engine != "python":
+            raise InstallError(
+                "adoption supports only the Python runtime engine; "
+                "a Rust install is managed by install, doctor, and uninstall"
+            )
         if config.install_profile != "compose-existing":
             raise InstallError("Compose adoption requires compose-existing profile")
         self.docker.require_available()

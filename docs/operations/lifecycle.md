@@ -180,6 +180,27 @@ upgrade/rollback or topology migration/rollback. Managed Rust split sources
 must return to their original Python runtime before a topology migration;
 the ordinary topology workflow does not perform an engine ownership handoff.
 
+A fresh v3 Rust install moves forward only by the uninstall-plus-reinstall
+sequence above: `uninstall` from the recording checkout (data and backups
+are retained), then `install` from the newer exact v3 checkout on the same
+state and data paths. `install` refuses, before any container, state or
+data change, a checkout version lower than the archived completed state's
+version, a completed state whose install ID does not match its
+`history/` archive entry, or a data path that differs from the archived
+completed state. There is no v3 update command, and `upgrade` remains the
+v2.1.4-only migration. On a fresh v3 install (recorded major 3 with no
+v2-origin ADR-025 journal) both `switch-engine` and `rollback-engine`
+refuse. If a v2-origin journaled install is uninstalled and reinstalled
+from a v3 checkout, it becomes a fresh v3 install: its old journal is kept
+(archived beside the new install's journal on the next switch or rollback
+attempt, never deleted) and both pair commands refuse from then on,
+because the pre-switch snapshot predates the reinstall and rolling back
+would lose newer data. Before that uninstall-plus-reinstall, the
+journaled pair keeps working exactly as recorded in ADR-025. A missing
+recorded runtime image never changes uninstall's owned-runtime removal,
+is reported by `doctor` as a failed `image` check, and refuses
+`reconfigure` before mutation; see [engine selection](../install/btctl.md#runtime-engine-selection).
+
 ## Failure behavior
 
 - Invalid source identity stops before an operator receives the Docker socket.
