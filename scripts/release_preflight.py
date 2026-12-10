@@ -27,10 +27,15 @@ SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 PIN_RE = re.compile(r"^[0-9a-f]{64}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 JOBS_HEADING_RE = re.compile(r"^jobs:\s*(?:#.*)?$")
-JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
-MIRROR_V25_RE = re.compile(r"^refs/tags/v2\.5\.([0-9]+)$")
+JOB_KEY_RE = re.compile(
+    r"^  (?:\"([A-Za-z0-9_-]+)\"|'([A-Za-z0-9_-]+)'|([A-Za-z0-9_-]+)):"
+    r"\s*(?:#.*)?$"
+)
+MIRROR_V25_RE = re.compile(rf"^refs/tags/v2\.5\.({CORE})$")
 POLICY_PATH = "docs/maintainers/maintenance-policy.json"
 RELEASE_WORKFLOW_PATH = ".gitea/workflows/release.yml"
+POLICY_MAX_BYTES = 64 * 1024
+WORKFLOW_MAX_BYTES = 1024 * 1024
 MAINTENANCE_BRANCH = "maintenance/v2.5"
 MAINTENANCE_FAMILY = "v2.5"
 REQUIRED_V3_JOBS = (
@@ -81,7 +86,7 @@ def _read_text(path: Path, label: str) -> str:
 def _read_json(path: Path, label: str) -> dict:
     try:
         value = json.loads(_read_text(path, label))
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PreflightError(f"{label} is not valid JSON") from exc
     if not isinstance(value, dict):
         raise PreflightError(f"{label} must contain a JSON object")
@@ -101,6 +106,8 @@ def _git(
             check=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
             timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -231,7 +238,7 @@ def _verify_mirror(
 
 
 def _tree_blob(
-    repository: Path, commit: str, path: str, label: str
+    repository: Path, commit: str, path: str, label: str, *, max_bytes: int
 ) -> bytes | None:
     listing = _git(
         repository,
@@ -240,6 +247,30 @@ def _tree_blob(
     )
     if not listing.stdout.strip():
         return None
+    entries = [entry for entry in listing.stdout.split("\x00") if entry]
+    metadata, separator, entry_path = (
+        entries[0].partition("\t") if len(entries) == 1 else ("", "", "")
+    )
+    fields = metadata.split()
+    if (
+        not separator
+        or len(fields) != 3
+        or entry_path != path
+        or fields[1] != "blob"
+        or fields[0] not in ("100644", "100755")
+    ):
+        raise PreflightError(f"{label} is not a regular file")
+    size_result = _git(
+        repository, ["cat-file", "-s", fields[2]], label=label
+    )
+    try:
+        size = int(size_result.stdout.strip())
+    except ValueError as exc:
+        raise PreflightError(f"{label} could not be verified") from exc
+    if size > max_bytes:
+        raise PreflightError(
+            f"{label} exceeds the maximum size of {max_bytes} bytes"
+        )
     try:
         result = subprocess.run(
             ["git", "-C", str(repository), "cat-file", "-p", f"{commit}:{path}"],
@@ -261,7 +292,7 @@ def _parse_policy(raw: bytes) -> dict:
         raise PreflightError("maintenance policy is not valid UTF-8") from exc
     try:
         value = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PreflightError("maintenance policy is not valid JSON") from exc
     if not isinstance(value, dict):
         raise PreflightError("maintenance policy must contain a JSON object")
@@ -327,7 +358,13 @@ def _parse_policy(raw: bytes) -> dict:
 
 
 def _read_policy(repository: Path, main_sha: str) -> dict | None:
-    raw = _tree_blob(repository, main_sha, POLICY_PATH, "maintenance policy")
+    raw = _tree_blob(
+        repository,
+        main_sha,
+        POLICY_PATH,
+        "maintenance policy",
+        max_bytes=POLICY_MAX_BYTES,
+    )
     if raw is None:
         return None
     return _parse_policy(raw)
@@ -341,11 +378,14 @@ def _workflow_jobs(text: str) -> set[str]:
             if JOBS_HEADING_RE.match(line):
                 in_jobs = True
             continue
-        if line[:1] not in ("", " ", "\t"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if line[:1] not in (" ", "\t"):
             break
         match = JOB_KEY_RE.match(line)
         if match:
-            jobs.add(match.group(1))
+            jobs.add(match.group(1) or match.group(2) or match.group(3))
     return jobs
 
 
@@ -355,6 +395,7 @@ def _verify_v3_jobs(repository: Path, expected_sha: str) -> None:
         expected_sha,
         RELEASE_WORKFLOW_PATH,
         "candidate release workflow",
+        max_bytes=WORKFLOW_MAX_BYTES,
     )
     if raw is None:
         raise PreflightError(
@@ -423,7 +464,12 @@ def _mirror_v25_patches(repository: Path, mirror_url: str) -> set[int]:
             continue
         match = MIRROR_V25_RE.fullmatch(fields[1])
         if match:
-            patches.add(int(match.group(1)))
+            digits = match.group(1)
+            if len(digits) > 18:
+                raise PreflightError(
+                    "mirror maintenance tag patch number is too large"
+                )
+            patches.add(int(digits))
     return patches
 
 
@@ -453,6 +499,7 @@ def _verify_maintenance_route(
         origin,
         RELEASE_WORKFLOW_PATH,
         "maintenance origin release workflow",
+        max_bytes=WORKFLOW_MAX_BYTES,
     )
     if origin_raw is None:
         raise PreflightError(
@@ -468,6 +515,7 @@ def _verify_maintenance_route(
         expected_sha,
         RELEASE_WORKFLOW_PATH,
         "candidate release workflow",
+        max_bytes=WORKFLOW_MAX_BYTES,
     )
     if candidate_raw is None:
         raise PreflightError(
@@ -514,6 +562,15 @@ def _verify_maintenance_route(
             raise PreflightError(
                 "maintenance release must be the next patch "
                 f"v2.5.{policy['approved_next_patch']} per policy next_patch"
+            )
+        mirrored = _mirror_v25_patches(repository, mirror_url)
+        mirrored.discard(patch)
+        if mirrored and patch <= max(mirrored):
+            highest_mirrored = max(mirrored)
+            raise PreflightError(
+                f"maintenance release v2.5.{patch} is already mirrored "
+                f"or does not exceed highest mirrored "
+                f"v2.5.{highest_mirrored}; next patch must exceed it"
             )
         return
     patches = _mirror_v25_patches(repository, mirror_url)
