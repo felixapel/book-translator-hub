@@ -26,6 +26,7 @@ from btctl_core import (
     StateStore,
 )
 from btctl_hub import (
+    HUB_STATE_ALLOWED_FILES,
     HUB_STATE_SCHEMA_VERSION,
     HubDoctor,
     HubInstallConfig,
@@ -291,6 +292,83 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(loaded, state)
             self.assertEqual(store.path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(config.state_dir).stat().st_mode & 0o777, 0o700)
+
+    def test_hub_state_store_save_refuses_unknown_entry_in_uninitialized_dir(self):
+        self.assertEqual(
+            HUB_STATE_ALLOWED_FILES,
+            frozenset(
+                {
+                    "deployment.hub.compose.json",
+                    "hub.env",
+                    "install-attempt.json",
+                    "topology-migration.json",
+                }
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            stray = state_dir / "stray.txt"
+            stray.write_text("stray", encoding="utf-8")
+            stray.chmod(0o600)
+
+            with self.assertRaisesRegex(ConfigError, "unknown entries"):
+                HubStateStore(state_dir).save(state)
+
+            self.assertFalse((state_dir / "state.json").exists())
+
+    def test_hub_state_store_save_refuses_symlinked_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            real_dir = root / "real-state"
+            real_dir.mkdir()
+            real_dir.chmod(0o700)
+            link_dir = root / "state-link"
+            link_dir.symlink_to(real_dir, target_is_directory=True)
+
+            with self.assertRaisesRegex(ConfigError, "symbolic link"):
+                HubStateStore(link_dir).save(state)
+            self.assertFalse((real_dir / "state.json").exists())
+
+            state_file_link = real_dir / "state.json"
+            outside = root / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            state_file_link.symlink_to(outside)
+            with self.assertRaisesRegex(ConfigError, "symbolic link"):
+                HubStateStore(real_dir).save(state)
+
+    def test_hub_state_store_save_refuses_non_private_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o755)
+
+            with self.assertRaisesRegex(ConfigError, "mode 0700"):
+                HubStateStore(state_dir).save(state)
+
+            self.assertFalse((state_dir / "state.json").exists())
+            self.assertEqual(state_dir.stat().st_mode & 0o777, 0o755)
 
     def test_hub_profile_rejects_the_split_only_authentik_mode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -966,6 +1044,91 @@ class HubBtctlTests(unittest.TestCase):
                 [call for call in docker.calls if call[0] == "probe_hub_providers"],
                 [("probe_hub_providers", config.install_name)],
             )
+
+    def test_hub_doctor_fails_closed_when_lock_held_and_succeeds_when_released(self):
+        class Docker:
+            def require_available(self):
+                pass
+
+            def inspect_image(self, _name):
+                return None
+
+            def verify_hub_data_directory(self, _image, _path, _readers):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(
+                state_dir / "hub.env", dict(config.environment)
+            )
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            doctor = HubDoctor(Docker())
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub"),
+                mock.patch.object(HubInstaller, "_probe"),
+            ):
+                with OperationLock(state_dir):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        doctor.run(config, plan)
+                report = doctor.run(config, plan)
+
+            self.assertTrue(report.ok, report.to_dict())
+
+    def test_hub_doctor_operation_locked_flag_skips_lock_acquisition(self):
+        class Docker:
+            def require_available(self):
+                pass
+
+            def inspect_image(self, _name):
+                return None
+
+            def verify_hub_data_directory(self, _image, _path, _readers):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(
+                state_dir / "hub.env", dict(config.environment)
+            )
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub"),
+                mock.patch.object(HubInstaller, "_probe"),
+            ):
+                with OperationLock(state_dir):
+                    report = HubDoctor(Docker()).run(
+                        config, plan, _operation_locked=True
+                    )
+
+            self.assertTrue(report.ok, report.to_dict())
 
     def test_source_lock_rejects_profile_change_during_lock_acquisition(self):
         with tempfile.TemporaryDirectory() as directory:

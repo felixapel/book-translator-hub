@@ -21,6 +21,22 @@ from btctl_core import (
     DockerProbeBase,
     InstallAttemptStore,
     InstallConfig,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_NAMESPACE,
+    LABEL_READER_KEY,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_VERSION_KEY,
+    LEGACY_LABEL_NAMESPACE,
+    LEGACY_LABEL_INSTALL_ID_KEY,
+    LEGACY_LABEL_MANAGED_BY_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    LEGACY_LABEL_ROLE_KEY,
+    LEGACY_LABEL_SOURCE_KEY,
+    LEGACY_LABEL_VERSION_KEY,
     OperationLock,
     StateStore,
     _fsync_directory,
@@ -215,23 +231,23 @@ class ComposeDocker(DockerProbeBase, Protocol):
 
 def _labels(config: InstallConfig, role: str, install_id: str) -> dict[str, str]:
     labels = {
-        "io.book-translator.managed-by": "btctl",
-        "io.book-translator.install-id": install_id,
-        "io.book-translator.role": role,
-        "io.book-translator.version": config.identity.version,
-        "io.book-translator.revision": config.identity.sha,
-        "io.book-translator.reader": config.reader_type,
-        "io.cwa-translate.managed-by": "btctl",
-        "io.cwa-translate.install-id": install_id,
-        "io.cwa-translate.role": role,
-        "io.cwa-translate.version": config.identity.version,
-        "io.cwa-translate.revision": config.identity.sha,
+        LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LABEL_INSTALL_ID_KEY: install_id,
+        LABEL_ROLE_KEY: role,
+        LABEL_VERSION_KEY: config.identity.version,
+        LABEL_REVISION_KEY: config.identity.sha,
+        LABEL_READER_KEY: config.reader_type,
+        LEGACY_LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LEGACY_LABEL_INSTALL_ID_KEY: install_id,
+        LEGACY_LABEL_ROLE_KEY: role,
+        LEGACY_LABEL_VERSION_KEY: config.identity.version,
+        LEGACY_LABEL_REVISION_KEY: config.identity.sha,
     }
     if config.reader_type != "cwa":
         labels = {
             key: value
             for key, value in labels.items()
-            if not key.startswith("io.cwa-translate.")
+            if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
         }
     return labels
 
@@ -254,7 +270,7 @@ def _verify_private_network(
         labels_match = all(
             labels.get(key) == value
             for key, value in expected_labels.items()
-            if key.startswith("io.cwa-translate.")
+            if key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
         )
     if (
         not isinstance(identifier, str)
@@ -445,14 +461,14 @@ def render_schema1_compose(
         labels = service["labels"]
         assert isinstance(labels, dict)
         for key in list(labels):
-            if key.startswith("io.book-translator."):
+            if key.startswith(f"{LABEL_NAMESPACE}."):
                 labels.pop(key)
     private = networks["private"]
     assert isinstance(private, dict)
     private_labels = private["labels"]
     assert isinstance(private_labels, dict)
     for key in list(private_labels):
-        if key.startswith("io.book-translator."):
+        if key.startswith(f"{LABEL_NAMESPACE}."):
             private_labels.pop(key)
     proxy = services["proxy"]
     assert isinstance(proxy, dict)
@@ -792,13 +808,13 @@ class ComposeInstaller:
             raise InstallError("local image build did not produce an inspectable image")
         labels = image.get("Config", {}).get("Labels", {}) or {}
         expected = {
-            "io.book-translator.version": config.identity.version,
-            "io.book-translator.revision": config.identity.sha,
+            LABEL_VERSION_KEY: config.identity.version,
+            LABEL_REVISION_KEY: config.identity.sha,
         }
         if allow_legacy_labels and config.reader_type == "cwa":
             expected = {
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
             }
         if any(labels.get(key) != value for key, value in expected.items()):
             raise InstallError("local image identity labels do not match the checkout")
@@ -827,7 +843,7 @@ class ComposeInstaller:
             expected_labels = {
                 key: value
                 for key, value in expected_labels.items()
-                if key.startswith("io.cwa-translate.")
+                if key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
             }
         if any(labels.get(key) != value for key, value in expected_labels.items()):
             raise InstallError(f"{role} container ownership labels do not match")
@@ -950,18 +966,18 @@ class ComposeInstaller:
         session_key_preexisting = False
         try:
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
-                "io.cwa-translate.source": "local-checkout",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
+                LEGACY_LABEL_SOURCE_KEY: "local-checkout",
             }
             if config.reader_type != "cwa":
                 image_labels = {
                     key: value
                     for key, value in image_labels.items()
-                    if not key.startswith("io.cwa-translate.")
+                    if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
             self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(
@@ -1169,19 +1185,19 @@ class ComposeAdopter:
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
             if (
                 not container
-                or labels.get("io.book-translator.managed-by") != "btctl"
-                or labels.get("io.book-translator.role") != role
-                or labels.get("io.book-translator.version") != config.identity.version
-                or labels.get("io.book-translator.revision") != config.identity.sha
-                or not labels.get("io.book-translator.install-id")
+                or labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_ROLE_KEY) != role
+                or labels.get(LABEL_VERSION_KEY) != config.identity.version
+                or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+                or not labels.get(LABEL_INSTALL_ID_KEY)
             ):
                 raise InstallError(f"{role} ownership labels are missing or incompatible")
         install_id = containers["api"]["Config"]["Labels"][
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ]
         if (
             containers["proxy"]["Config"]["Labels"].get(
-                "io.book-translator.install-id"
+                LABEL_INSTALL_ID_KEY
             )
             != install_id
         ):

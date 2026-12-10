@@ -41,6 +41,17 @@ from btctl_core import (
     DeploymentPlan,
     DeploymentState,
     InstallConfig,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_TOPOLOGY_KEY,
+    LABEL_VERSION_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    LEGACY_LABEL_SOURCE_KEY,
+    LEGACY_LABEL_VERSION_KEY,
     OperationLock,
     ReleaseIdentity,
     StateStore,
@@ -356,10 +367,10 @@ class _SplitRuntime(_Runtime):
                 continue
             labels = container.get("Config", {}).get("Labels", {}) or {}
             if (
-                labels.get("io.book-translator.managed-by") != "btctl"
-                or labels.get("io.book-translator.install-id") != install_id
-                or labels.get("io.book-translator.role") != role
-                or labels.get("io.book-translator.revision") not in revisions
+                labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_INSTALL_ID_KEY) != install_id
+                or labels.get(LABEL_ROLE_KEY) != role
+                or labels.get(LABEL_REVISION_KEY) not in revisions
             ):
                 raise InstallError(f"{role} container ownership evidence has drifted")
         name = str(plan.resources["private_network"]["name"])
@@ -367,8 +378,8 @@ class _SplitRuntime(_Runtime):
         if network is not None:
             labels = network.get("Labels") or {}
             if (
-                labels.get("io.book-translator.managed-by") != "btctl"
-                or labels.get("io.book-translator.install-id") != install_id
+                labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_INSTALL_ID_KEY) != install_id
             ):
                 raise InstallError("private network ownership evidence has drifted")
 
@@ -458,7 +469,7 @@ class _SplitRuntime(_Runtime):
                 or container.get("Image") != image_id
                 or container.get("State", {}).get("Health", {}).get("Status") != "healthy"
                 or (container.get("Config", {}).get("Labels") or {}).get(
-                    "io.book-translator.install-id") != install_id
+                    LABEL_INSTALL_ID_KEY) != install_id
             ):
                 raise InstallError(f"restored {role} runtime is not the recorded healthy image")
             ids[role] = str(container["Id"])
@@ -514,10 +525,10 @@ class _HubRuntime(_Runtime):
             return
         labels = container.get("Config", {}).get("Labels", {}) or {}
         if (
-            labels.get("io.book-translator.managed-by") != "btctl"
-            or labels.get("io.book-translator.install-id") != install_id
-            or labels.get("io.book-translator.role") != "hub"
-            or labels.get("io.book-translator.revision") not in revisions
+            labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+            or labels.get(LABEL_INSTALL_ID_KEY) != install_id
+            or labels.get(LABEL_ROLE_KEY) != "hub"
+            or labels.get(LABEL_REVISION_KEY) not in revisions
         ):
             raise InstallError("hub container ownership evidence has drifted")
 
@@ -573,7 +584,7 @@ class _HubRuntime(_Runtime):
             or container.get("Image") != image_id
             or container.get("State", {}).get("Health", {}).get("Status") != "healthy"
             or (container.get("Config", {}).get("Labels") or {}).get(
-                "io.book-translator.install-id") != install_id
+                LABEL_INSTALL_ID_KEY) != install_id
         ):
             raise InstallError("restored hub runtime is not the recorded healthy image")
         return {"hub": str(container["Id"])}
@@ -590,17 +601,17 @@ class _HubRuntime(_Runtime):
 
 def _image_labels(config) -> dict[str, str]:
     labels = {
-        "io.book-translator.version": config.identity.version,
-        "io.book-translator.revision": config.identity.sha,
-        "io.book-translator.source": "local-checkout",
+        LABEL_VERSION_KEY: config.identity.version,
+        LABEL_REVISION_KEY: config.identity.sha,
+        LABEL_SOURCE_KEY: "local-checkout",
     }
     if isinstance(config, HubInstallConfig):
-        labels["io.book-translator.topology"] = "hub"
+        labels[LABEL_TOPOLOGY_KEY] = "hub"
     elif config.reader_type == "cwa":
         labels.update({
-            "io.cwa-translate.version": config.identity.version,
-            "io.cwa-translate.revision": config.identity.sha,
-            "io.cwa-translate.source": "local-checkout",
+            LEGACY_LABEL_VERSION_KEY: config.identity.version,
+            LEGACY_LABEL_REVISION_KEY: config.identity.sha,
+            LEGACY_LABEL_SOURCE_KEY: "local-checkout",
         })
     return labels
 

@@ -40,6 +40,13 @@ from btctl_core import (
     DeploymentState,
     DockerProbeBase,
     InstallConfig,
+    LABEL_INSTALL_ID_SUFFIX,
+    LABEL_MANAGED_BY_SUFFIX,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_NAMESPACE,
+    LABEL_REVISION_SUFFIX,
+    LABEL_ROLE_SUFFIX,
+    LEGACY_LABEL_NAMESPACE,
     OperationLock,
     StateStore,
     ensure_directory_durable,
@@ -463,17 +470,18 @@ class RuntimeUninstaller:
                 continue
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
             prefix = (
-                "io.cwa-translate."
+                f"{LEGACY_LABEL_NAMESPACE}."
                 if state.schema_version == 1
-                else "io.book-translator."
+                else f"{LABEL_NAMESPACE}."
             )
             if (
                 container is None
                 or container.get("Id") != resource.get("id")
-                or labels.get(prefix + "managed-by") != "btctl"
-                or labels.get(prefix + "install-id") != state.install_id
-                or labels.get(prefix + "role") != role
-                or labels.get(prefix + "revision") != config.identity.sha
+                or labels.get(prefix + LABEL_MANAGED_BY_SUFFIX)
+                != LABEL_MANAGED_BY_VALUE
+                or labels.get(prefix + LABEL_INSTALL_ID_SUFFIX) != state.install_id
+                or labels.get(prefix + LABEL_ROLE_SUFFIX) != role
+                or labels.get(prefix + LABEL_REVISION_SUFFIX) != config.identity.sha
             ):
                 raise InstallError(f"{role} ownership evidence has drifted")
         resource = state.resources["private_network"]

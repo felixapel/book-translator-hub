@@ -1035,3 +1035,125 @@ async fn managed_modes_without_a_policy_binding_are_stale() {
         }
     }
 }
+
+/// Regression (W1-C observability wiring): request logging must not drift
+/// bodies or headers. Normal and query-bearing requests keep exact bodies,
+/// header sets and a valid X-Request-ID; query secrets leak nowhere.
+#[tokio::test]
+async fn request_logging_preserves_normal_and_query_bearing_responses() {
+    let h = Harness::start(&DISABLED).await;
+    let others = |reply: &Reply| {
+        let mut seen: Vec<(String, String)> = reply
+            .1
+            .iter()
+            .filter(|(name, _)| name.as_str() != "x-request-id")
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        seen.sort();
+        seen
+    };
+    let valid_id = |reply: &Reply| {
+        let id = header(reply, "x-request-id").expect("x-request-id present");
+        Uuid::parse_str(&id).unwrap();
+        id
+    };
+
+    let plain = h.get("/ping", &[]).await;
+    assert_eq!(plain.0, StatusCode::OK);
+    assert_eq!(plain.2, "{\"status\":\"ok\"}");
+    assert_eq!(
+        header(&plain, "content-type"),
+        Some("application/json".into())
+    );
+    valid_id(&plain);
+
+    // The query string reaches routing untouched and leaks nowhere.
+    let queried = h.get("/ping?book_id=book-1&token=query-secret", &[]).await;
+    assert_eq!(queried.0, StatusCode::OK);
+    assert_eq!(queried.2, plain.2);
+    assert_eq!(others(&queried), others(&plain));
+    assert!(!queried.2.contains("query-secret"));
+    valid_id(&queried);
+
+    // Book-scoped glossary read (BOOK carries ?book_id=...) completes.
+    let glossary = h.get(BOOK, &[]).await;
+    assert_eq!(glossary.0, StatusCode::OK, "{}", glossary.2);
+    assert_eq!(
+        header(&glossary, "content-type"),
+        Some("application/json".into())
+    );
+    valid_id(&glossary);
+
+    // Health bodies differ only in their per-request id, echoed in the header.
+    let health = h.get("/health?book_id=book-1", &[]).await;
+    assert_eq!(health.0, StatusCode::OK, "{}", health.2);
+    let mut health_body = body_json(&health);
+    assert_eq!(health_body["status"], "ok");
+    assert_eq!(health_body["service"], "book-translator");
+    assert_eq!(
+        health_body["request_id"].as_str().map(str::to_owned),
+        Some(valid_id(&health))
+    );
+    health_body["request_id"] = Value::Null;
+    let bare = h.get("/health", &[]).await;
+    let mut bare_body = body_json(&bare);
+    bare_body["request_id"] = Value::Null;
+    assert_eq!(health_body, bare_body);
+    assert_eq!(others(&health), others(&bare));
+    h.finish().await;
+}
+
+/// Regression (W1-C observability wiring): 401, 403 and 429 rejections
+/// still complete with their exact error bodies and an X-Request-ID
+/// matching the body request id.
+#[tokio::test]
+async fn request_logging_preserves_auth_rejections() {
+    let assert_rejection = |reply: &Reply, status: StatusCode, error: &str| {
+        assert_eq!(reply.0, status, "{}", reply.2);
+        assert_eq!(error_of(reply), error);
+        let id = header(reply, "x-request-id").expect("x-request-id present");
+        Uuid::parse_str(&id).unwrap();
+        assert_eq!(
+            body_json(reply)["request_id"].as_str().map(str::to_owned),
+            Some(id)
+        );
+    };
+
+    // 401: token-configured boundary without the token (query-bearing).
+    let h = Harness::start(&[("BT_API_TOKEN", "observability-secret")]).await;
+    let rejected = h.get(BOOK, &[]).await;
+    assert_rejection(&rejected, StatusCode::UNAUTHORIZED, "unauthorized");
+    let allowed = h
+        .get(BOOK, &[("x-bt-token", b"observability-secret")])
+        .await;
+    assert_eq!(allowed.0, StatusCode::OK, "{}", allowed.2);
+    Uuid::parse_str(&header(&allowed, "x-request-id").unwrap()).unwrap();
+    h.finish().await;
+
+    // 403: cookie mode unsafe method without the public Origin.
+    let h = Harness::start(&cwa(&[])).await;
+    let cookie: &[(&str, &[u8])] = &[("cookie", b"session=good"), ("user-agent", b"agent")];
+    let forbidden = h.post_json("/feedback", cookie, "{}").await;
+    assert_rejection(&forbidden, StatusCode::FORBIDDEN, "forbidden");
+    h.finish().await;
+
+    // 429: second unauthenticated attempt from one peer is admission-limited.
+    let h = Harness::start(&[
+        ("BT_API_TOKEN", "observability-secret"),
+        ("BT_AUTH_RATE_LIMIT_PER_MINUTE", "1"),
+    ])
+    .await;
+    let peer = "198.51.100.10";
+    let first = h.send("GET", "/metrics", &[], None, peer).await;
+    assert_rejection(&first, StatusCode::UNAUTHORIZED, "unauthorized");
+    let limited = h.send("GET", "/metrics", &[], None, peer).await;
+    assert_rejection(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert_eq!(body_json(&limited)["scope"], "auth_admission");
+    assert!(header(&limited, "retry-after").is_some());
+    h.finish().await;
+}

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `btctl_auth.py`: Traefik and Caddy Authentik edge fragments now strip client-supplied `Forwarded` headers; existing deployments must refresh rendered edge artifacts before `btctl doctor`.
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed

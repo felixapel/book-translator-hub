@@ -29,6 +29,14 @@ from btctl_compose import (
 from btctl_core import (
     ConfigError,
     InstallAttemptStore,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_TOPOLOGY_KEY,
+    LABEL_VERSION_KEY,
     OperationLock,
     operation_lock_targets,
     ReleaseIdentity,
@@ -39,6 +47,7 @@ from btctl_core import (
     paths_overlap,
     read_private_text,
     redact_mapping,
+    validate_state_directory_destination,
 )
 from btctl_lifecycle import (
     _make_tree_durable,
@@ -50,6 +59,14 @@ from hub_runtime import HubConfig, HubConfigError, _PROCESS_KEYS
 
 
 HUB_STATE_SCHEMA_VERSION = 3
+HUB_STATE_ALLOWED_FILES = frozenset(
+    {
+        "deployment.hub.compose.json",
+        "hub.env",
+        "install-attempt.json",
+        "topology-migration.json",
+    }
+)
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _ACTIVE_STATES = {"installed", "adopted"}
 
@@ -384,8 +401,9 @@ class HubStateStore:
         self.path = self.state_dir / "state.json"
 
     def save(self, state: HubState) -> None:
-        if self.state_dir.is_symlink() or self.path.is_symlink():
-            raise ConfigError("hub state destination must not be a symbolic link")
+        validate_state_directory_destination(
+            self.state_dir, self.path, allowed_files=HUB_STATE_ALLOWED_FILES
+        )
         ensure_directory_durable(self.state_dir)
         descriptor, temporary = tempfile.mkstemp(prefix=".state.json.", dir=self.state_dir)
         try:
@@ -440,12 +458,12 @@ class HubStateStore:
 
 def _labels(config: HubInstallConfig, install_id: str) -> dict[str, str]:
     return {
-        "io.book-translator.managed-by": "btctl",
-        "io.book-translator.install-id": install_id,
-        "io.book-translator.role": "hub",
-        "io.book-translator.topology": "hub",
-        "io.book-translator.version": config.identity.version,
-        "io.book-translator.revision": config.identity.sha,
+        LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LABEL_INSTALL_ID_KEY: install_id,
+        LABEL_ROLE_KEY: "hub",
+        LABEL_TOPOLOGY_KEY: "hub",
+        LABEL_VERSION_KEY: config.identity.version,
+        LABEL_REVISION_KEY: config.identity.sha,
     }
 
 
@@ -696,9 +714,9 @@ class HubInstaller:
         if (
             not isinstance(identifier, str)
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", identifier)
-            or labels.get("io.book-translator.version") != config.identity.version
-            or labels.get("io.book-translator.revision") != config.identity.sha
-            or labels.get("io.book-translator.topology") != "hub"
+            or labels.get(LABEL_VERSION_KEY) != config.identity.version
+            or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+            or labels.get(LABEL_TOPOLOGY_KEY) != "hub"
         ):
             raise InstallError("built hub image identity does not match")
         _require_runtime_engine(config, labels, identifier)
@@ -881,10 +899,10 @@ class HubInstaller:
             attempt["status"] = "starting"
             attempt_store.save(attempt)
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.book-translator.topology": "hub",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LABEL_TOPOLOGY_KEY: "hub",
             }
             self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(config)
@@ -1011,7 +1029,16 @@ class HubDoctor:
         plan: HubPlan,
         *,
         deep: bool = False,
+        _operation_locked: bool = False,
     ) -> HubDoctorReport:
+        if not _operation_locked:
+            with OperationLock(Path(config.state_dir), create=False):
+                return self.run(
+                    config,
+                    plan,
+                    deep=deep,
+                    _operation_locked=True,
+                )
         checks: list[dict[str, str]] = []
 
         def check(name: str, operation) -> bool:

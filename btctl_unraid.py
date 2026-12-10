@@ -40,6 +40,18 @@ from btctl_core import (
     DockerProbeBase,
     InstallAttemptStore,
     InstallConfig,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_VERSION_KEY,
+    LEGACY_LABEL_NAMESPACE,
+    LEGACY_LABEL_INSTALL_ID_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    LEGACY_LABEL_SOURCE_KEY,
+    LEGACY_LABEL_VERSION_KEY,
     OperationLock,
     StateStore,
     _fsync_directory,
@@ -405,18 +417,18 @@ class UnraidInstaller:
         session_key_preexisting = False
         try:
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
-                "io.cwa-translate.source": "local-checkout",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
+                LEGACY_LABEL_SOURCE_KEY: "local-checkout",
             }
             if config.reader_type != "cwa":
                 image_labels = {
                     key: value
                     for key, value in image_labels.items()
-                    if not key.startswith("io.cwa-translate.")
+                    if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
             self.docker.build_image(Path(repository), config.image, image_labels)
             verifier = ComposeInstaller(self.docker)
@@ -651,24 +663,27 @@ class UnraidAdopter:
         }
         for role, container in containers.items():
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
-            neutral = "io.book-translator."
-            legacy = "io.cwa-translate." if config.reader_type == "cwa" else neutral
+            legacy_install_id_key = (
+                LEGACY_LABEL_INSTALL_ID_KEY
+                if config.reader_type == "cwa"
+                else LABEL_INSTALL_ID_KEY
+            )
             if (
                 not container
-                or labels.get(neutral + "managed-by") != "btctl"
-                or labels.get(neutral + "role") != role
-                or labels.get(neutral + "version") != config.identity.version
-                or labels.get(neutral + "revision") != config.identity.sha
-                or not labels.get(neutral + "install-id")
-                or labels.get(legacy + "install-id")
-                != labels.get(neutral + "install-id")
+                or labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_ROLE_KEY) != role
+                or labels.get(LABEL_VERSION_KEY) != config.identity.version
+                or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+                or not labels.get(LABEL_INSTALL_ID_KEY)
+                or labels.get(legacy_install_id_key)
+                != labels.get(LABEL_INSTALL_ID_KEY)
             ):
                 raise InstallError(f"{role} ownership labels are missing or incompatible")
         install_id = containers["api"]["Config"]["Labels"][
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ]
         if containers["proxy"]["Config"]["Labels"].get(
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ) != install_id:
             raise InstallError("split runtime install-id labels do not match")
         verifier = ComposeInstaller(self.docker)

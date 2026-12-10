@@ -746,13 +746,19 @@ class HubEngineSwitchTests(unittest.TestCase):
             self.assertEqual(switched.install_id, installed.install_id)
             self.assertTrue(switched.image.endswith("-rust"))
             self.assertEqual(switched.resources["hub"]["image_id"], docker.hub["Image"])
-            write_rows(data / "kavita" / "translations.db", "kavita-under-rust")
+            for reader in ("cwa", "kavita"):
+                database = data / reader / "translations.db"
+                self.assertEqual(rows(database), [f"{reader}-before"])
+                write_rows(database, f"{reader}-under-rust")
 
             EngineSwitch(docker).rollback(target)
             before, after = json.loads(prior_bytes), json.loads(state_path.read_bytes())
             self.assertNotEqual(before["resources"]["hub"].pop("id"), after["resources"]["hub"].pop("id"))
             self.assertEqual(before, after)
-            self.assertEqual(rows(data / "kavita" / "translations.db"), ["kavita-before", "kavita-under-rust"])
+            for reader in ("cwa", "kavita"):
+                with self.subTest(reader=reader):
+                    self.assertEqual(rows(data / reader / "translations.db"),
+                                     [f"{reader}-before", f"{reader}-under-rust"])
             self.assertEqual(docker.hub["Image"], installed.resources["hub"]["image_id"])
             self.assertEqual(HubStateStore(Path(prior.state_dir)).load().status, "installed")
             self.assertEqual(

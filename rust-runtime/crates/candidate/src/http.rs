@@ -26,7 +26,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -133,6 +133,7 @@ async fn middleware_entry(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let started = Instant::now();
     let id = Uuid::new_v4();
     let origin = single_header(request.headers(), "origin")
         .filter(|v| {
@@ -154,6 +155,7 @@ async fn middleware_entry(
     };
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
+    let method_string = method.as_str().to_owned();
     let preflight = method == Method::OPTIONS;
     let peer = request
         .extensions()
@@ -287,6 +289,13 @@ async fn middleware_entry(
         });
         *response.body_mut() = Body::from_stream(stream);
     }
+    crate::diag::log_request(
+        id,
+        method_string.as_str(),
+        &path,
+        response.status().as_u16(),
+        started.elapsed().as_millis(),
+    );
     response
 }
 

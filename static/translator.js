@@ -189,7 +189,7 @@
     let readerScopeGeneration = 0;
 
     // UI / status state
-    let prefetchEnabled = storageGet('bt_prefetch') === '1'; // default ON for zero-wait reading
+    let prefetchEnabled = storageGet('bt_prefetch') === '1'; // background prefetch defaults OFF until explicitly opted in ('1')
     // Privacy decision scoped to this reader tab/book. Never restore it from
     // browser storage: every new book session starts with remote fallback off.
     let cloudFallbackBook = null;
