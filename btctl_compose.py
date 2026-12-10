@@ -869,6 +869,7 @@ class ComposeInstaller:
             expected_environment.pop("BT_READER_UPSTREAM", None)
             expected_environment.pop("BT_READER_VERSION", None)
             expected_environment.pop("BT_READER_CONTRACT_VERSION", None)
+            expected_environment["BT_BROWSER_AUTH_MODE"] = "cwa_session"
         if allow_legacy_labels and role == "api":
             for name in (
                 "BT_READER_CONNECTOR_ID",

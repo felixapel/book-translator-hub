@@ -155,6 +155,64 @@ pub fn log_provider_call(provider: &str, status: u16, error_type: &str) {
     eprintln!("{}", format_provider_line(provider, status, error_type));
 }
 
+fn format_opt_i32(value: Option<i32>) -> String {
+    match value {
+        Some(v) => v.to_string(),
+        None => "none".to_string(),
+    }
+}
+
+/// Format one worker exit line:
+/// `event=worker_exit reason={reason} code={code} signal={signal} rapid_failures={rapid_failures}`.
+///
+/// `reason` is sanitized with [`sanitize_token`]; `code` and `signal`
+/// are rendered via [`format_opt_i32`].
+pub fn format_worker_exit_line(
+    reason: &str,
+    code: Option<i32>,
+    signal: Option<i32>,
+    rapid_failures: usize,
+) -> String {
+    format!(
+        "event=worker_exit reason={} code={} signal={} rapid_failures={rapid_failures}",
+        sanitize_token(reason),
+        format_opt_i32(code),
+        format_opt_i32(signal),
+    )
+}
+
+/// Emit one worker exit line to stderr via [`format_worker_exit_line`].
+pub fn log_worker_exit(
+    reason: &str,
+    code: Option<i32>,
+    signal: Option<i32>,
+    rapid_failures: usize,
+) {
+    eprintln!(
+        "{}",
+        format_worker_exit_line(reason, code, signal, rapid_failures)
+    );
+}
+
+/// Format one child exit line:
+/// `event=child_exit child={child} code={code} signal={signal}`.
+///
+/// `child` is sanitized with [`sanitize_token`]; `code` and `signal`
+/// are rendered via [`format_opt_i32`].
+pub fn format_child_exit_line(child: &str, code: Option<i32>, signal: Option<i32>) -> String {
+    format!(
+        "event=child_exit child={} code={} signal={}",
+        sanitize_token(child),
+        format_opt_i32(code),
+        format_opt_i32(signal),
+    )
+}
+
+/// Emit one child exit line to stderr via [`format_child_exit_line`].
+pub fn log_child_exit(child: &str, code: Option<i32>, signal: Option<i32>) {
+    eprintln!("{}", format_child_exit_line(child, code, signal));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +416,112 @@ mod tests {
         assert_eq!(sanitize_path(&raw), "a".repeat(128));
         let raw = format!("{}?secret", "a".repeat(10));
         assert_eq!(sanitize_path(&raw), "a".repeat(10));
+    }
+
+    // -- worker / child exit lines -----------------------------------------
+
+    #[test]
+    fn format_opt_i32_renders_some_and_none() {
+        assert_eq!(format_opt_i32(Some(0)), "0");
+        assert_eq!(format_opt_i32(Some(1)), "1");
+        assert_eq!(format_opt_i32(Some(-1)), "-1");
+        assert_eq!(format_opt_i32(None), "none");
+    }
+
+    #[test]
+    fn worker_exit_line_exact_for_normal_inputs() {
+        assert_eq!(
+            format_worker_exit_line("exited", Some(0), None, 0),
+            "event=worker_exit reason=exited code=0 signal=none rapid_failures=0"
+        );
+        assert_eq!(
+            format_worker_exit_line("signaled", None, Some(9), 3),
+            "event=worker_exit reason=signaled code=none signal=9 rapid_failures=3"
+        );
+        assert_eq!(
+            format_worker_exit_line("failed", Some(1), Some(2), 5),
+            "event=worker_exit reason=failed code=1 signal=2 rapid_failures=5"
+        );
+        assert_eq!(
+            format_worker_exit_line("unknown", None, None, 0),
+            "event=worker_exit reason=unknown code=none signal=none rapid_failures=0"
+        );
+    }
+
+    #[test]
+    fn child_exit_line_exact_for_normal_inputs() {
+        assert_eq!(
+            format_child_exit_line("worker", Some(0), None),
+            "event=child_exit child=worker code=0 signal=none"
+        );
+        assert_eq!(
+            format_child_exit_line("worker", None, Some(15)),
+            "event=child_exit child=worker code=none signal=15"
+        );
+        assert_eq!(
+            format_child_exit_line("sidecar", None, None),
+            "event=child_exit child=sidecar code=none signal=none"
+        );
+    }
+
+    #[test]
+    fn worker_exit_line_sanitizes_reason_crlf_and_whitespace() {
+        let line = format_worker_exit_line("bad\r\nFAKE reason", Some(1), None, 1);
+        assert!(!line.contains('\r'));
+        assert!(!line.contains('\n'));
+        assert_eq!(
+            line,
+            "event=worker_exit reason=bad__FAKE_reason code=1 signal=none rapid_failures=1"
+        );
+        assert_eq!(
+            format_worker_exit_line("a b\tc\nd", None, None, 0),
+            "event=worker_exit reason=a_b_c_d code=none signal=none rapid_failures=0"
+        );
+    }
+
+    #[test]
+    fn child_exit_line_sanitizes_child_crlf_and_whitespace() {
+        let line = format_child_exit_line("evil\r\nFAKE child", Some(2), None);
+        assert!(!line.contains('\r'));
+        assert!(!line.contains('\n'));
+        assert_eq!(
+            line,
+            "event=child_exit child=evil__FAKE_child code=2 signal=none"
+        );
+        assert_eq!(
+            format_child_exit_line("a b\tc", None, Some(9)),
+            "event=child_exit child=a_b_c code=none signal=9"
+        );
+    }
+
+    #[test]
+    fn exit_lines_handle_edge_values_without_panic() {
+        assert_eq!(format_opt_i32(Some(i32::MIN)), "-2147483648");
+        assert_eq!(format_opt_i32(Some(i32::MAX)), "2147483647");
+        assert_eq!(
+            format_worker_exit_line("edge", Some(i32::MIN), Some(i32::MAX), 0),
+            "event=worker_exit reason=edge code=-2147483648 signal=2147483647 rapid_failures=0"
+        );
+        assert_eq!(
+            format_worker_exit_line("edge", Some(i32::MAX), Some(i32::MIN), usize::MAX),
+            "event=worker_exit reason=edge code=2147483647 signal=-2147483648 rapid_failures=18446744073709551615"
+        );
+        assert_eq!(
+            format_child_exit_line("edge", Some(i32::MIN), Some(i32::MAX)),
+            "event=child_exit child=edge code=-2147483648 signal=2147483647"
+        );
+        assert_eq!(
+            format_child_exit_line("", Some(i32::MAX), None),
+            "event=child_exit child= code=2147483647 signal=none"
+        );
+    }
+
+    #[test]
+    fn exit_log_wrappers_do_not_panic() {
+        log_worker_exit("exited\r\nFAKE", Some(i32::MIN), None, usize::MAX);
+        log_worker_exit("signaled", None, Some(i32::MAX), 0);
+        log_child_exit("child\r\nFAKE", None, Some(9));
+        log_child_exit("", Some(0), None);
     }
 
     // -- log_* wrappers ------------------------------------------------------

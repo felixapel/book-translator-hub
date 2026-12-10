@@ -15,7 +15,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::{Body, to_bytes},
+    body::{Body, HttpBody, to_bytes},
     extract::{ConnectInfo, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
@@ -274,6 +274,13 @@ async fn middleware_entry(
     common_headers(&mut response, id, origin, credentials);
     state.metrics.http_response(response.status().as_u16());
     if head {
+        if !response.headers().contains_key(header::CONTENT_LENGTH)
+            && let Some(length) = response.body().size_hint().exact()
+        {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+        }
         *response.body_mut() = Body::empty();
     } else if response
         .headers()

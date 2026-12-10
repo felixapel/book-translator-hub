@@ -32,6 +32,7 @@ from btctl_core import (
     _fsync_directory,
     read_private_text,
 )
+from btctl_engine import switch_in_progress
 from btctl_unraid import (
     ContainerSpec,
     _environment_text,
@@ -119,6 +120,11 @@ class ProviderReconfigurer:
         dict[str, str],
         dict[str, Path],
     ]:
+        if switch_in_progress(config):
+            raise ConfigError(
+                "reconfigure is refused while an engine switch is recorded; "
+                "run rollback-engine first"
+            )
         self.docker.require_available()
         paths = self._artifact_paths(config)
         if paths["journal"].exists() or paths["journal"].is_symlink():

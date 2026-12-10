@@ -1333,6 +1333,21 @@ async fn stop_processes(running: &mut [Running], grace: Duration) {
     }
 }
 
+fn poll_child_exit(running: &mut [Running]) -> Option<i32> {
+    for entry in running.iter_mut() {
+        if let Ok(Some(status)) = entry.child.try_wait() {
+            let returncode = python_returncode(status);
+            log(&format!(
+                "[hub] event=child_exit name={} status={returncode}",
+                entry.name
+            ));
+            crate::diag::log_child_exit(&entry.name, status.code(), status.signal());
+            return Some(if returncode == 0 { 1 } else { returncode });
+        }
+    }
+    None
+}
+
 /// Spawn in order, then poll until a child exits (`Some(returncode or 1)`) or
 /// shutdown is requested (`None`).
 async fn monitor(
@@ -1362,15 +1377,8 @@ async fn monitor(
             () = &mut *shutdown => return Ok(None),
             () = std::future::ready(()) => {}
         }
-        for entry in running.iter_mut() {
-            if let Ok(Some(status)) = entry.child.try_wait() {
-                let returncode = python_returncode(status);
-                log(&format!(
-                    "[hub] event=child_exit name={} status={returncode}",
-                    entry.name
-                ));
-                return Ok(Some(if returncode == 0 { 1 } else { returncode }));
-            }
+        if let Some(returncode) = poll_child_exit(running) {
+            return Ok(Some(returncode));
         }
         tokio::select! {
             biased;

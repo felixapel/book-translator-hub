@@ -40,8 +40,12 @@ impl StorageHandle {
                 .try_acquire_owned()
                 .map_err(|_| StoreError::QueueFull)?;
             let job: Job = Box::new(move |store| {
-                let _slot = slot;
-                let _ = answer.send(operation(store));
+                let outcome = operation(store);
+                // A caller may immediately submit its next sequential DB
+                // operation after receiving the answer. Release completed
+                // work's admission slot before making that answer visible.
+                drop(slot);
+                let _ = answer.send(outcome);
             });
             match admission.sender.try_send(job) {
                 Ok(()) => {}
@@ -100,6 +104,13 @@ impl StorageWorker {
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             if !admission.lock().map(|a| a.accepting).unwrap_or(false) {
+                                // An accepted send can coincide with the
+                                // receive timeout just before admission is
+                                // closed. No new sends can now occur, but
+                                // already accepted jobs must still finish.
+                                for job in receiver.try_iter() {
+                                    job(&mut store);
+                                }
                                 break;
                             }
                         }
@@ -154,6 +165,65 @@ mod tests {
         storage::CacheEntry,
     };
     use std::{fs, os::unix::fs::DirBuilderExt};
+
+    #[tokio::test]
+    async fn completed_job_releases_its_slot_before_notifying_the_waiter() {
+        use std::{
+            future::Future,
+            pin::Pin,
+            task::{Context, Wake, Waker},
+        };
+
+        struct Observe {
+            slots: Arc<Semaphore>,
+            observed: mpsc::Sender<usize>,
+        }
+        impl Wake for Observe {
+            fn wake(self: Arc<Self>) {
+                let _ = self.observed.send(self.slots.available_permits());
+            }
+        }
+        let root = std::env::temp_dir().join(format!("bth-m2-wake-{}", uuid::Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let worker = StorageWorker::start(root, StoreOptions::default())
+            .await
+            .unwrap();
+        let handle = worker.handle();
+        let (release_tx, release_rx) = mpsc::channel();
+        let mut answer = handle
+            .enqueue(move |_| {
+                release_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .map_err(|_| StoreError::Closed)?;
+                Ok(())
+            })
+            .unwrap();
+        let (observed_tx, observed_rx) = mpsc::channel();
+        let waker = Waker::from(Arc::new(Observe {
+            slots: handle.slots.clone(),
+            observed: observed_tx,
+        }));
+        assert!(
+            Pin::new(&mut answer)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        release_tx.send(()).unwrap();
+        let at_wake = observed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        answer.await.unwrap().unwrap();
+        worker.shutdown().await.unwrap();
+        assert_eq!(
+            at_wake, CAPACITY,
+            "a completed job must not occupy a slot when its caller resumes"
+        );
+    }
     fn scope() -> CacheScope {
         CacheScope::try_from(ScopeInput {
             tenant: "fixture".into(),

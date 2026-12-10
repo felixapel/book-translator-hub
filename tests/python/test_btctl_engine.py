@@ -301,6 +301,43 @@ class SplitEngineSwitchTests(unittest.TestCase):
                 self.assertEqual(rows(self.data / "translations.db"), ["before-switch"])
                 self.assertTrue(self.doctor(self.prior).ok)
 
+    def test_rollback_retains_preexisting_legacy_tables_without_merging_them(self):
+        database = self.data / "translations.db"
+        with closing(sqlite3.connect(database)) as connection:
+            for table, marker in (("translations", "old primary"), ("translations_v1", "old draft")):
+                connection.execute(f"CREATE TABLE {table} (cache_key TEXT PRIMARY KEY, source_text TEXT NOT NULL, source_lang TEXT NOT NULL, target_lang TEXT NOT NULL, translated_text TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 0)")
+                connection.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)",
+                                   ("same-key", "old source", "English", "Spanish", marker, "legacy", "2026-01-01T00:00:00+00:00", 1))
+            connection.commit()
+        self.switch()
+        tables = self.journal.load()["snapshots"]["switch"]["tables"]
+        self.assertIn("translations", tables["./translations.db"])
+        self.assertIn("translations_v1", tables["./translations.db"])
+        write_rows(database, "written-under-rust")
+        self.rollback()
+        self.assertEqual(rows(database), ["before-switch", "written-under-rust"])
+        with closing(sqlite3.connect(database)) as connection:
+            for table, marker in (("translations", "old primary"), ("translations_v1", "old draft")):
+                self.assertEqual(connection.execute(f"SELECT cache_key, translated_text FROM {table}").fetchall(),
+                                 [("same-key", marker)])
+
+    def test_rollback_refuses_retention_when_a_recorded_legacy_table_is_missing(self):
+        database = self.data / "translations.db"
+        with closing(sqlite3.connect(database)) as connection:
+            connection.execute("CREATE TABLE translations (cache_key TEXT PRIMARY KEY, translated_text TEXT)")
+            connection.execute("INSERT INTO translations VALUES (?,?)", ("old-key", "legacy row"))
+            connection.commit()
+        self.switch()
+        with closing(sqlite3.connect(database)) as connection:
+            connection.execute("DROP TABLE translations")
+            connection.commit()
+        with self.assertRaisesRegex(InstallError, "--restore-snapshot"):
+            self.rollback()
+        self.assertEqual(self.journal.load()["status"], "switched")
+        self.rollback(restore_snapshot=True)
+        with closing(sqlite3.connect(database)) as connection:
+            self.assertEqual(connection.execute("SELECT * FROM translations").fetchall(), [("old-key", "legacy row")])
+
     def test_a_failed_rollback_copy_restarts_the_target_and_a_retry_succeeds(self):
         self.switch()
         self.docker.fail_snapshot = 1
@@ -312,6 +349,25 @@ class SplitEngineSwitchTests(unittest.TestCase):
         )
         self.rollback()
         self.assertEqual(self.journal.load()["status"], "rolled-back")
+
+    def test_retry_after_prior_health_failure_retains_data(self):
+        self.switch()
+        write_rows(self.data / "translations.db", "under-rust")
+        # The first restore has reached the old image but cannot establish
+        # its health. The retry must complete, not rebuild or lose data.
+        with mock.patch.object(self.docker, "wait_healthy",
+                               side_effect=InstallError("prior health failed")):
+            with self.assertRaisesRegex(InstallError, "prior health failed"):
+                self.rollback()
+        self.assertEqual(self.journal.load()["status"], "rolling-back")
+        self.assertIn("prior health failed", self.journal.load()["error"])
+        self.assertEqual(rows(self.data / "translations.db"), ["before-switch", "under-rust"])
+
+        self.rollback()
+        self.assertEqual(self.journal.load()["status"], "rolled-back")
+        self.assert_only_runtime_ids_changed()
+        self.assertEqual(rows(self.data / "translations.db"), ["before-switch", "under-rust"])
+        self.assertTrue(self.doctor(self.prior).ok)
 
     def test_a_refusal_whose_target_restart_fails_says_so(self):
         self.switch()
@@ -519,6 +575,19 @@ class SplitEngineSwitchTests(unittest.TestCase):
             self.assertEqual(btctl.main(["reconfigure", "--env", str(env), "--yes"]), 64)
             self.assertIn("engine switch is recorded", error.getvalue())
 
+    def test_legacy_lifecycle_refuses_an_active_engine_switch(self):
+        from btctl_lifecycle import LegacyUpgrade
+
+        self.switch()
+        plan = DeploymentPlan.from_config(self.target)
+        migration = LegacyUpgrade(self.docker)
+        before = list(self.docker.calls)
+        with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+            migration.upgrade(self.target, plan, self.repository, {})
+        with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+            migration.rollback(self.target, plan)
+        self.assertEqual(self.docker.calls, before)
+
 
 class UnraidEngineDocker(DataHelpers, UnraidFakeDocker):
     def __init__(self):
@@ -668,18 +737,36 @@ class HubEngineDocker(DataHelpers):
         pass
 
     def compose_up(self, document, _project):
-        service = json.loads(Path(document).read_text(encoding="utf-8"))["services"]["hub"]
+        payload = json.loads(Path(document).read_text(encoding="utf-8"))
+        service = payload["services"]["hub"]
+        self._create_fake_hub(service["image"], service["labels"], Path(service["env_file"][0]["path"]),
+                              service["volumes"][0]["source"],
+                              tuple((port["published"], port["target"]) for port in service["ports"]),
+                              tuple(payload["networks"][network]["name"] for network in service["networks"]),
+                              service["tmpfs"][0].split(":", 1)[1])
+        self.start_container(service["container_name"])
+
+    def create_hub_container(self, spec):
+        self.calls.append(("create_hub_container", spec.name, spec.primary_network))
+        self._create_fake_hub(spec.image, spec.labels, spec.env_file, str(spec.data_dir), spec.ports,
+                              (spec.primary_network,), "rw,noexec,nosuid,size=128m,uid=101,gid=102,mode=700")
+
+    def connect_network(self, network, name):
+        self.calls.append(("connect_network", network, name))
+        self.hub["NetworkSettings"]["Networks"][network] = {}
+
+    def _create_fake_hub(self, image, labels, env_file, data_dir, ports, networks, tmpfs):
         environment = dict(
             line.split("=", 1)
-            for line in Path(service["env_file"][0]["path"]).read_text(encoding="utf-8").splitlines()
+            for line in env_file.read_text(encoding="utf-8").splitlines()
         )
         self.counter += 1
         self.hub = {
             "Id": f"hub-{self.counter}",
-            "Image": self.images[service["image"]]["Id"],
-            "State": {"Status": "running", "Health": {"Status": "healthy"}},
+            "Image": self.images[image]["Id"],
+            "State": {"Status": "created"},
             "Config": {
-                "Labels": service["labels"],
+                "Labels": labels,
                 "User": "101:102",
                 "Env": [f"{key}={value}" for key, value in environment.items()],
             },
@@ -688,20 +775,19 @@ class HubEngineDocker(DataHelpers):
                 "Privileged": False,
                 "CapDrop": ["ALL"],
                 "SecurityOpt": ["no-new-privileges:true"],
-                "Tmpfs": {"/tmp": service["tmpfs"][0].split(":", 1)[1]},
+                "Tmpfs": {"/tmp": tmpfs},
                 "PidsLimit": 384,
                 "Memory": 2 * 1024 * 1024 * 1024,
                 "NanoCpus": 2_500_000_000,
                 "PortBindings": {
-                    "8080/tcp": [{"HostPort": "8385"}],
-                    "8081/tcp": [{"HostPort": "8386"}],
+                    f"{target}/tcp": [{"HostPort": str(published)}] for published, target in ports
                 },
             },
             "Mounts": [{
-                "Type": "bind", "Source": service["volumes"][0]["source"],
+                "Type": "bind", "Source": data_dir,
                 "Destination": "/app/data", "RW": True,
             }],
-            "NetworkSettings": {"Networks": {"cwa_default": {}, "kavita_default": {}}},
+            "NetworkSettings": {"Networks": {network: {} for network in networks}},
         }
 
     def wait_healthy(self, _names, _timeout):
@@ -727,6 +813,177 @@ class HubEngineDocker(DataHelpers):
 
 
 class HubEngineSwitchTests(unittest.TestCase):
+    def test_hub_rollback_retains_both_legacy_tables_for_each_reader(self):
+        from btctl_hub import HubInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
+            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            docker = HubEngineDocker()
+            HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            data = Path(prior.data_dir)
+            readers = ("cwa", "kavita")
+            tables = ("translations", "translations_v1")
+
+            def legacy_snapshot(database):
+                with closing(sqlite3.connect(database)) as conn:
+                    return {
+                        table: (conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone(),
+                                conn.execute(f"SELECT * FROM {table}").fetchall())
+                        for table in tables
+                    }
+
+            expected = {}
+            for reader in readers:
+                database = data / reader / "translations.db"
+                write_rows(database, f"{reader}-before")
+                with closing(sqlite3.connect(database)) as conn:
+                    for table in tables:
+                        conn.execute(f"CREATE TABLE {table} (cache_key TEXT PRIMARY KEY, source_text TEXT NOT NULL, source_lang TEXT NOT NULL, target_lang TEXT NOT NULL, translated_text TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 0)")
+                        conn.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)",
+                                     ("same-key", "old source", "English", "Spanish", f"{reader}-{table}", "legacy", "2026-01-01T00:00:00+00:00", 1))
+                    conn.commit()
+                expected[reader] = legacy_snapshot(database)
+
+            switch = EngineSwitch(docker)
+            switch.switch(target, root, engine="rust")
+            journal = EngineJournalStore.for_config(target)
+            recorded = journal.load()["snapshots"]["switch"]["tables"]
+            for reader in readers:
+                database = data / reader / "translations.db"
+                self.assertTrue(set(tables).issubset(recorded[f"./{reader}/translations.db"]))
+                self.assertEqual(legacy_snapshot(database), expected[reader])
+                write_rows(database, f"{reader}-rust")
+            switch.rollback(target)
+            self.assertEqual(journal.load()["status"], "rolled-back")
+            for reader in readers:
+                database = data / reader / "translations.db"
+                self.assertEqual(legacy_snapshot(database), expected[reader])
+                self.assertEqual(rows(database), [f"{reader}-before", f"{reader}-rust"])
+
+    def test_missing_recorded_hub_reader_table_refuses_retention_for_both_readers(self):
+        from btctl_hub import HubInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
+            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            docker = HubEngineDocker()
+            HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            data = Path(prior.data_dir)
+            for reader in ("cwa", "kavita"):
+                write_rows(data / reader / "translations.db", f"{reader}-before")
+            database = data / "cwa" / "translations.db"
+            with closing(sqlite3.connect(database)) as conn:
+                conn.execute("CREATE TABLE translations (cache_key TEXT PRIMARY KEY, translated_text TEXT)")
+                conn.execute("INSERT INTO translations VALUES (?,?)", ("old", "legacy data"))
+                conn.commit()
+            switch = EngineSwitch(docker)
+            switch.switch(target, root, engine="rust")
+            for reader in ("cwa", "kavita"):
+                write_rows(data / reader / "translations.db", f"{reader}-rust")
+            with closing(sqlite3.connect(database)) as conn:
+                conn.execute("DROP TABLE translations")
+                conn.commit()
+            with self.assertRaisesRegex(InstallError, "--restore-snapshot"):
+                switch.rollback(target)
+            self.assertEqual(EngineJournalStore.for_config(target).load()["status"], "switched")
+            self.assertEqual(docker.hub["State"]["Status"], "running")
+            for reader in ("cwa", "kavita"):
+                self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before", f"{reader}-rust"])
+            switch.rollback(target, restore_snapshot=True)
+            for reader in ("cwa", "kavita"):
+                self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before"])
+            with closing(sqlite3.connect(database)) as conn:
+                self.assertEqual(conn.execute("SELECT * FROM translations").fetchall(), [("old", "legacy data")])
+
+    def test_topology_lifecycle_refuses_an_active_hub_engine_switch(self):
+        from contextlib import nullcontext
+        from btctl_hub import HubInstaller, HubTopologyMigration
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
+            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            docker = HubEngineDocker()
+            HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            for reader in target.runtime.readers:
+                write_rows(Path(target.data_dir) / reader.name / "translations.db", "before")
+            EngineSwitch(docker).switch(target, root, engine="rust")
+            migration = HubTopologyMigration(docker)
+            before = list(docker.calls)
+            with (mock.patch.object(migration, "_source_locks", side_effect=lambda *args: nullcontext()),
+                  mock.patch("btctl_hub._effective_uid", return_value=0),
+                  mock.patch.object(migration, "_load_journal", return_value={"status": "committed", "sources": {}})):
+                with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+                    migration.migrate(target, HubPlan.from_config(target), root, [])
+                with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+                    migration.rollback(target, HubPlan.from_config(target))
+            self.assertEqual(docker.calls, before)
+
+    def test_unraid_hub_switch_and_rollback_preserve_both_readers(self):
+        from btctl_hub import HubInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {**hub_values(root), "BT_INSTALL_PROFILE": "unraid"}
+            prior = HubInstallConfig.from_mapping(env, PRIOR)
+            target = HubInstallConfig.from_mapping(env, TARGET)
+            docker = HubEngineDocker()
+            installed = HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            data = Path(prior.data_dir)
+            for reader in ("cwa", "kavita"):
+                write_rows(data / reader / "translations.db", f"{reader}-before")
+            state_path = Path(prior.state_dir) / "state.json"
+            before = json.loads(state_path.read_bytes())
+            switch = EngineSwitch(docker)
+            switched = switch.switch(target, root, engine="rust")
+            self.assertTrue(switched.image.endswith("-rust"))
+            self.assertEqual(set(docker.hub["NetworkSettings"]["Networks"]), {"cwa_default", "kavita_default"})
+            for reader in ("cwa", "kavita"):
+                write_rows(data / reader / "translations.db", f"{reader}-rust")
+            switch.rollback(target)
+            after = json.loads(state_path.read_bytes())
+            self.assertNotEqual(before["resources"]["hub"].pop("id"), after["resources"]["hub"].pop("id"))
+            self.assertEqual(before, after)
+            self.assertEqual(docker.hub["Image"], installed.resources["hub"]["image_id"])
+            self.assertEqual(set(docker.hub["NetworkSettings"]["Networks"]), {"cwa_default", "kavita_default"})
+            self.assertEqual([call for call in docker.calls if call[0] == "connect_network"],
+                             [("connect_network", "kavita_default", prior.install_name)] * 3)
+            self.assertEqual(sorted(os.listdir(prior.state_dir)), ["hub.env", "state.json"])
+            for reader in ("cwa", "kavita"):
+                self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before", f"{reader}-rust"])
+
+    def test_hub_retry_after_prior_health_failure_retains_both_readers(self):
+        from btctl_hub import HubInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
+            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            docker = HubEngineDocker()
+            installed = HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            data = Path(prior.data_dir)
+            readers = ("cwa", "kavita")
+            for reader in readers:
+                write_rows(data / reader / "translations.db", f"{reader}-before")
+            switch = EngineSwitch(docker)
+            switch.switch(target, root, engine="rust")
+            for reader in readers:
+                write_rows(data / reader / "translations.db", f"{reader}-under-rust")
+            journal = EngineJournalStore.for_config(target)
+            with mock.patch.object(docker, "wait_healthy", side_effect=InstallError("prior hub health failed")):
+                with self.assertRaisesRegex(InstallError, "prior hub health failed"):
+                    switch.rollback(target)
+            self.assertEqual(journal.load()["status"], "rolling-back")
+            switch.rollback(target)
+            self.assertEqual(journal.load()["status"], "rolled-back")
+            self.assertEqual(docker.hub["Image"], installed.resources["hub"]["image_id"])
+            for reader in readers:
+                self.assertEqual(rows(data / reader / "translations.db"),
+                                 [f"{reader}-before", f"{reader}-under-rust"])
+
     def test_hub_switch_and_rollback_keep_per_reader_data_and_state_shape(self):
         from btctl_hub import HubInstaller
 
@@ -765,6 +1022,58 @@ class HubEngineSwitchTests(unittest.TestCase):
                 sorted(os.listdir(prior.state_dir)),
                 ["deployment.hub.compose.json", "hub.env", "state.json"],
             )
+
+    def test_hub_snapshot_restore_discards_post_switch_writes_for_both_readers(self):
+        from btctl_hub import HubInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
+            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            docker = HubEngineDocker()
+            installed = HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
+            data = Path(prior.data_dir)
+            readers = ("cwa", "kavita")
+            keys = {}
+            for reader in readers:
+                reader_root = data / reader
+                write_rows(reader_root / "translations.db", f"{reader}-before")
+                keys[reader] = (reader_root / "reader_session_key").read_bytes()
+            state_path = Path(prior.state_dir) / "state.json"
+            before = json.loads(state_path.read_bytes())
+
+            switch = EngineSwitch(docker)
+            switch.switch(target, root, engine="rust")
+            for reader in readers:
+                write_rows(data / reader / "translations.db", f"{reader}-under-rust")
+
+            # A changed key in just one reader refuses retention for the
+            # entire hub, without losing either reader's post-switch rows.
+            (data / "cwa" / "reader_session_key").write_bytes(b"z" * 32)
+            with self.assertRaisesRegex(InstallError, "--restore-snapshot"):
+                switch.rollback(target)
+            self.assertEqual(EngineJournalStore.for_config(target).load()["status"], "switched")
+            self.assertEqual(docker.hub["State"]["Status"], "running")
+            for reader in readers:
+                self.assertEqual(rows(data / reader / "translations.db"),
+                                 [f"{reader}-before", f"{reader}-under-rust"])
+
+            switch.rollback(target, restore_snapshot=True)
+            journal = EngineJournalStore.for_config(target).load()
+            self.assertEqual(journal["status"], "rolled-back")
+            self.assertTrue(journal["restore_snapshot"])
+            after = json.loads(state_path.read_bytes())
+            self.assertNotEqual(before["resources"]["hub"].pop("id"), after["resources"]["hub"].pop("id"))
+            self.assertEqual(before, after)
+            self.assertEqual(docker.hub["Image"], installed.resources["hub"]["image_id"])
+            for reader in readers:
+                with self.subTest(reader=reader):
+                    self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before"])
+                    self.assertEqual((data / reader / "reader_session_key").read_bytes(), keys[reader])
+            switched = switch.switch(target, root, engine="rust")
+            self.assertTrue(switched.image.endswith("-rust"))
+            for reader in readers:
+                self.assertEqual(rows(data / reader / "translations.db"), [f"{reader}-before"])
 
 
 if __name__ == "__main__":

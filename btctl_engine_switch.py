@@ -668,6 +668,8 @@ class EngineSwitch:
             if allowed_tables is not None:
                 permitted = KNOWN_TABLES | frozenset(allowed_tables.get(path, []))
             tables[path] = check_database(work / path, permitted)
+            if allowed_tables is not None and not set(allowed_tables.get(path, ())) <= set(tables[path]):
+                raise RetentionRefused("cache database is missing recorded tables")
         if allowed_tables is not None and set(tables) != set(allowed_tables):
             raise RetentionRefused("cache databases differ from the recorded switch")
         checked = host_manifest(work)

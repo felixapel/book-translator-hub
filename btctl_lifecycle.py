@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from btctl_auth import render_authentik_edge
+from btctl_engine import switch_in_progress
 from btctl_compose import (
     ComposeAdopter,
     ComposeInstaller,
@@ -1393,6 +1394,8 @@ class LegacyUpgrade:
                     values,
                     _operation_locked=True,
                 )
+        if switch_in_progress(config):
+            raise InstallError("legacy upgrade is refused while an engine switch is recorded; run rollback-engine first")
         store = StateStore(Path(config.state_dir))
         journal_store = MigrationJournalStore(Path(config.state_dir))
         name, legacy_data = self._legacy_values(values)
@@ -1657,6 +1660,8 @@ class LegacyUpgrade:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.rollback(config, plan, _operation_locked=True)
+        if switch_in_progress(config):
+            raise InstallError("legacy rollback is refused while an engine switch is recorded; run rollback-engine first")
         journal_store = MigrationJournalStore(Path(config.state_dir))
         journal = journal_store.load()
         store = StateStore(Path(config.state_dir))

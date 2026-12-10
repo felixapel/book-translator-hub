@@ -547,6 +547,98 @@ async fn cleanup_rejects_bad_bodies_without_deleting() {
     h.finish().await;
 }
 
+#[tokio::test]
+async fn metadata_content_type_precedes_body_limit_except_cleanup() {
+    let mut pairs = DISABLED.to_vec();
+    pairs.extend([
+        ("BT_API_TOKEN", "operator-token"),
+        ("BT_MAX_CONTENT_LENGTH", "128"),
+    ]);
+    let h = Harness::start(&pairs).await;
+    let auth: &[(&str, &[u8])] = &[("x-bt-token", b"operator-token")];
+    let body = vec![b'x'; 256];
+    for path in ["/glossary", "/feedback", "/export/epub", "/cache/cleanup"] {
+        for ct in ["text/plain", "application/json"] {
+            for declared in [false, true] {
+                let mut headers = auth.to_vec();
+                if declared {
+                    headers.push(("content-length", b"256"));
+                }
+                let reply = h
+                    .send("POST", path, &headers, Some((ct, &body)), "127.0.0.1")
+                    .await;
+                if ct == "text/plain" && path != "/cache/cleanup" {
+                    assert_eq!(reply.0, StatusCode::BAD_REQUEST, "{path}");
+                    assert_eq!(error_of(&reply), "Request body must be a JSON object");
+                } else {
+                    assert_eq!(reply.0, StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+                }
+            }
+        }
+    }
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn successful_glossary_mutations_refresh_stats_but_missing_delete_does_not() {
+    let h = Harness::start(&DISABLED).await;
+    let stats = || async {
+        body_json(&h.get("/stats", &[]).await)["total_entries"]
+            .as_u64()
+            .unwrap()
+    };
+    let delete = || async {
+        h.send(
+            "DELETE",
+            "/glossary",
+            &[],
+            Some(("application/json", br#"{"book_id":"book","source":"Elf"}"#)),
+            "127.0.0.1",
+        )
+        .await
+    };
+    h.age_entry().await;
+    assert_eq!(stats().await, 1);
+    h.storage
+        .call(|s| s.cleanup(30, time::OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    assert_eq!(delete().await.0, StatusCode::NOT_FOUND);
+    assert_eq!(stats().await, 1);
+    assert_eq!(
+        h.post_json(
+            "/glossary",
+            &[],
+            r#"{"book_id":"book","source":"Elf","target":"Elfo"}"#
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(stats().await, 0);
+    h.age_entry().await;
+    assert_eq!(delete().await.0, StatusCode::OK);
+    assert_eq!(stats().await, 1);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn head_keeps_the_length_of_the_get_representation() {
+    let h = Harness::start(&DISABLED).await;
+    for path in ["/ping", "/stats"] {
+        let get = h.get(path, &[]).await;
+        let head = h.send("HEAD", path, &[], None, "127.0.0.1").await;
+        assert_eq!(head.0, get.0);
+        assert!(head.2.is_empty());
+        assert_eq!(
+            header(&head, "content-length"),
+            Some(get.2.len().to_string()),
+            "{path}"
+        );
+    }
+    h.finish().await;
+}
+
 // ---------------------------------------------------------------------------
 // test_observability.py
 // ---------------------------------------------------------------------------

@@ -27,9 +27,9 @@ discussion.
 - [ADR-021: Exact-edge client IP trust](ADR-021-exact-edge-client-ip-trust.md)
 
 - [ADR-022: Incrementally qualify a Rust runtime](ADR-022-incremental-rust-runtime.md) — accepted.
-- [ADR-023: Versioned runtime admin command and engine-qualified image identity](ADR-023-runtime-admin-image-abi.md) — proposed.
-- [ADR-024: Python-free Rust runtime image and role parity](ADR-024-python-free-runtime-image.md) — proposed.
-- [ADR-025: Rehearsed cross-revision engine switch and rollback](ADR-025-rehearsed-engine-switch.md) — proposed.
+- [ADR-023: Versioned runtime admin command and engine-qualified image identity](ADR-023-runtime-admin-image-abi.md) — accepted (2026-12-10).
+- [ADR-024: Python-free Rust runtime image and role parity](ADR-024-python-free-runtime-image.md) — accepted (2026-12-10).
+- [ADR-025: Rehearsed cross-revision engine switch and rollback](ADR-025-rehearsed-engine-switch.md) — accepted (2026-12-10).
 - [ADR-026: Gate Rust stable promotion and the v2.5 maintenance line](ADR-026-rust-release-and-maintenance-policy.md) — proposed.
 
 New ADRs use the next number and include a single `Status` value (`Proposed`,

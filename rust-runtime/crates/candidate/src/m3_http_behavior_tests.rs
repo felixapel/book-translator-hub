@@ -799,3 +799,33 @@ async fn cache_lookup_failure_fails_open_to_the_provider() {
     assert_eq!(server.requests().len(), 2);
     fixture.finish().await;
 }
+
+/// D7: the frozen reference-m3 scenarios pin a failed batch segment's
+/// backend to `"unknown"` (scenarios `remote-fallback-requires-consent`,
+/// `batch-envelope-retry-and-paragraph-recovery` and
+/// `batch-token-budget-and-provider-failure` all assert
+/// `backends: ["unknown", ...]` alongside `[TRANSLATION ERROR: ...]` and a
+/// non-null error code). The `""` backends in
+/// `batch-groups-cache-and-partial-hits` are the empty paragraph, not a
+/// failure. The runtime must therefore keep reporting `"unknown"` here.
+#[tokio::test]
+async fn failed_batch_segment_reports_unknown_backend() {
+    let provider = serve(|_| async { Reply::Drop }).await;
+    let fixture = Fixture::new(translator(provider.port, None, &[]), None).await;
+    let (status, body) = fixture
+        .json(
+            "POST",
+            "/translate/batch",
+            Some(json!({"paragraphs": ["doomed batch paragraph"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["translations"][0],
+        "[TRANSLATION ERROR: provider_unavailable]"
+    );
+    assert_eq!(body["backends"][0], "unknown");
+    assert_eq!(body["error_codes"][0], "provider_unavailable");
+    assert_eq!(body["cached"][0], false);
+    fixture.finish().await;
+}

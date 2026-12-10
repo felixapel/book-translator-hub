@@ -52,6 +52,8 @@ python3 -m unittest -v \
   tests.python.test_btctl tests.python.test_btctl_container \
   tests.python.test_btctl_compose tests.python.test_btctl_unraid \
   tests.python.test_btctl_auth tests.python.test_btctl_lifecycle \
+  tests.python.test_btctl_hub tests.python.test_btctl_engine \
+  tests.python.test_btctl_reconfigure \
   tests.python.test_docs_contract
 ```
 

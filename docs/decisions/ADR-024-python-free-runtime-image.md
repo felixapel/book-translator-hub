@@ -1,8 +1,8 @@
 # ADR-024: Python-free Rust runtime image and role parity
 
-- Status: Proposed
+- Status: Accepted
 - Owner direction: on 2026-12-08 the owner chose every recommended option below and asked for implementation.
-- Date: 2026-12-08
+- Date: 2026-12-10
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) milestone M5
 - Retains: [ADR-002](ADR-002-split-non-root-runtime-roles.md), [ADR-015](ADR-015-universal-reader-hub.md), [ADR-023](ADR-023-runtime-admin-image-abi.md)
 

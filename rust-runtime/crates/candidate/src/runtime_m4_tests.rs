@@ -194,3 +194,68 @@ fn only_the_modes_that_need_keys_create_them() {
         }
     }
 }
+
+/// Boot-failure crash path through the real `serve` supervisor: with the
+/// listen port already bound the worker exits before READY, so `serve` must
+/// exit 78, emit the `worker_exit` diag line on stderr only, and keep stdout
+/// free of diag lines (and of `candidate-ready`). The `validate-config`
+/// path never enters the supervisor and must stay silent on both streams.
+#[test]
+fn boot_failure_logs_worker_exit_to_stderr_only() {
+    if geteuid().is_root() {
+        return; // permissions do not bind root; the candidate refuses root anyway
+    }
+    let root = Root::new();
+    let blocker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = blocker.local_addr().unwrap().port().to_string();
+    let env = root.environment(&[
+        ("BT_CANDIDATE_PORT", port.as_str()),
+        ("BT_API_TOKEN", "synthetic-token"),
+    ]);
+    let bin = candidate_bin();
+    let run = |args: &[&str]| {
+        std::process::Command::new(&bin)
+            .args(args)
+            .env_clear()
+            .envs(&env)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap()
+    };
+
+    let output = run(&["serve"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(78), "{stdout}\n{stderr}");
+    assert!(!stdout.contains("event=worker_exit"), "{stdout}");
+    assert!(!stdout.contains("event=child_exit"), "{stdout}");
+    assert!(!stdout.contains("candidate-ready"), "{stdout}");
+    assert!(
+        stderr.contains("event=worker_exit reason=boot_failed code=78 signal=none"),
+        "{stderr}"
+    );
+
+    let output = run(&["validate-config"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(!stdout.contains("event=worker_exit"), "{stdout}");
+    assert!(!stderr.contains("event=worker_exit"), "{stderr}");
+}
+
+/// The `bth-candidate` binary built beside this test binary (`deps/..`).
+fn candidate_bin() -> PathBuf {
+    if let Some(path) = option_env!("CARGO_BIN_EXE_bth-candidate") {
+        return PathBuf::from(path);
+    }
+    let bin = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .and_then(|deps| deps.parent())
+        .map(|profile| profile.join("bth-candidate"))
+        .expect("test binary layout");
+    assert!(bin.is_file(), "candidate binary missing at {bin:?}");
+    bin
+}

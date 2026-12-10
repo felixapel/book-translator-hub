@@ -1,7 +1,7 @@
 # ADR-023: Versioned runtime admin command and engine-qualified image identity
 
-- Status: Proposed
-- Date: 2026-12-08
+- Status: Accepted
+- Date: 2026-12-10
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) milestone M4.5
 - Retains: [ADR-010](ADR-010-btctl-state-and-ownership.md), [ADR-011](ADR-011-containerized-unraid-bootstrap.md)
 
@@ -144,6 +144,10 @@ image ID.
 - **Deferred to M5:** `probe-providers` and `probe-hub-providers` need the
   candidate runtime configuration and hub. Until then the Rust image must
   not declare ABI `1`, and no Rust image is labeled in M4.5.
+- **Deferral closed (M5):** M5 closed this deferral. `Dockerfile.rust`
+  declares `io.book-translator.admin-abi="1"`, and the candidate's
+  provider probes are covered in `production_contract.rs`. The historical
+  deferral text above is retained for context.
 - **Conformance corpus:**
   - Record the frozen reference's inline scripts and shell commands,
     extracted from `ddcaa33`, on synthetic trees and loopback HTTP
@@ -157,6 +161,18 @@ image ID.
     fails incidentally: the shell's `test` exit 1, or an uncaught exception.
   - Observe positive ownership cases, not skip them. Use a user namespace
     or the CI root container with `setpriv` to act as UID 101.
+- **Owner-approved compatibility adaptation (HTTP 103 Early Hints):** for
+  the observed interim 103 followed by a final HTML 200, Rust `bt-admin`
+  classifies the final response. The CWA reader probe returns 0 instead of
+  the frozen Python probe's 3. Retain this behavior rather than emulate
+  the Python HTTP stack's treatment of the interim response. Existing
+  probe-specific status and content-type checks still apply to the final
+  response; the interim response alone does not establish success. The
+  dedicated `http_probes_classify_final_response_after_early_hints` contract
+  records this adaptation separately from strict reference parity. Do not
+  change the frozen Python observations or infer general informational-
+  response or HTTPS parity from this decision. This approval is limited to
+  this adaptation, not acceptance of the full ADR or release qualification.
 - **Operator tests:**
   - Fake-Docker tests cover the unlabeled legacy path, the labeled Python
     image path (version 1 argv against the image ID), and refusal of a Rust
@@ -192,6 +208,7 @@ image ID.
 - Two implementations of each operation exist in the v2 tree:
   - the frozen legacy argv, kept for old images;
   - `bt-admin`.
-  The conformance corpus keeps them equivalent.
+  The conformance corpus keeps them equivalent except for the explicitly
+  recorded compatibility adaptations.
 - The ABI grows only by adding a version. Removing version 1 or the legacy
   argv needs a superseding decision and the M6a cross-revision rehearsal.

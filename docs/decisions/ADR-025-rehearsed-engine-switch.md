@@ -1,7 +1,7 @@
 # ADR-025: Rehearsed cross-revision engine switch and rollback
 
-- Status: Proposed
-- Date: 2026-12-09
+- Status: Accepted
+- Date: 2026-12-10
 - Implements: [ADR-022](ADR-022-incremental-rust-runtime.md) milestone M6a
 - Retains: [ADR-008](ADR-008-source-only-releases.md), [ADR-012](ADR-012-community-applications-image.md), [ADR-023](ADR-023-runtime-admin-image-abi.md), [ADR-024](ADR-024-python-free-runtime-image.md)
 
@@ -138,12 +138,19 @@ failure after it restarts the prior image on the same data and records
 
 - **Retention requires:**
   - `user_version` 2;
-  - only the known tables;
+  - only the known tables (current runtime tables plus the names recorded in
+    the verified pre-switch snapshot), with every recorded table still present;
   - every key file present with its pre-switch mode and owner;
   - no unknown entries in the data root. The Rust engine writes the v2 set
     only (ADR-024: no marker, no new durable entries).
 - **Otherwise:** the operator refuses retention and offers the snapshot
   restore.
+
+Historical tables already present before the switch are retained as opaque
+data rather than classified as new Rust schema additions. Neither engine
+switch nor rollback merges, renames or drops them. Integrity checks and the
+recorded table inventory are not a row-by-row comparison; the pre-switch
+snapshot remains the recovery boundary for lost or changed historical data.
 
 ### 5. Topologies (owner decision; recommended: both)
 
@@ -162,11 +169,12 @@ failure after it restarts the prior image on the same data and records
   2. Translate through the reader fixtures, then add glossary and feedback
      entries.
   3. `switch-engine --engine rust` from the candidate checkout. Assert the
-     data was retained, the reader session survives (same key), the files
+     data was retained, the durable tenant survives (same keys, normal
+     session renewal if required), the files
      are unchanged, and the journal reads `switched`.
   4. Write more data under Rust.
   5. `rollback-engine`. Assert v2 reads the Rust-written entries, `state.json`
-     equals the recorded prior bytes, the state directory holds only v2.5.3
+     equals the recorded prior state except recreated runtime IDs, the state directory holds only v2.5.3
      allowlisted entries, and the **v2.5.3 operator's `doctor` passes**.
   6. `switch-engine --engine rust` again: forward after rollback.
   7. Run a failure-injection pass: a health failure during the switch

@@ -32,6 +32,12 @@ operator and release script gate with its candidate milestone. Rerun with
 the actual candidate and stock readers in addition to existing mocked API
 browser tests.
 
+The evidence column may cite candidate Rust tests and supplemental
+post-reference regressions without changing the frozen case identities or
+first-use assignments. Later additions are recorded in the relevant evidence
+lanes below, not added as cases in the pinned 978-row inventory. A partial
+mapping retains the remaining assertion rather than graduating the category.
+
 The `first_required` column is checked against the explicit
 [shared-contract entry list](../../tests/parity/fixtures/reference-first-use.json)
 and each case's qualification milestone. The reference inventory runs static
@@ -461,6 +467,11 @@ and gate both implementations.
   rejected incompatible layouts and an SQLite-supported backup. Compare
   schema signatures and row content rather than incidental SQL formatting or
   raw SQLite page bytes. Reference-only backup success is not Rust restore parity.
+  The post-reference ADR-009 coexistence clarification is covered separately by
+  Python `test_cache_v2.py::test_two_valid_legacy_tables_are_preserved_without_merging_or_serving_rows`
+  and Rust `storage_contract.rs::two_valid_legacy_tables_remain_distinct_and_are_never_served_by_v2`.
+  Both preserve the two distinct v1 tables and serve only v2 rows; these are
+  mirrored ordinary regressions, not a new frozen storage vector.
 - The [M2 export corpus](../../tests/parity/fixtures/reference-m2-export.json)
   fixes parsed EPUB member order, compression, exact member content with a
   controlled identifier, language mapping and count/character boundaries.
@@ -697,7 +708,10 @@ Do not point it at a deployed root or use real credentials.
 The shell's version is deliberately `rust-candidate-0.1.0`, not a v2 release
 identifier. A healthy/ready candidate means only that its local shell is
 serving; valid translation/provider/storage requests remain explicit 501
-responses. The M1 parser covers shared token-mode settings, not the whole
+responses (`candidate_not_implemented`). That default applies only without
+the M2 storage, M3 translation and M4 auth opt-ins or the M5 production
+engine, which serve those routes as described in their sections below.
+The M1 parser covers shared token-mode settings, not the whole
 v2 provider/authority environment. Candidate-only safety bounds and body
 read timeout are not accepted v2 policy changes. The frozen ordinary
 transport line/header bounds and sequential keepalive observation are checked
@@ -747,7 +761,14 @@ rustls with the bundled webpki root set.
   keys. It compares normalized responses, SSE frames, byte-exact provider
   request bodies (opaque segment IDs numbered), cache rows and metric deltas
   across retry/fallback, rate limiting, consent, streaming failure, grouped
-  envelopes and recovery, budgets, admission and deep health. Every metric is
+  envelopes and recovery, budgets, admission and deep health. The immediate
+  EOF-after-content scenario checks the in-band interruption, no persisted
+  row, and successful uncached retry. A content-bearing stop chunk must
+  persist the whole translation and serve it on the next request without
+  contacting the provider. The group glossary case includes a term found
+  only in a neighboring paragraph; cleanup uses a synthetically aged row
+  to verify immediate statistics refresh and retention of the fresh row.
+  Every metric is
   exact except the wall-clock latency histogram: its total must match, and a
   request may land in a slower bucket than recorded (runner load) but never a
   faster one, and never past 5 s unless recorded there. Re-observe the
@@ -756,6 +777,14 @@ rustls with the bundled webpki root set.
   `python3 -m tools.parity.m3_scenarios --candidate rust-runtime/target/release/bth-candidate`
   (CI runs the replay through `scripts/ci-rust-candidate-smoke.sh`, which
   drops root because the candidate refuses to serve as root).
+- The candidate also checks metadata request media type before the body
+  limit (except cleanup, which reads the raw body first), invalidates the
+  statistics snapshot after successful glossary mutations, and preserves
+  the corresponding GET representation length on HEAD responses. Strict
+  JSON parsing remains intentional: non-finite values and unpaired
+  surrogate escapes are not accepted merely because an unchecked Python
+  field might have been ignored. Invalid locality policy types return 400
+  rather than copying the reference's internal error on malformed input.
 - `rust-runtime/crates/candidate/tests/provider_contract.rs` checks the 20
   offline adapter vectors and the frozen consent, Retry-After and HTTP status
   classification policy.
@@ -914,8 +943,10 @@ contract: `/app/bt-admin 1 <operation>`, the `io.book-translator.engine` and
 `io.book-translator.admin-abi` image labels, and `DockerCLI` path selection.
 The v2 image ships `bt_admin.py` as `/app/bt-admin`. The candidate's
 `bt-admin` binary implements the filesystem operations, `image-version` and
-the HTTP and SQLite probes. The provider probes wait for the M5 runtime and
-hub.
+the HTTP and SQLite probes. The provider probes waited for the M5 runtime
+and hub; M5 closed that gap, so `Dockerfile.rust` now carries
+`io.book-translator.admin-abi="1"` and `production_contract.rs` covers both
+probes.
 
 - [`reference-m45-admin.json`](../../tests/parity/fixtures/reference-m45-admin.json)
   holds synthetic cases observed from the frozen operator's in-image commands.
@@ -937,6 +968,8 @@ hub.
 - Replay requires:
   - the same stdout and tree;
   - the same exit status where the reference exits 0, 2 or 3;
+  - the same stderr class (empty or diagnostic) for HTTP probes with those
+    exact exit statuses, not the content of diagnostics;
   - a non-zero status where the reference fails incidentally (shell `test`
     exit 1 or an uncaught exception).
 - **Privilege:** every mode switches between root and 101:102, so it needs
@@ -948,14 +981,25 @@ hub.
 - **Also in the corpus:**
   - symlinks that point outside the bind at a sentinel. The sentinel looks
     like a valid key, and its state is recorded;
-  - HTTP bodies cut short by a clean close and by a reset.
+  - HTTP bodies cut short by a clean close and by a reset, and complete
+    HTTP/1.1 chunked HTML responses.
 - **Not covered by the corpus:**
   - **`-xdev` boundary:** the mount-point boundary needs a mount namespace.
     The Rust contract test covers it on a tmpfs when one can be mounted.
-  - **stderr:** never compared. Both implementations print one fixed line.
+  - **stderr:** classification is limited to HTTP probes; diagnostic text
+    and incidental filesystem failures are not compared.
   - **Real versus effective UID:** `setpriv` sets them together, so the
     corpus cannot tell them apart.
-  - **Protocol variants:** no HTTPS, chunked or 1xx responses.
+  - **Protocol variants:** no HTTPS or general informational-response
+    parity. A separate candidate contract covers 103 Early Hints followed
+    by a normal HTML 200. The frozen Python HTTP stack exposes 103 to the
+    CWA reader probe (exit 3), whereas Rust uses the final 200 (exit 0).
+    The owner approved retaining the Rust final-response behavior as a
+    deliberate compatibility adaptation in
+    [ADR-023](../decisions/ADR-023-runtime-admin-image-abi.md#5-rust-implementation-and-qualification).
+    This exception is tested by
+    `http_probes_classify_final_response_after_early_hints` and is not counted
+    as strict parity or general informational-response/HTTPS qualification.
   - **Provider probes:** the two provider-probe operations.
   - **Docker's own sandbox:** `scripts/admin-abi-smoke.sh` covers it in the
     `docker-smoke` job.
@@ -1054,19 +1098,39 @@ journal records for the checkout's revision.
   `--restore-snapshot`. It never rebuilds the prior image.
 - **Tests:** `tests/python/test_btctl_engine.py` covers split compose, split
   Unraid and hub transactions, failure restarts, retention refusals, the
-  snapshot restore, the journal-backed policy and the CLI gates.
+  snapshot restore for both topologies, retry after a prior-runtime health
+  failure, the journal-backed policy and the CLI gates.
+  The split and hub retention tests preserve both legacy v1 table names and
+  their distinct rows; the hub regression checks the journal's recorded
+  tables and the schema and content in each reader before and after rollback.
+  These operator tests, `test_engine_smoke_tools.py` and later hub lifecycle
+  additions are post-reference evidence under ADR-025, deliberately absent
+  from the frozen case ledger. They do not substitute for a real-container
+  or released-v1 rollback rehearsal.
+- Hub uninstall retry coverage models an interruption during per-reader key
+  removal and another before the final state write, then checks both
+  readers' retained database rows and tenant keys after a successful retry.
 - **Smokes:** in the `docker-smoke` job:
   - `scripts/engine-switch-smoke.sh` (split) and
     `scripts/hub-engine-switch-smoke.sh` (hub) install `v2.5.3` with that
     revision's operator, switch to Rust, roll back, check the v2.5.3 doctor,
-    switch forward again and inject a health failure;
+    switch forward again and inject a health failure. Both rehearsals also
+    require the candidate's deep doctor to report a successful provider
+    check while running Rust. The hub rehearsal
+    writes and verifies synthetic translation, glossary and feedback data
+    independently through each reader's normal session flow and confirms
+    snapshot restoration discards the post-switch writes in both readers;
   - `scripts/ca-digest-rollback-smoke.sh` moves one Community Applications
     volume through v2 → Rust → v2 → Rust by image ID.
 - **Gate rows:** the pinned operator gates (`btctl-lifecycle-smoke.sh`,
   `btctl-bootstrap-smoke.sh`, `hub-btctl-lifecycle-smoke.sh`, and the
   Community Applications digest-rollback note on `ca-container-smoke.sh`)
   stay retained on the v2 operator. The smokes above add the cross-revision
-  evidence. The bootstrap gate stays M6b, because the containerized fallback
+  evidence. The ordinary hub lifecycle smoke uses an isolated synthetic
+  provider and writes, reauthenticates and verifies cache, glossary and
+  feedback independently for both readers before uninstall and after
+  reinstall; the successful retry and snapshot-restoring paths are also
+  covered by mocked lifecycle tests. The bootstrap gate stays M6b, because the containerized fallback
   refuses engine switches.
 
 ### Python vs Rust local measurements
@@ -1087,19 +1151,50 @@ at concurrency 1, 8 and 32, for cache misses (unique paragraphs, verified by
 provider call count) and hits (the same paragraphs again, verified by zero
 provider calls). Cells are the median across repeats with the min-max spread.
 
+The current measurement tool alternates engine order between paired repeats
+to reduce time-of-run bias. Each cohort defaults to at least 32 requests
+(rounded up to a multiple of concurrency), rather than one request per
+concurrent worker. Every response must contain the expected synthetic
+translations. The default workload is 192 requests per engine launch,
+within the existing 250-request measurement budget. With 32 observations
+the nearest-rank p99 is still the maximum, not a robust tail estimate.
+Use `--samples` to choose the minimum cohort size within the budget.
+The report hashes the local parity harness, frozen reference manifest and
+requirements, records the binary SHA-256, and refuses to report if the
+harness or binary changes during the run. Both engines now measure startup
+to the first successful HTTP `/ping` with the same 5 ms polling interval.
+The report samples summed process RSS at readiness, after each cohort,
+and every 25 ms during cohorts, records the number of active samples per
+cohort, and warns if fast cohorts have none. The rendered report includes
+the observation count for each cohort and the number of repeats.
+This is still a sampled maximum of the engine PID and direct children,
+not a continuous peak; shared pages may be counted more than once.
+Python dependency file sizes exclude generated bytecode and are reported
+separately from the Rust executable, not as equivalent installation or
+container sizes.
+
 Measured 2026-12-09 on a local laptop: AMD Ryzen 7 8845HS (16 logical CPUs),
 28,518,748 KiB RAM, kernel 7.3.6-15-omarchy, harness commit
 `56ef621cf6d74922d81c962ba017041ecf423656` plus the uncommitted comparison
 tool itself, reference revision
-`ddcaa33fe59b3e2785658202a48a308776c4b0d0`, Python 3.11.15.
+`ddcaa33fe59b3e2785658202a48a308776c4b0d0`, Python 3.11.15. The historical
+measurements below used one-wave cohorts (one, eight and 32 observations)
+and ran all Python repeats before all Rust repeats. Python startup used
+HTTP polling at 50 ms while Rust used its readiness control message, so
+those historical startup numbers have unequal timing granularity. The table
+is retained only as historical context; use a fresh report from the improved
+methodology for qualification.
 
 ```bash
 (cd rust-runtime && cargo build --release --locked --workspace)
 TMPDIR=/var/tmp/bth-m5-tmp /var/tmp/bth-ref-venv/bin/python -m tools.parity.compare_engines \
   --binary rust-runtime/target/release/bth-candidate \
-  --repeats 3 --levels 1,8,32 --delay 0.02 --paragraphs 4 \
+  --repeats 3 --levels 1,8,32 --delay 0.02 --paragraphs 4 --samples 32 \
   --output /var/tmp/bth-m5-tmp/compare-engines.json
 ```
+
+The command above runs the improved methodology; the historical command
+omitted `--samples` under the previous implementation.
 
 | Metric | Python reference | Rust candidate |
 |---|---|---|
@@ -1141,8 +1236,9 @@ Caveats, honestly:
 - Cache-miss latency has a 20 ms provider-delay floor on both sides; the
   measured difference above that floor is engine overhead. At concurrency 1
   the Python miss spread is wide (32-64 ms across repeats).
-- RSS is sampled idle and after each cohort (master plus worker), not a
-  continuous peak.
+- RSS in the historical measurements was sampled idle and after each
+  cohort (master plus worker), not a continuous peak. The current tool also
+  samples during cohorts; it cannot guarantee capturing short spikes.
 - On-disk size is not an image-size comparison: the Rust figure is the whole
   release binary (`bth-candidate`, 7,587,944 bytes); the Python figure is
   only the installed pinned runtime requirements in the measurement venv's
