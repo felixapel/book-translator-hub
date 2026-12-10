@@ -62,6 +62,9 @@ docker build -t "cwa-translate:${VERSION}-candidate" .
 ./scripts/admin-abi-smoke.sh "cwa-translate:${VERSION}-candidate" release-abi
 ./scripts/btctl-bootstrap-smoke.sh release
 ./scripts/ca-container-smoke.sh "cwa-translate:${VERSION}-candidate" release-ca
+docker build -f Dockerfile.rust --build-arg BUILD_VERSION="${VERSION}" --build-arg BUILD_REVISION="$(git rev-parse HEAD)" -t "cwa-translate:${VERSION}-candidate-rust" .
+./scripts/rust-image-inventory.sh "cwa-translate:${VERSION}-candidate-rust"
+FIXTURE_IMAGE="cwa-translate:${VERSION}-candidate" ./scripts/rust-browser-smoke.sh "cwa-translate:${VERSION}-candidate-rust" release-rs-browser
 python3 scripts/release_preflight.py --help
 ```
 
@@ -92,12 +95,18 @@ still requires the accepted release and maintenance policy in
 The separate [proposed release and maintenance policy](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
 specifies the required cutover and tag-gate changes; it is not in force.
 
-The current tag-triggered release workflow intentionally repeats the Python
-release gates only. The candidate-only differential, Rust image, engine
-switch and CA digest-rollback jobs live in exact-commit `main` CI and remain
-required evidence before a candidate can be promoted; merely passing the
-tag's Python gates does not qualify Rust. The frozen v2.5.3 rehearsal
-baseline is retained until a separate reviewed baseline decision.
+The tag-triggered release workflow runs the full gate matrix on every tag
+cut from protected `main` (ADR-026 step 3): the Python `backend`, `frontend`
+and `docker-smoke` gates plus `reference-parity`, `rust-candidate`,
+`rust-audit`, the paired Python-vs-Rust differential, the Rust image
+inventory, the Rust role/CA/hub and admin-ABI smokes, the native Rust
+browser/session smoke, and the split/hub engine-switch and CA
+digest-rollback rehearsals. While the maintenance policy is `inactive`, a
+`v2.5.*` tag cut from `main` runs that same full matrix; the Rust gates
+assert engine `rust` and version equal to the tag, never a major version.
+Only an active maintenance-line tag runs the pinned Python-only workflow
+from its origin tree. The frozen v2.5.3 rehearsal baseline is retained
+until a separate reviewed baseline decision.
 
 ## Merge and required physical acceptance
 
@@ -336,8 +345,9 @@ unaffected, because preflight gates new publications only.
 - `v3.*` (major 3) requires protected-`main` ancestry, and the tagged tree's
   `.gitea/workflows/release.yml` must define `backend`, `frontend`,
   `reference-parity`, `rust-candidate`, `rust-audit` and `docker-smoke`.
-  Today's workflow defines only `backend`, `frontend` and `docker-smoke` of
-  those, so `v3.*` tags fail closed until the step-3 workflow change.
+  The step-3 workflow defines all six jobs (each gated by the trusted
+  `preflight`), so a tree carrying it passes the job-set check; a tree that
+  drops any required job still fails closed.
 - `v2.5.*` follows today's protected-`main` ancestry rule while the policy
   state is `inactive` (a missing policy file also counts as `inactive`).
 - `v2.5.*` requires the maintenance route while the state is `active`:
