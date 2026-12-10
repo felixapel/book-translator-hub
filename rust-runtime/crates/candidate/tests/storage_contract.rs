@@ -395,6 +395,175 @@ fn frozen_legacy_layouts_are_preserved_or_rejected_without_schema_change() {
 }
 
 #[test]
+fn populated_draft_cache_normalizes_and_serves_only_v2() {
+    let root = Scratch::new();
+    let path = root.0.join("translations.db");
+    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope =
+        CacheScope::try_from(serde_json::from_value::<ScopeInput>(f["scope"].clone()).unwrap())
+            .unwrap();
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    store
+        .put_many(
+            &[CacheEntry {
+                text: "draft v2 source",
+                source: "English",
+                target: "Spanish",
+                translation: "draft v2 target",
+                scope: &scope,
+            }],
+            stamp(),
+        )
+        .unwrap();
+    store.close(stamp()).unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("ALTER TABLE translations_v2 RENAME TO translations;
+        CREATE TABLE translations_v1 (cache_key TEXT PRIMARY KEY,source_text TEXT NOT NULL,source_lang TEXT NOT NULL,target_lang TEXT NOT NULL,translated_text TEXT NOT NULL,model TEXT NOT NULL,created_at TEXT NOT NULL,hit_count INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO translations_v1 VALUES ('draft-v1-key','draft v1 source','English','Spanish','draft v1 target','legacy','2026-01-01T00:00:00+00:00',2);").unwrap();
+    drop(conn);
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    assert_eq!(
+        store
+            .get(
+                "draft v2 source",
+                "English",
+                "Spanish",
+                &scope,
+                false,
+                stamp()
+            )
+            .unwrap()
+            .as_deref(),
+        Some("draft v2 target")
+    );
+    assert_eq!(
+        store
+            .get(
+                "draft v1 source",
+                "English",
+                "Spanish",
+                &scope,
+                false,
+                stamp()
+            )
+            .unwrap(),
+        None
+    );
+    store.close(stamp()).unwrap();
+    let normalized = schema_snapshot(&path);
+    assert!(normalized["tables"].get("translations_v1").is_none());
+    assert_eq!(
+        normalized["tables"]["translations"]["rows"][0][4],
+        "draft v1 target"
+    );
+    assert_eq!(normalized["integrity"], "ok");
+}
+
+#[test]
+fn invalid_storage_limits_do_not_create_database() {
+    for (ttl_days, max_entries, hit_flush_threshold) in
+        [(0, 1, 1), (-1, 1, 1), (1, 0, 1), (1, -1, 1), (1, 1, 0)]
+    {
+        let root = Scratch::new();
+        assert!(
+            Store::open(
+                &root.0,
+                StoreOptions {
+                    ttl_days,
+                    max_entries,
+                    hit_flush_threshold,
+                    ..options()
+                },
+                stamp()
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn two_valid_legacy_tables_remain_distinct_and_are_never_served_by_v2() {
+    let root = Scratch::new();
+    let path = root.0.join("translations.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    for (table, translated) in [
+        ("translations", "old primary"),
+        ("translations_v1", "old draft"),
+    ] {
+        conn.execute_batch(&format!("CREATE TABLE {table} (cache_key TEXT PRIMARY KEY,source_text TEXT NOT NULL,source_lang TEXT NOT NULL,target_lang TEXT NOT NULL,translated_text TEXT NOT NULL,model TEXT NOT NULL,created_at TEXT NOT NULL,hit_count INTEGER NOT NULL DEFAULT 0);" )).unwrap();
+        conn.execute(
+            &format!("INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)"),
+            rusqlite::params![
+                "same-key",
+                "old source",
+                "English",
+                "Spanish",
+                translated,
+                "legacy",
+                "2026-01-01T00:00:00+00:00",
+                1
+            ],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope = CacheScope::try_from(
+        serde_json::from_value::<ScopeInput>(fixture["scope"].clone()).unwrap(),
+    )
+    .unwrap();
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    assert_eq!(
+        store
+            .get("old source", "English", "Spanish", &scope, false, stamp())
+            .unwrap(),
+        None
+    );
+    store
+        .put_many(
+            &[CacheEntry {
+                text: "old source",
+                source: "English",
+                target: "Spanish",
+                translation: "new v2",
+                scope: &scope,
+            }],
+            stamp(),
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .get("old source", "English", "Spanish", &scope, false, stamp())
+            .unwrap()
+            .as_deref(),
+        Some("new v2")
+    );
+    assert_eq!(store.stats(stamp()).unwrap().legacy_tables_preserved, 2);
+    store.close(stamp()).unwrap();
+    let conn = rusqlite::Connection::open(path).unwrap();
+    for (table, translated) in [
+        ("translations", "old primary"),
+        ("translations_v1", "old draft"),
+    ] {
+        let row: (String, String) = conn
+            .query_row(
+                &format!("SELECT cache_key, translated_text FROM {table}"),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("same-key".into(), translated.into()));
+        let count: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+}
+
+#[test]
 fn cache_retention_batch_atomicity_and_metadata_caps() {
     let root = Scratch::new();
     let f: Value = serde_json::from_str(FIXTURE).unwrap();
@@ -452,6 +621,7 @@ fn cache_retention_batch_atomicity_and_metadata_caps() {
             .unwrap(),
         vec![Some("uno".into()), None, Some("uno".into())]
     );
+    assert!(store.get_many(&[], false, stamp()).unwrap().is_empty());
     store
         .record_hit("first", "English", "Spanish", &scope, stamp())
         .unwrap();
@@ -493,6 +663,13 @@ fn cache_retention_batch_atomicity_and_metadata_caps() {
             t + TimeDelta::seconds(1),
         )
         .unwrap();
+    assert_eq!(
+        store
+            .stats(t + TimeDelta::seconds(1))
+            .unwrap()
+            .total_entries,
+        2
+    );
     assert_eq!(
         store
             .get("a", "English", "Spanish", &scope, false, t)

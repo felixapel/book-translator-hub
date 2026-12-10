@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assertion and API helpers for the ADR-025 engine switch smokes.
+"""Assertion and API helpers for managed lifecycle rehearsals.
 
 The three Docker smokes (``engine-switch-smoke.sh``, ``hub-engine-switch-smoke.sh``
 and ``ca-digest-rollback-smoke.sh``) shell out to this file for everything that
@@ -100,6 +100,57 @@ def journal_check(path: str, status: str, attempt: int | None = None) -> dict:
             f"journal attempt is {journal.get('attempt')!r}, expected {attempt}",
         )
     return journal
+
+
+def topology_journal_check(journal: dict, hub: dict, status: str, *, prior: dict | None = None) -> None:
+    """Validate recorded dual-reader rehearsal evidence, not live container state."""
+    states = {"committed": "installed", "rolled_back": "rolled_back"}
+    require(status in states, "unknown topology rehearsal status")
+    require(type(journal.get("schema_version")) is int and journal["schema_version"] == 1
+            and journal.get("status") == status,
+            "topology journal schema or status does not match")
+    require(type(hub.get("schema_version")) is int and hub["schema_version"] == 3
+            and hub.get("topology") == "hub" and hub.get("status") == states[status],
+            "topology hub state schema or status does not match")
+    for journal_field, state_field in (("hub_install_id", "install_id"),
+                                       ("hub_fingerprint", "config_fingerprint")):
+        value = journal.get(journal_field)
+        require(isinstance(value, str) and bool(value) and value == hub.get(state_field),
+                f"topology {journal_field} does not match the hub state")
+    require(isinstance(journal.get("migration_id"), str) and bool(journal["migration_id"]),
+            "topology migration identity is missing")
+    readers = {"cwa", "kavita"}
+    for field in ("sources", "initial_statuses", "copied"):
+        entries = journal.get(field)
+        require(isinstance(entries, dict) and set(entries) == readers,
+                f"topology {field} must cover both readers")
+    ids = []
+    for reader in sorted(readers):
+        source = journal["sources"][reader]
+        require(isinstance(source, dict) and source.get("reader") == reader,
+                f"topology {reader} source record is invalid")
+        for role in ("api", "proxy"):
+            identifier = source.get(f"{role}_id")
+            require(isinstance(identifier, str) and bool(identifier),
+                    f"topology {reader} {role} identity is missing")
+            ids.append(identifier)
+        initial = journal["initial_statuses"][reader]
+        require(isinstance(initial, dict) and set(initial) == {"api", "proxy"}
+                and all(value in ("running", "exited", "created") for value in initial.values()),
+                f"topology {reader} initial statuses are invalid")
+        copied = journal["copied"][reader]
+        require(isinstance(copied, dict) and isinstance(copied.get("manifest"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", copied["manifest"])
+                and type(copied.get("files")) is int and copied["files"] > 0,
+                f"topology {reader} copy evidence is incomplete")
+    require(len(set(ids)) == len(ids), "topology source container identities are not distinct")
+    if status == "rolled_back":
+        require(prior is not None and prior.get("status") == "committed",
+                "topology rollback needs the committed journal baseline")
+        require(journal == dict(prior, status="rolled_back"),
+                "topology rollback changed the committed migration evidence")
+    else:
+        require(prior is None, "committed topology evidence does not take a rollback baseline")
 
 
 def dotted(payload: dict, path: str) -> object:
@@ -316,22 +367,39 @@ class Client:
                 "POST", f"{self.base}{self.prefix}/session",
                 headers={"Authorization": f"Bearer {token}", "Origin": self.origin},
             )
-        elif mode == "cwa":
+        elif mode in ("cwa", "cwa-reader-session"):
             # A numeric CWA user id gives the stable `cwa-user:` tenant keyed
             # by the persisted cwa_tenant_key. The fixture default
             # ("fixture-user") is not an id, so the tenant would follow the
             # session cookie, which the fixture re-signs every second.
             headers, _ = self.call("GET", f"{self.base}/fixture/login?user={CWA_FIXTURE_USER}")
+            if mode == "cwa-reader-session":
+                upstream = self._login_cookie(headers, "session")
+                headers, _ = self.call(
+                    "POST", f"{self.base}{self.prefix}/session",
+                    headers={"Cookie": upstream, "Origin": self.origin},
+                )
         else:
             raise SmokeFailure(f"unknown login mode {mode!r}")
-        cookies = headers.get_all("Set-Cookie") or []
-        require(cookies, "login returned no session cookie")
-        pair = cookies[0].split(";", 1)[0].strip()
-        name, _, value = pair.partition("=")
-        require(name and _COOKIE_VALUE_RE.fullmatch(value), "login returned an unusable session cookie")
+        expected = None
+        if mode == "cwa-reader-session":
+            expected = ("__Host-" if self.origin.startswith("https://") else "") + "bt-cwa-session"
+        pair = self._login_cookie(headers, expected)
         with open(self.cookie_file, "w", encoding="utf-8") as handle:
             handle.write(pair + "\n")
         os.chmod(self.cookie_file, 0o600)
+
+    @staticmethod
+    def _login_cookie(headers, expected_name=None):
+        pairs = [value.split(";", 1)[0].strip()
+                 for value in (headers.get_all("Set-Cookie") or [])]
+        if expected_name is not None:
+            pairs = [pair for pair in pairs if pair.partition("=")[0] == expected_name]
+        require(pairs, "login returned no session cookie")
+        pair = pairs[0]
+        name, _, value = pair.partition("=")
+        require(name and _COOKIE_VALUE_RE.fullmatch(value), "login returned an unusable session cookie")
+        return pair
 
     def api(self, method: str, path: str, body: dict | None = None):
         headers = {"Cookie": self._cookie()}
@@ -473,7 +541,7 @@ def _parser() -> argparse.ArgumentParser:
         return command
 
     login = client_command("login")
-    login.add_argument("--mode", choices=("bearer", "cwa"), required=True)
+    login.add_argument("--mode", choices=("bearer", "cwa", "cwa-reader-session"), required=True)
     write = client_command("write")
     write.add_argument("tag")
     verify = client_command("verify")
@@ -483,6 +551,11 @@ def _parser() -> argparse.ArgumentParser:
     journal.add_argument("path")
     journal.add_argument("--status", required=True)
     journal.add_argument("--attempt", type=int)
+    topology = commands.add_parser("topology-journal-check")
+    topology.add_argument("journal")
+    topology.add_argument("state")
+    topology.add_argument("--status", choices=("committed", "rolled_back"), required=True)
+    topology.add_argument("--prior", help="committed journal baseline for rollback")
     get = commands.add_parser("json-get")
     get.add_argument("path")
     get.add_argument("field")
@@ -526,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "journal-check":
             journal = journal_check(args.path, args.status, args.attempt)
             _print(journal["attempt"])
+        elif args.command == "topology-journal-check":
+            topology_journal_check(load_json(args.journal), load_json(args.state), args.status,
+                                   prior=load_json(args.prior) if args.prior else None)
         elif args.command == "json-get":
             _print(dotted(load_json(args.path), args.field))  # type: ignore[arg-type]
         elif args.command == "state-dir":

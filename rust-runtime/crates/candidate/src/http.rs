@@ -15,7 +15,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::{Body, to_bytes},
+    body::{Body, HttpBody, to_bytes},
     extract::{ConnectInfo, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
@@ -26,7 +26,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -133,6 +133,7 @@ async fn middleware_entry(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let started = Instant::now();
     let id = Uuid::new_v4();
     let origin = single_header(request.headers(), "origin")
         .filter(|v| {
@@ -154,6 +155,7 @@ async fn middleware_entry(
     };
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
+    let method_string = method.as_str().to_owned();
     let preflight = method == Method::OPTIONS;
     let peer = request
         .extensions()
@@ -272,6 +274,13 @@ async fn middleware_entry(
     common_headers(&mut response, id, origin, credentials);
     state.metrics.http_response(response.status().as_u16());
     if head {
+        if !response.headers().contains_key(header::CONTENT_LENGTH)
+            && let Some(length) = response.body().size_hint().exact()
+        {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+        }
         *response.body_mut() = Body::empty();
     } else if response
         .headers()
@@ -287,6 +296,13 @@ async fn middleware_entry(
         });
         *response.body_mut() = Body::from_stream(stream);
     }
+    crate::diag::log_request(
+        id,
+        method_string.as_str(),
+        &path,
+        response.status().as_u16(),
+        started.elapsed().as_millis(),
+    );
     response
 }
 
@@ -569,15 +585,18 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
         {
             return response;
         }
-        return crate::m2_http::dispatch(
-            request,
-            &state.config,
-            *policy,
-            storage,
-            context.id,
-            tenant,
-        )
-        .await;
+        let invalidates_stats = path == "/cache/cleanup"
+            || (path == "/glossary" && matches!(*request.method(), Method::POST | Method::DELETE));
+        let response =
+            crate::m2_http::dispatch(request, &state.config, *policy, storage, context.id, tenant)
+                .await;
+        if invalidates_stats
+            && response.status().is_success()
+            && let Some(m3) = &state.m3
+        {
+            m3.invalidate_stats();
+        }
+        return response;
     }
     unavailable(context.id)
 }

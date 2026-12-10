@@ -66,6 +66,41 @@ _LLM_PROVIDERS = frozenset(
 STATE_SCHEMA_VERSION = 3
 INSTALL_ATTEMPT_SCHEMA_VERSION = 1
 
+LABEL_NAMESPACE = "io.book-translator"
+LEGACY_LABEL_NAMESPACE = "io.cwa-translate"
+LABEL_MANAGED_BY_VALUE = "btctl"
+
+LABEL_MANAGED_BY_SUFFIX = "managed-by"
+LABEL_INSTALL_ID_SUFFIX = "install-id"
+LABEL_ROLE_SUFFIX = "role"
+LABEL_VERSION_SUFFIX = "version"
+LABEL_REVISION_SUFFIX = "revision"
+LABEL_TOPOLOGY_SUFFIX = "topology"
+LABEL_SOURCE_SUFFIX = "source"
+LABEL_READER_SUFFIX = "reader"
+
+
+def label_key(suffix: str, *, legacy: bool = False) -> str:
+    """Return the Docker label key for ``suffix`` in one label namespace."""
+    return f"{LEGACY_LABEL_NAMESPACE if legacy else LABEL_NAMESPACE}.{suffix}"
+
+
+LABEL_MANAGED_BY_KEY = label_key(LABEL_MANAGED_BY_SUFFIX)
+LABEL_INSTALL_ID_KEY = label_key(LABEL_INSTALL_ID_SUFFIX)
+LABEL_ROLE_KEY = label_key(LABEL_ROLE_SUFFIX)
+LABEL_VERSION_KEY = label_key(LABEL_VERSION_SUFFIX)
+LABEL_REVISION_KEY = label_key(LABEL_REVISION_SUFFIX)
+LABEL_TOPOLOGY_KEY = label_key(LABEL_TOPOLOGY_SUFFIX)
+LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX)
+LABEL_READER_KEY = label_key(LABEL_READER_SUFFIX)
+
+LEGACY_LABEL_MANAGED_BY_KEY = label_key(LABEL_MANAGED_BY_SUFFIX, legacy=True)
+LEGACY_LABEL_INSTALL_ID_KEY = label_key(LABEL_INSTALL_ID_SUFFIX, legacy=True)
+LEGACY_LABEL_ROLE_KEY = label_key(LABEL_ROLE_SUFFIX, legacy=True)
+LEGACY_LABEL_VERSION_KEY = label_key(LABEL_VERSION_SUFFIX, legacy=True)
+LEGACY_LABEL_REVISION_KEY = label_key(LABEL_REVISION_SUFFIX, legacy=True)
+LEGACY_LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX, legacy=True)
+
 # Each Kavita release carries its own browser connector contract. Keep older
 # certified pairs rather than accepting a version range or rewriting state.
 KAVITA_CERTIFIED_CONTRACTS = {
@@ -1618,6 +1653,86 @@ class DeploymentState:
         return state
 
 
+def validate_state_directory_destination(
+    state_dir: Path,
+    state_file: Path,
+    *,
+    allowed_files: frozenset[str],
+    allow_history_dir: bool = True,
+) -> None:
+    """Validate one private state directory destination without mutating it.
+
+    Shared by every store that persists into a managed state directory: the
+    directory must be owned by the current user with mode 0700, an existing
+    state file must be one private regular file, and a directory without one
+    may only contain the ``history`` directory (when allowed) and files named
+    in ``allowed_files``, each one private regular file.
+    """
+    state_dir = Path(state_dir)
+    state_file = Path(state_file)
+    if state_dir.is_symlink() or state_file.is_symlink():
+        raise ConfigError("state destination must not be a symbolic link")
+    if state_dir.exists() and not state_dir.is_dir():
+        raise ConfigError("state destination must be a directory")
+    if not state_dir.exists():
+        return
+    try:
+        directory_metadata = state_dir.lstat()
+    except OSError as exc:
+        raise ConfigError("state destination could not be inspected") from exc
+    if (
+        not stat.S_ISDIR(directory_metadata.st_mode)
+        or directory_metadata.st_uid != os.geteuid()
+        or stat.S_IMODE(directory_metadata.st_mode) != 0o700
+    ):
+        raise ConfigError(
+            "state destination must be owned by the current user with mode 0700"
+        )
+    if state_file.exists():
+        try:
+            state_metadata = state_file.lstat()
+        except OSError as exc:
+            raise ConfigError("state destination could not be inspected") from exc
+        if (
+            not stat.S_ISREG(state_metadata.st_mode)
+            or state_metadata.st_nlink != 1
+            or state_metadata.st_uid != directory_metadata.st_uid
+            or stat.S_IMODE(state_metadata.st_mode) != 0o600
+        ):
+            raise ConfigError(
+                "deployment state must be one private regular file owned by "
+                "the current user with mode 0600"
+            )
+        return
+
+    try:
+        entries = list(state_dir.iterdir())
+    except OSError as exc:
+        raise ConfigError("state destination could not be inspected") from exc
+    for entry in entries:
+        if allow_history_dir and entry.name == "history":
+            metadata = entry.lstat()
+            if (
+                not stat.S_ISDIR(metadata.st_mode)
+                or metadata.st_uid != directory_metadata.st_uid
+                or stat.S_IMODE(metadata.st_mode) != 0o700
+            ):
+                raise ConfigError("state history must be a private owned directory")
+            continue
+        if entry.name not in allowed_files:
+            raise ConfigError(
+                "state directory is not empty and contains unknown entries"
+            )
+        metadata = entry.lstat()
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_nlink != 1
+            or metadata.st_uid != directory_metadata.st_uid
+            or stat.S_IMODE(metadata.st_mode) != 0o600
+        ):
+            raise ConfigError("managed state artifact must be a private owned file")
+
+
 class StateStore:
     """Atomic private persistence for non-secret deployment ownership state."""
 
@@ -1628,79 +1743,25 @@ class StateStore:
     def _validate_destination(
         self, additional_allowed_files: frozenset[str] = frozenset()
     ) -> None:
-        if self.state_dir.is_symlink() or self.path.is_symlink():
-            raise ConfigError("state destination must not be a symbolic link")
-        if self.state_dir.exists() and not self.state_dir.is_dir():
-            raise ConfigError("state destination must be a directory")
-        if not self.state_dir.exists():
-            return
-        try:
-            directory_metadata = self.state_dir.lstat()
-        except OSError as exc:
-            raise ConfigError("state destination could not be inspected") from exc
-        if (
-            not stat.S_ISDIR(directory_metadata.st_mode)
-            or directory_metadata.st_uid != os.geteuid()
-            or stat.S_IMODE(directory_metadata.st_mode) != 0o700
-        ):
-            raise ConfigError(
-                "state destination must be owned by the current user with mode 0700"
+        validate_state_directory_destination(
+            self.state_dir,
+            self.path,
+            allowed_files=frozenset(
+                {
+                    "api.env",
+                    "api.template.xml",
+                    "authentik-edge.caddy",
+                    "authentik-edge.nginx.conf",
+                    "authentik-edge.traefik.yml",
+                    "deployment.compose.json",
+                    "install-attempt.json",
+                    "migration-v214.json",
+                    "proxy.env",
+                    "proxy.template.xml",
+                }
             )
-        if self.path.exists():
-            try:
-                state_metadata = self.path.lstat()
-            except OSError as exc:
-                raise ConfigError("state destination could not be inspected") from exc
-            if (
-                not stat.S_ISREG(state_metadata.st_mode)
-                or state_metadata.st_nlink != 1
-                or state_metadata.st_uid != directory_metadata.st_uid
-                or stat.S_IMODE(state_metadata.st_mode) != 0o600
-            ):
-                raise ConfigError(
-                    "deployment state must be one private regular file owned by "
-                    "the current user with mode 0600"
-                )
-            return
-
-        allowed_files = {
-            "api.env",
-            "api.template.xml",
-            "authentik-edge.caddy",
-            "authentik-edge.nginx.conf",
-            "authentik-edge.traefik.yml",
-            "deployment.compose.json",
-            "install-attempt.json",
-            "migration-v214.json",
-            "proxy.env",
-            "proxy.template.xml",
-        } | set(additional_allowed_files)
-        try:
-            entries = list(self.state_dir.iterdir())
-        except OSError as exc:
-            raise ConfigError("state destination could not be inspected") from exc
-        for entry in entries:
-            if entry.name == "history":
-                metadata = entry.lstat()
-                if (
-                    not stat.S_ISDIR(metadata.st_mode)
-                    or metadata.st_uid != directory_metadata.st_uid
-                    or stat.S_IMODE(metadata.st_mode) != 0o700
-                ):
-                    raise ConfigError("state history must be a private owned directory")
-                continue
-            if entry.name not in allowed_files:
-                raise ConfigError(
-                    "state directory is not empty and contains unknown entries"
-                )
-            metadata = entry.lstat()
-            if (
-                not stat.S_ISREG(metadata.st_mode)
-                or metadata.st_nlink != 1
-                or metadata.st_uid != directory_metadata.st_uid
-                or stat.S_IMODE(metadata.st_mode) != 0o600
-            ):
-                raise ConfigError("managed state artifact must be a private owned file")
+            | frozenset(additional_allowed_files),
+        )
 
     def save(self, state: DeploymentState) -> None:
         self._validate_destination()

@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::{
     io,
     net::SocketAddr,
+    os::unix::process::ExitStatusExt,
     pin::Pin,
     process::{ExitStatus, Stdio},
     task::{Context, Poll},
@@ -366,27 +367,54 @@ pub async fn supervise(
                 }
             }
         };
-        match outcome {
+        let (last_code, last_signal) = match outcome {
             WorkerExit::Stop => return stop_child(&mut child).await,
             WorkerExit::Watchdog(was_ready) => {
                 child.kill().await?;
+                // Reap the killed worker so the diag line reports how it died.
+                let status = child.wait().await.ok();
+                let code = status.and_then(|status| status.code());
+                let signal = status.and_then(|status| status.signal());
+                crate::diag::log_worker_exit(
+                    "watchdog_timeout",
+                    code,
+                    signal,
+                    usize::from(rapid_failures),
+                );
                 if !was_ready {
                     return Err(io::Error::other("candidate worker boot timed out"));
                 }
                 eprintln!("candidate worker watchdog expired");
+                (code, signal)
             }
             WorkerExit::Exit(status, was_ready) => {
+                let code = status.code();
+                let signal = status.signal();
                 if !was_ready {
+                    crate::diag::log_worker_exit(
+                        "boot_failed",
+                        code,
+                        signal,
+                        usize::from(rapid_failures),
+                    );
                     return Err(io::Error::other("candidate worker boot failed"));
                 }
+                crate::diag::log_worker_exit("exited", code, signal, usize::from(rapid_failures));
                 eprintln!("candidate worker exited ({:?})", status.code());
+                (code, signal)
             }
-        }
+        };
         if spawn_time.elapsed() >= RAPID_FAILURE_WINDOW {
             rapid_failures = 0;
         }
         rapid_failures += 1;
         if rapid_failures >= 3 {
+            crate::diag::log_worker_exit(
+                "rapid_restart_limit",
+                last_code,
+                last_signal,
+                usize::from(rapid_failures),
+            );
             return Err(io::Error::other("candidate rapid restart limit reached"));
         }
         tokio::select! {

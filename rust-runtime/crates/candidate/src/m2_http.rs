@@ -153,6 +153,13 @@ async fn read_object(
         .map(str::trim)
         .unwrap_or("")
         .to_ascii_lowercase();
+    let is_json =
+        ct == "application/json" || (ct.starts_with("application/") && ct.ends_with("+json"));
+    // Ordinary metadata routes use get_json(silent=True), which checks the
+    // media type before reading. Cleanup deliberately reads its raw body first.
+    if !cleanup && !is_json {
+        return Err(Box::new(bad("Request body must be a JSON object")));
+    }
     if request
         .headers()
         .get(header::CONTENT_LENGTH)
@@ -195,7 +202,7 @@ async fn read_object(
     if cleanup && bytes.is_empty() {
         return Ok(Map::new());
     }
-    if ct != "application/json" && !(ct.starts_with("application/") && ct.ends_with("+json")) {
+    if !is_json {
         return Err(Box::new(bad("Request body must be a JSON object")));
     }
     match serde_json::from_slice::<Value>(&bytes) {
@@ -457,5 +464,161 @@ pub(crate) async fn dispatch(
             Err(e) => store_error(e, "feedback_unavailable", id),
         },
         _ => json_error(StatusCode::NOT_FOUND, "not_found", Some(id)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::Environment,
+        epub::ExportLimits,
+        storage::{MetadataLimits, StoreOptions},
+    };
+
+    #[test]
+    fn rating_matches_frozen_python_equality() {
+        let cases = [
+            (json!(true), Some(1)),
+            (json!(1), Some(1)),
+            (json!(1.0), Some(1)),
+            (json!(-1), Some(-1)),
+            (json!(-1.0), Some(-1)),
+            (json!("up"), Some(1)),
+            (json!("down"), Some(-1)),
+            (json!(false), None),
+            (json!(0), None),
+            (json!(2), None),
+            (json!(1.5), None),
+            (json!("UP"), None),
+            (json!("sideways"), None),
+            (json!(null), None),
+            (json!([]), None),
+            (json!({}), None),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(rating(&value), expected, "{value}");
+        }
+    }
+
+    fn test_config() -> Config {
+        Config::parse(&Environment::from([(
+            "BT_API_TOKEN".to_owned(),
+            "synthetic-test-token".to_owned(),
+        )]))
+        .unwrap()
+    }
+
+    fn test_policy() -> M2Policy {
+        M2Policy {
+            store: StoreOptions::default(),
+            metadata: MetadataLimits::default(),
+            export: ExportLimits::default(),
+        }
+    }
+
+    fn request(content_type: Option<&str>, body: &str) -> Request {
+        let mut builder = Request::builder().method("POST").uri("/");
+        if let Some(content_type) = content_type {
+            builder = builder.header(header::CONTENT_TYPE, content_type);
+        }
+        builder.body(Body::from(body.as_bytes().to_vec())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn read_object_rejects_non_json_content_type_for_ordinary_routes() {
+        let config = test_config();
+        let policy = test_policy();
+        for content_type in [
+            None,
+            Some("text/plain"),
+            Some("application/x-www-form-urlencoded"),
+        ] {
+            let result = read_object(
+                request(content_type, "{}"),
+                &config,
+                policy,
+                Uuid::new_v4(),
+                false,
+                false,
+            )
+            .await;
+            let error = result.unwrap_err();
+            assert_eq!(error.status(), StatusCode::BAD_REQUEST, "{content_type:?}");
+        }
+        let data = read_object(
+            request(Some("application/json"), "{\"days\": 7}"),
+            &config,
+            policy,
+            Uuid::new_v4(),
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(data["days"], json!(7));
+        let data = read_object(
+            request(Some("application/vnd.test+json"), "{\"days\": 3}"),
+            &config,
+            policy,
+            Uuid::new_v4(),
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(data["days"], json!(3));
+    }
+
+    #[tokio::test]
+    async fn read_object_accepts_empty_body_only_for_cleanup() {
+        let config = test_config();
+        let policy = test_policy();
+        for content_type in [None, Some("text/plain")] {
+            let data = read_object(
+                request(content_type, ""),
+                &config,
+                policy,
+                Uuid::new_v4(),
+                false,
+                true,
+            )
+            .await
+            .unwrap();
+            assert!(data.is_empty(), "{content_type:?}");
+        }
+        let data = read_object(
+            request(Some("application/json"), "{\"days\": 30}"),
+            &config,
+            policy,
+            Uuid::new_v4(),
+            false,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(data["days"], json!(30));
+
+        let result = read_object(
+            request(Some("text/plain"), "not json"),
+            &config,
+            policy,
+            Uuid::new_v4(),
+            false,
+            true,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().status(), StatusCode::BAD_REQUEST);
+
+        let result = read_object(
+            request(Some("application/json"), ""),
+            &config,
+            policy,
+            Uuid::new_v4(),
+            false,
+            false,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().status(), StatusCode::BAD_REQUEST);
     }
 }

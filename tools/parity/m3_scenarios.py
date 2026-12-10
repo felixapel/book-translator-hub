@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 import copy
+from datetime import datetime, timedelta, timezone
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -371,6 +372,14 @@ def run_scenario(scenario, engine):
                         deleted = db.execute('DELETE FROM translations_v2 WHERE translated_text = ?',
                                              (step['translated'],)).rowcount
                     observations.append({'deleted': deleted})
+                elif op == 'age_row':
+                    # Age only a synthetic fixture row, inside the service's
+                    # private temporary DB, without waiting for wall-clock TTL.
+                    created = (datetime.now(timezone.utc) - timedelta(days=step['days'])).isoformat()
+                    with sqlite3.connect(database, timeout=5) as db:
+                        aged = db.execute('UPDATE translations_v2 SET created_at = ? WHERE translated_text = ?',
+                                          (created, step['translated'])).rowcount
+                    observations.append({'aged': aged})
                 else:
                     raise ValueError(f'unknown scenario op {op}')
     return observations
@@ -459,6 +468,16 @@ def _scenarios():
             {'when': {'contains': 'malformed'}, 'responses': [{'raw_sse': 'data: {"choices":[{"delta":7}]}\n\n'}]},
         ], 'steps': [S('Fail before output.'), S('Fail after partial output.'), S('Only blank output.'),
                      S('An unfinished stream.'), S('A malformed event.'), {'op': 'rows'}, {'op': 'metrics'}]},
+        {'name': 'stream-content-then-eof-retry', 'rules': [
+            {'when': {'contains': 'Stream closes early.'}, 'responses': [
+                {'raw_sse': 'data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'},
+                {'deltas': ['Complete'], 'finish': 'stop'}]},
+        ], 'steps': [S('Stream closes early.'), {'op': 'rows'},
+                     S('Stream closes early.'), {'op': 'rows'}, {'op': 'metrics'}]},
+        {'name': 'stream-content-with-stop', 'rules': [
+            {'when': {'contains': 'Combined stop.'}, 'responses': [
+                {'raw_sse': 'data: {"choices":[{"delta":{"content":"Hola"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'}]},
+        ], 'steps': [S('Combined stop.'), S('Combined stop.'), {'op': 'rows'}]},
         {'name': 'batch-groups-cache-and-partial-hits', 'settings': {
             'BT_BATCH_SIZE': '2', 'BT_REQUEST_MAX_ATTEMPTS': '25'}, 'steps': [
             B(['One.', '', 'Two.', ' Three. ', 'One.']),
@@ -548,6 +567,12 @@ def _scenarios():
             T('Another write.', book_id='ce'),
             {'method': 'GET', 'path': '/stats'},
             {'op': 'rows'}, {'op': 'metrics'}]},
+        {'name': 'cache-cleanup-invalidates-stats', 'steps': [
+            T('Old paragraph.'), T('Fresh paragraph.'),
+            {'op': 'age_row', 'translated': 'ES:Old paragraph.', 'days': 2},
+            {'method': 'GET', 'path': '/stats'},
+            {'path': '/cache/cleanup', 'json': {'days': 1}},
+            {'method': 'GET', 'path': '/stats'}, {'op': 'rows'}]},
         {'name': 'batch-mixed-recovery-markers-and-fallback', 'settings': {
             'BT_BATCH_SIZE': '2', 'BT_MAX_CONCURRENT': '1', 'BT_REQUEST_MAX_ATTEMPTS': '25', **fallback},
             'rules': [

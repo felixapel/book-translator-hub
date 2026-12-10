@@ -1,6 +1,7 @@
 """Static contracts preventing required CI gates from degrading to skipped."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -46,17 +47,20 @@ class CIContractTests(unittest.TestCase):
         self.assertFalse(database.is_relative_to(ROOT), database)
 
     def test_all_backend_contract_suites_are_required(self):
-        for command in (
-            "python3 -m tests.python.test_translation",
-            "python3 -m tests.python.test_hardening",
-            "python3 -m coverage erase",
-            BACKEND_DISCOVERY_COMMAND,
-            COVERAGE_COMMAND,
-            PY_COMPILE_COMMAND,
-            "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
-        ):
-            self.assertIn(command, self.workflow)
-        self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", self.workflow)
+        for workflow in BACKEND_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                source = workflow.read_text()
+                for command in (
+                    "python3 -m tests.python.test_translation",
+                    "python3 -m tests.python.test_hardening",
+                    "python3 -m coverage erase",
+                    BACKEND_DISCOVERY_COMMAND,
+                    COVERAGE_COMMAND,
+                    PY_COMPILE_COMMAND,
+                    "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
+                ):
+                    self.assertIn(command, source)
+                self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", source)
 
     def test_release_repeats_the_install_and_lifecycle_gates(self):
         workflow = RELEASE.read_text()
@@ -80,11 +84,13 @@ class CIContractTests(unittest.TestCase):
                 self.assertIn("python3 scripts/check_docs.py", source)
 
     def test_node_install_and_audit_include_locked_dev_tree(self):
-        self.assertRegex(self.workflow, r"(?m)^\s*- run: npm ci\s*$")
-        self.assertNotRegex(self.workflow, r"(?m)^\s*- run: npm install\s*$")
-        self.assertRegex(
-            self.workflow, r"(?m)^\s*- run: npm audit --audit-level=high\s*$")
-        self.assertNotIn("npm audit --omit=dev", self.workflow)
+        for workflow in FRONTEND_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                source = workflow.read_text()
+                self.assertRegex(source, r"(?m)^\s*- run: npm ci\s*$")
+                self.assertNotRegex(source, r"(?m)^\s*- run: npm install\s*$")
+                self.assertRegex(source, r"(?m)^\s*- run: npm audit --audit-level=high\s*$")
+                self.assertNotIn("npm audit --omit=dev", source)
 
     def test_rust_lockfile_is_audited_by_a_pinned_auditor(self):
         for workflow in (GITHUB_CI, GITEA_CI):
@@ -133,6 +139,108 @@ class CIContractTests(unittest.TestCase):
             )
             self.assertRegex(workflow, r"(?m)^\s*run: docker version\s*$")
             self.assertRegex(workflow, r"(?m)^\s*run: docker build ")
+
+    def test_frozen_reference_and_rust_candidate_jobs_keep_required_gates(self):
+        expected_blocks = {
+            'reference-parity': (
+                'python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3',
+                'fetch-depth: 0', 'persist-credentials: false',
+                'PYTHON: /usr/local/bin/python3.11', 'run: sh scripts/ci-reference-parity.sh',
+            ),
+            'rust-candidate': (
+                'rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663',
+                'fetch-depth: 0', 'persist-credentials: false',
+                'cargo fmt --all -- --check', 'cargo clippy --locked --workspace --all-targets -- -D warnings',
+                'cargo test --locked --workspace', 'cargo build --release --locked --workspace',
+                'cargo build --locked --example m2_roundtrip',
+                'run: sh scripts/ci-rust-candidate-smoke.sh',
+                'run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip',
+            ),
+        }
+        for name, tokens in expected_blocks.items():
+            blocks = []
+            for workflow in (GITHUB_CI, GITEA_CI):
+                with self.subTest(workflow=workflow, job=name):
+                    block = workflow.read_text().split(f'\n  {name}:\n', 1)[1]
+                    block = re.split(r'(?m)^  [a-z][a-z-]*:\s*$', block, maxsplit=1)[0]
+                    positions = [block.index(token) for token in tokens]
+                    self.assertEqual(positions, sorted(positions))
+                    self.assertNotIn('continue-on-error', block)
+                    self.assertNotRegex(block, r'(?m)^\s*if:')
+                    blocks.append(block)
+            self.assertEqual(blocks[0], blocks[1])
+
+    def test_candidate_smoke_stages_referenced_fixture_files(self):
+        import ast
+
+        script = (ROOT / 'scripts' / 'ci-rust-candidate-smoke.sh').read_text()
+        installed_tools = set(re.findall(r'tools/parity/[a-z0-9_]+\.py', script))
+        staged_fixtures = set(re.findall(r'tests/parity/fixtures/(reference-[a-z0-9-]+\.json)', script))
+        self.assertIn('tools/parity/source.py', installed_tools)
+        for tool in installed_tools:
+            with self.subTest(tool=tool):
+                referenced = set(re.findall(r'reference-[a-z0-9-]+\.json', (ROOT / tool).read_text()))
+                self.assertLessEqual(referenced, staged_fixtures)
+                # Detect future unstaged tools.parity imports, including
+                # those inside functions reached only during a replay.
+                for node in ast.walk(ast.parse((ROOT / tool).read_text())):
+                    if isinstance(node, ast.ImportFrom) and node.module:
+                        if node.module == 'tools.parity':
+                            for alias in node.names:
+                                self.assertIn(f'tools/parity/{alias.name}.py', installed_tools)
+                        elif node.module.startswith('tools.parity.'):
+                            path = node.module.replace('.', '/') + '.py'
+                            self.assertIn(path, installed_tools)
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            if alias.name.startswith('tools.parity.'):
+                                self.assertIn(alias.name.replace('.', '/') + '.py', installed_tools)
+        for name in staged_fixtures:
+            self.assertTrue((ROOT / 'tests/parity/fixtures' / name).is_file())
+        self.assertIn('hub_binary="$(dirname "$binary")/bth-hub"', script)
+        self.assertIn('test -x "$hub_binary"', script)
+
+    def test_reference_script_keeps_hub_and_network_projection_gates(self):
+        script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
+        for module in ('m5_networks', 'm5_hub'):
+            self.assertIn(f'"$python_bin" -B -m tools.parity.{module} --check', script)
+
+    def test_reference_script_invokes_m45_protocol_and_admin_gates(self):
+        script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
+        for invocation in (
+            '-m unittest -v tests.parity.test_m45_protocol',
+            '-m tools.parity.m45_admin --check',
+            '-m tools.parity.m45_admin --candidate bt_admin.py',
+        ):
+            with self.subTest(invocation=invocation):
+                self.assertIn(invocation, script)
+
+    def test_both_ci_workflows_run_m6a_smoke_gates(self):
+        gates = (
+            './scripts/rust-image-inventory.sh',
+            './scripts/engine-switch-smoke.sh',
+            './scripts/hub-engine-switch-smoke.sh',
+            './scripts/ca-digest-rollback-smoke.sh',
+        )
+        for workflow in (GITHUB_CI, GITEA_CI):
+            source = workflow.read_text()
+            for gate in gates:
+                with self.subTest(workflow=workflow, gate=gate):
+                    self.assertIn(gate, source)
+
+    def test_rust_image_build_inventory_and_role_smokes_stay_ordered(self):
+        steps = (
+            'docker build -f Dockerfile.rust --build-arg "BUILD_REVISION=$GITHUB_SHA" -t "$SMOKE_IMAGE-rust" .',
+            './scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"',
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"',
+        )
+        for workflow in (GITHUB_CI, GITEA_CI):
+            job = workflow.read_text().split('\n  docker-smoke:\n', 1)[1]
+            positions = [job.index(f'run: {step}') for step in steps]
+            self.assertEqual(positions, sorted(positions))
 
     def test_docker_smoke_runs_the_differential_gate_on_the_pinned_reference(self):
         step_name = (
@@ -369,7 +477,9 @@ class CIContractTests(unittest.TestCase):
         )
 
     def test_required_steps_have_no_continue_on_error(self):
-        self.assertNotIn("continue-on-error", self.workflow)
+        for workflow in BACKEND_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                self.assertNotIn("continue-on-error", workflow.read_text())
 
     def test_ghcr_publication_is_manual_exact_and_fail_closed(self):
         workflow = PUBLISH_IMAGE.read_text(encoding="utf-8")
@@ -433,6 +543,40 @@ class CIContractTests(unittest.TestCase):
         self.assertIn("could not prove the immutable version tag is absent", workflow)
         for forbidden in ("CR_PAT", "GHCR_PAT", "DOCKERHUB", "continue-on-error"):
             self.assertNotIn(forbidden, workflow)
+
+    def test_github_and_gitea_ci_workflows_differ_only_in_docker_smoke_runner(self):
+        # The only declared difference between the two providers is the
+        # docker-smoke runner block: its adjacent runner comment plus the
+        # runs-on value. Normalize exactly that block and require the
+        # entire remaining files to be byte-identical, so any other drift
+        # between .github and .gitea fails here instead of passing silently.
+        github_block = (
+            "  # Provider-specific Docker runner:\n"
+            "  # GitHub-hosted ubuntu-latest includes an isolated Docker daemon. Keep public\n"
+            "  # pull requests off homelab runners; Gitea binds this same gate separately.\n"
+            "  docker-smoke:\n"
+            "    runs-on: ubuntu-latest\n"
+        )
+        gitea_block = (
+            "  # Provider-specific Docker runner:\n"
+            "  # Gitea maps ubuntu-latest to a node job container without Docker. Use the\n"
+            "  # isolated host-capable runner already proven by the WeebDB Docker gates.\n"
+            "  docker-smoke:\n"
+            "    runs-on: weebdb-docker\n"
+        )
+        normalized = (
+            "  # Provider-specific Docker runner:\n"
+            "  docker-smoke:\n"
+            "    runs-on: <normalized-docker-smoke-runner>\n"
+        )
+        github = GITHUB_CI.read_text()
+        gitea = GITEA_CI.read_text()
+        self.assertEqual(github.count(github_block), 1)
+        self.assertEqual(gitea.count(gitea_block), 1)
+        self.assertEqual(
+            github.replace(github_block, normalized),
+            gitea.replace(gitea_block, normalized),
+        )
 
 
 if __name__ == "__main__":

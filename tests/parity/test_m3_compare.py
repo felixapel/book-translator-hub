@@ -1,12 +1,76 @@
-"""The M3 comparison tolerates only load-induced latency shifts."""
+"""M3 corpus consistency and comparison tolerance."""
+import json
 import unittest
 
-from tools.parity.m3_scenarios import LATENCY_BUCKETS, _compare
+from tools.parity.m3_scenarios import FIXTURE, LATENCY_BUCKETS, _compare, _scenarios
 
 
 def metrics(**buckets):
     histogram = {bucket: buckets.get(bucket, 0) for bucket in LATENCY_BUCKETS}
     return {'metrics': {'cache_hits': 1, 'translation_latency_ms_buckets': histogram}}
+
+
+class CorpusTests(unittest.TestCase):
+    def test_fixture_definitions_match_generator(self):
+        fixture = json.loads(FIXTURE.read_text())
+        definitions = [{key: value for key, value in scenario.items()
+                        if key != 'observations'} for scenario in fixture['scenarios']]
+        self.assertEqual(definitions, _scenarios())
+
+    def test_raw_eof_does_not_cache_partial_translation(self):
+        fixture = json.loads(FIXTURE.read_text())
+        scenario = next(s for s in fixture['scenarios']
+                        if s['name'] == 'stream-content-then-eof-retry')
+        partial, empty, retry, complete, _metrics = scenario['observations']
+        self.assertEqual(partial['response']['body'][-1]['event'], 'error')
+        self.assertEqual(partial['response']['body'][-1]['data']['error_code'],
+                         'provider_stream_interrupted')
+        self.assertEqual(empty['rows'], [])
+        self.assertEqual(retry['response']['body'][-1]['event'], 'done')
+        self.assertEqual(retry['response']['body'][-1]['data']['translated'], 'Complete')
+        self.assertIs(retry['response']['body'][-1]['data']['cached'], False)
+        self.assertEqual(len(complete['rows']), 1)
+
+    def test_content_bearing_stop_chunk_is_cached_whole(self):
+        fixture = json.loads(FIXTURE.read_text())
+        scenario = next(s for s in fixture['scenarios'] if s['name'] == 'stream-content-with-stop')
+        cold, warm, rows = scenario['observations']
+        for observation, cached in ((cold, False), (warm, True)):
+            frames = observation['response']['body']
+            self.assertEqual(frames[0]['data']['delta'], 'Hola')
+            self.assertEqual(frames[-1]['event'], 'done')
+            self.assertEqual(frames[-1]['data']['translated'], 'Hola')
+            self.assertIs(frames[-1]['data']['cached'], cached)
+        self.assertEqual(len(cold['provider']), 1)
+        self.assertEqual(warm['provider'], [])
+        self.assertEqual([row[7] for row in rows['rows']], ['Hola'])
+
+    def test_cleanup_removes_only_aged_row_and_refreshes_stats(self):
+        fixture = json.loads(FIXTURE.read_text())
+        scenario = next(s for s in fixture['scenarios'] if s['name'] == 'cache-cleanup-invalidates-stats')
+        _, _, aged, before, cleanup, after, rows = scenario['observations']
+        self.assertEqual(aged, {'aged': 1})
+        self.assertEqual(cleanup['response']['body'], {'days': 1, 'deleted': 1})
+        for observation, count in ((before, 2), (after, 1)):
+            self.assertEqual(observation['response']['body']['total_entries'], count)
+            self.assertEqual(observation['response']['body']['language_pairs'], {'English→Spanish': count})
+        self.assertEqual([row[7] for row in rows['rows']], ['ES:Fresh paragraph.'])
+
+    def test_context_only_glossary_term_is_in_group_prompt(self):
+        fixture = json.loads(FIXTURE.read_text())
+        scenario = next(s for s in fixture['scenarios'] if s['name'] == 'batch-context-window-and-glossary')
+        _, cold, warm, rows = scenario['observations']
+        messages = [json.loads(record['body'])['messages'] for record in cold['provider']]
+        group = next(m for m in messages if 'walks.' in
+                     [s['text'] for s in json.loads(m[1]['content'])['segments']])
+        envelope = json.loads(group[1]['content'])
+        self.assertEqual([s['text'] for s in envelope['segments']], ['walks.', 'After.'])
+        self.assertIn('The elf', envelope['context'])
+        self.assertIn('{"source": "Elf", "target": "Elfo"}', group[0]['content'])
+        self.assertEqual(warm['provider'], [])
+        hashes = {row[7]: row[10] for row in rows['rows']}
+        self.assertEqual(hashes['ES:walks.'], hashes['ES:After.'])
+        self.assertNotEqual(hashes['ES:walks.'], hashes['ES:Alone.'])
 
 
 class LatencyBucketComparison(unittest.TestCase):

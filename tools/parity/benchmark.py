@@ -21,7 +21,13 @@ def rss_kib(pid):
     children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
     total = 0
     for process in [str(pid), *children]:
-        for line in Path(f'/proc/{process}/status').read_text().splitlines():
+        try:
+            lines = Path(f'/proc/{process}/status').read_text().splitlines()
+        except FileNotFoundError:
+            if process == str(pid):
+                raise
+            continue  # A child may exit between listing and reading status.
+        for line in lines:
             if line.startswith('VmRSS:'):
                 total += int(line.split()[1])
                 break
@@ -29,6 +35,11 @@ def rss_kib(pid):
 
 
 def summarize(values):
+    """Sequential calibration: median p50, nearest-rank p95, sum-latency rate.
+
+    Unlike compare_engines, this is not wall-clock cohort throughput.
+    Concurrent callers must compute their rate from elapsed wall time.
+    """
     return {
         'p50_ms': round(statistics.median(values), 3),
         'p95_ms': round(sorted(values)[math.ceil(len(values) * .95) - 1], 3),
@@ -39,6 +50,7 @@ def summarize(values):
 def run(repeats=3, requests=40):
     if not 1 <= repeats <= 10 or not 1 <= requests <= 100:
         raise ValueError('calibration limited to 1–10 repeats and 1–100 requests per cohort')
+    environment = describe()
     results = []
     for _ in range(repeats):
         with launch() as (port, token, calls, _data, pid):
@@ -61,7 +73,7 @@ def run(repeats=3, requests=40):
                 raise AssertionError('unexpected provider count')
             run_result.update(provider_calls=len(calls), sampled_peak_rss_kib=peak_rss)
             results.append(run_result)
-    return {'reference_environment': describe(), 'requests_per_cohort': requests, 'repeats': results}
+    return {'reference_environment': environment, 'requests_per_cohort': requests, 'repeats': results}
 
 
 if __name__ == '__main__':

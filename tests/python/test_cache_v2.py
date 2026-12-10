@@ -485,6 +485,23 @@ class CacheV2Tests(unittest.TestCase):
             "ok",
         )
 
+    def test_two_valid_legacy_tables_are_preserved_without_merging_or_serving_rows(self) -> None:
+        self.store.close()
+        with sqlite3.connect(self.db_path) as conn:
+            for table, translation in (("translations", "old primary"), ("translations_v1", "old draft")):
+                create_v1_table(conn, table)
+                conn.execute(f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             ("same-key", "old source", "English", "Spanish", translation,
+                              "legacy", self.clock().isoformat(), 1))
+        self.store = CacheStore(self.db_path, ttl_days=30, max_entries=3, now=self.clock)
+        self.assertIsNone(self.store.get("old source", "English", "Spanish", scope()))
+        self.store.put("old source", "English", "Spanish", "new v2", scope())
+        self.assertEqual(self.store.get("old source", "English", "Spanish", scope()), "new v2")
+        self.assertEqual(self.store.stats()["legacy_tables_preserved"], 2)
+        for table, translation in (("translations", "old primary"), ("translations_v1", "old draft")):
+            self.assertEqual(self.store.connection().execute(f"SELECT cache_key, translated_text FROM {table}").fetchall(),
+                             [("same-key", translation)])
+
     def test_draft_normalization_rolls_back_if_second_rename_fails(self) -> None:
         self.store.put(
             "draft v2 source", "English", "Spanish", "draft v2 target", scope()

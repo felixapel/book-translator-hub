@@ -7,6 +7,7 @@ pub mod budget;
 pub mod cleanup_token;
 pub mod config;
 pub mod cookies;
+pub mod diag;
 pub mod epub;
 pub mod http;
 pub mod hub;

@@ -1,13 +1,18 @@
 """Contracts for the ADR-025 engine switch smoke helpers."""
+import http.client
 import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 from scripts import engine_smoke_tools as tools
+from tests.integration.engine_provider_fixture import Handler
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +20,7 @@ SMOKES = (
     "engine-switch-smoke.sh",
     "hub-engine-switch-smoke.sh",
     "ca-digest-rollback-smoke.sh",
+    "topology-migration-smoke.sh",
 )
 
 
@@ -117,6 +123,50 @@ class StateAndJournalTests(unittest.TestCase):
         self.assertEqual(tools.dotted(tools.load_json(journal), "prior.image_id"), "sha256:1")
         with self.assertRaises(tools.SmokeFailure):
             tools.dotted(tools.load_json(journal), "prior.missing")
+
+    def test_topology_journal_evidence_binds_hub_and_both_readers(self):
+        sources = {reader: {"reader": reader, "api_id": f"{reader}-api", "proxy_id": f"{reader}-proxy"}
+                   for reader in ("cwa", "kavita")}
+        statuses = {reader: {"api": "running", "proxy": "running"} for reader in sources}
+        statuses["kavita"]["proxy"] = "exited"
+        committed = {"schema_version": 1, "status": "committed", "migration_id": "migration",
+                     "hub_install_id": "hub", "hub_fingerprint": "fingerprint", "sources": sources,
+                     "initial_statuses": statuses, "copied": {reader: {"files": 3, "manifest": "f" * 64} for reader in sources}}
+        hub = {"schema_version": 3, "topology": "hub", "status": "installed", "install_id": "hub",
+               "config_fingerprint": "fingerprint"}
+        tools.topology_journal_check(committed, hub, "committed")
+        rolled_back = dict(committed, status="rolled_back")
+        completed = dict(hub, status="rolled_back")
+        tools.topology_journal_check(rolled_back, completed, "rolled_back", prior=committed)
+        committed_path = self.dump("topology-committed.json", committed)
+        installed_path = self.dump("hub-installed.json", hub)
+        self.assertEqual(tools.main(["topology-journal-check", committed_path, installed_path, "--status", "committed"]), 0)
+        rollback_path = self.dump("topology-rolled-back.json", rolled_back)
+        state_path = self.dump("hub-state.json", completed)
+        command = ["topology-journal-check", rollback_path, state_path, "--status", "rolled_back"]
+        self.assertEqual(tools.main(command + ["--prior", committed_path]), 0)
+        with mock.patch("sys.stderr") as diagnostic:
+            self.assertEqual(tools.main(command), 1)
+        self.assertTrue(diagnostic.write.called)
+        for journal, state, status, prior in (
+            (dict(committed, schema_version=True), hub, "committed", None),
+            (dict(committed, schema_version=1.0), hub, "committed", None),
+            (committed, dict(hub, schema_version=3.0), "committed", None),
+            (dict(committed, copied=dict(committed["copied"], cwa={"files": 3, "manifest": "f" * 63})), hub, "committed", None),
+            (dict(committed, copied=dict(committed["copied"], cwa={"files": 3, "manifest": "g" * 64})), hub, "committed", None),
+            (committed, dict(hub, install_id="other"), "committed", None),
+            (committed, dict(hub, config_fingerprint="other"), "committed", None),
+            (committed, dict(hub, topology="split"), "committed", None),
+            (dict(committed, copied={"cwa": {"files": 3}}), hub, "committed", None),
+            (dict(committed, initial_statuses={"cwa": statuses["cwa"]}), hub, "committed", None),
+            (rolled_back, hub, "rolled_back", committed),
+            (dict(rolled_back, migration_id="other"), completed, "rolled_back", committed),
+            (dict(rolled_back, initial_statuses={reader: {"api": "running", "proxy": "running"} for reader in sources}),
+             completed, "rolled_back", committed),
+            (rolled_back, completed, "rolled_back", None),
+        ):
+            with self.subTest(status=status, journal=journal), self.assertRaises(tools.SmokeFailure):
+                tools.topology_journal_check(journal, state, status, prior=prior)
 
     def test_doctor_report_requires_every_check_ok(self):
         tools.doctor_ok({"ok": True, "checks": [{"status": "ok"}]})
@@ -230,6 +280,178 @@ class InventoryTests(unittest.TestCase):
 
 
 class SmokeScriptContractTests(unittest.TestCase):
+    def test_topology_smoke_opt_in_precedes_any_docker_action(self):
+        script = ROOT / "scripts/topology-migration-smoke.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / "docker"
+            stub.write_text('#!/bin/sh\nprintf "called" > "$TOPOLOGY_TEST_MARKER"\nexit 1\n')
+            stub.chmod(0o700)
+            identity = Path(directory) / "id"
+            identity.write_text('#!/bin/sh\nprintf "%s\\n" "$TOPOLOGY_TEST_UID"\n')
+            identity.chmod(0o700)
+            marker = Path(directory) / "docker-called"
+            env = dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}",
+                       BT_TOPOLOGY_SMOKE_DISPOSABLE="0", TOPOLOGY_TEST_MARKER=str(marker))
+            cases = (("fixture", "1", "0", "1000", 0),
+                     ("Bad/fixture", "1", "0", "1000", 64),
+                     ("fixture-", "1", "0", "1000", 64),
+                     ("fixture.", "1", "0", "1000", 64),
+                     ("double..separator", "1", "0", "1000", 64),
+                     ("fixture", "0", "0", "0", 64),
+                     ("fixture", "0", "1", "1000", 64))
+            for prefix, validate, opt_in, uid, code in cases:
+                with self.subTest(prefix=prefix, validate=validate, opt_in=opt_in, uid=uid):
+                    result = subprocess.run([str(script), "unused-image", prefix],
+                                            env=dict(env, BT_SMOKE_VALIDATE_PREFIX_ONLY=validate,
+                                                     BT_TOPOLOGY_SMOKE_DISPOSABLE=opt_in, TOPOLOGY_TEST_UID=uid),
+                                            capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertFalse(marker.exists())
+
+    def test_topology_smoke_records_and_replays_both_reader_tags(self):
+        source = (ROOT / "scripts/topology-migration-smoke.sh").read_text()
+        migration = source.index('operator migrate-topology --env')
+        rollback = source.index('operator rollback-topology --env', migration)
+        repeat = source.index('operator rollback-topology --env', rollback + 1)
+        for reader, port in (("cwa", "CWA_PORT"), ("kavita", "KAVITA_PORT")):
+            self.assertLess(source.index(f'api {reader} "${port}" write {reader}-split'), migration)
+            readback = source.index(f'api {reader} "$HUB_{port}" verify {reader}-split')
+            write = source.index(f'api {reader} "$HUB_{port}" write {reader}-hub')
+            verify = source.index(f'api {reader} "$HUB_{port}" verify {reader}-split {reader}-hub')
+            self.assertLess(migration, readback)
+            self.assertLess(readback, write)
+            self.assertLess(write, verify)
+            self.assertLess(verify, rollback)
+            absent = source.index(f'api {reader} "${port}" verify-absent {reader}-hub --present {reader}-split')
+            self.assertLess(rollback, absent)
+            self.assertLess(absent, repeat)
+        self.assertLess(migration, source.index('--status committed', migration))
+        self.assertLess(rollback, source.index('--status rolled_back --prior', rollback))
+        self.assertLess(rollback, source.index('before="$(source_start_times)"'))
+        self.assertLess(source.index('before="$(source_start_times)"'), repeat)
+        self.assertIn('test "$(source_start_times)" = "$before"', source[repeat:])
+        self.assertIn('docker network connect "$CWA_NETWORK" "$PROVIDER_CONTAINER"', source)
+        self.assertIn('cmp "$WORK_DIR/$reader-prior.json" "$WORK_DIR/$reader/state/state.json"', source)
+        self.assertIn('test ! -e "$HUB_DATA/$reader/reader_session_key"', source)
+        self.assertIn('for name in "$CWA_INSTALL-private" "$KAVITA_INSTALL-private"', source[repeat:])
+
+    def test_topology_smoke_checkout_failure_and_collision_are_preflight_only(self):
+        script = ROOT / "scripts/topology-migration-smoke.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, body in {
+                "id": "printf '0\\n'",
+                "python3": "cat >/dev/null; exit \"$TOPOLOGY_CHECKOUT_STATUS\"",
+                "docker": 'printf "%s\\n" "$*" >> "$TOPOLOGY_CALL_LOG"; exit 0',
+                "git": 'exit 99',
+            }.items():
+                path = root / name
+                path.write_text("#!/bin/sh\n" + body + "\n")
+                path.chmod(0o700)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            log = root / "docker.log"
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", TMPDIR="scratch",
+                       BT_TOPOLOGY_SMOKE_DISPOSABLE="1", BT_SMOKE_VALIDATE_PREFIX_ONLY="0",
+                       TOPOLOGY_CALL_LOG=str(log))
+            result = subprocess.run([str(script), "fixture-image", "fixture"], cwd=root,
+                                    env=dict(env, TOPOLOGY_CHECKOUT_STATUS="1"), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 64, result.stderr)
+            self.assertIn("clean candidate checkout", result.stderr)
+            self.assertFalse(log.exists())
+            self.assertEqual(list(scratch.iterdir()), [])
+            result = subprocess.run([str(script), "fixture-image", "fixture"], cwd=root,
+                                    env=dict(env, TOPOLOGY_CHECKOUT_STATUS="0"), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 64, result.stderr)
+            self.assertIn("container name already exists", result.stderr)
+            calls = log.read_text().splitlines()
+            self.assertEqual(calls[:3], ["version", "compose version", "image inspect fixture-image"])
+            self.assertEqual(len(calls), 4)
+            self.assertRegex(calls[3], r"^container inspect fixture-[a-z0-9]{8}-cwa$")
+            self.assertEqual(list(scratch.glob("bt-topology.*")), [])
+
+    def test_topology_smoke_environment_matches_real_operator_config(self):
+        from btctl_core import InstallConfig, ReleaseIdentity
+        from btctl_hub import HubInstallConfig
+
+        source = (ROOT / "scripts/topology-migration-smoke.sh").read_text()
+        split = source[source.index('provider_env() {'):source.index('api() {')]
+        hub = source[source.index('hub_reader_env() {'):source.index('source_status() {')]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ids = {"cwa": "01234567-89ab-4cde-8123-0123456789ab",
+                   "kavita": "11234567-89ab-4cde-8123-0123456789ab"}
+            for reader, identifier in ids.items():
+                (root / f"{reader}-prior.json").write_text(json.dumps({"install_id": identifier}))
+            environment = dict(os.environ, WORK_DIR=directory, ROOT_DIR=str(ROOT),
+                               CWA_INSTALL="fixture-cwa-split", KAVITA_INSTALL="fixture-kavita-split",
+                               CWA_CONTAINER="fixture-cwa", KAVITA_CONTAINER="fixture-kavita",
+                               CWA_NETWORK="fixture-cwa-net", KAVITA_NETWORK="fixture-kavita-net",
+                               PROVIDER_CONTAINER="fixture-provider", HUB_CONTAINER="fixture-hub",
+                               CWA_PORT="18001", KAVITA_PORT="18002", HUB_CWA_PORT="18003", HUB_KAVITA_PORT="18004",
+                               HUB_ENV=str(root / "hub.env"), HUB_STATE=str(root / "hub/state"),
+                               HUB_DATA=str(root / "hub/data"))
+            header = source[:source.index('SMOKE_IMAGE=')]
+            result = subprocess.run(['bash', '-c', 'umask 022\n' + header +
+                                     'tools() { python3 "$ROOT_DIR/scripts/engine_smoke_tools.py" "$@"; }\n'
+                                     + split + hub], env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            identity = ReleaseIdentity(version="2.5.3", sha="a" * 40)
+            def settings(name):
+                path = root / name
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+            split_configs = {reader: InstallConfig.from_mapping(settings(f"{reader}.env"), identity)
+                             for reader in ids}
+            hub_settings = settings("hub.env")
+            self.assertEqual(hub_settings["BT_TOPOLOGY"], "hub")
+            hub_config = HubInstallConfig.from_mapping(hub_settings, identity)
+            self.assertEqual({r.name for r in hub_config.runtime.readers}, set(ids))
+            for reader_config in hub_config.runtime.readers:
+                original = split_configs[reader_config.name]
+                self.assertTrue(original.uses_reader_session)
+                self.assertEqual(reader_config.environment["BT_READER_CONNECTOR_ID"], ids[reader_config.name])
+                self.assertEqual(hub_config.reader_containers[reader_config.name], original.reader_container)
+                self.assertEqual(hub_config.reader_networks[reader_config.name], original.reader_network)
+                self.assertNotEqual(reader_config.published_port, original.proxy_port)
+                self.assertNotEqual(hub_config.data_dir, original.data_dir)
+
+    def test_ordinary_hub_lifecycle_writes_and_verifies_before_and_after_reinstall(self):
+        source = (ROOT / 'scripts' / 'hub-btctl-lifecycle-smoke.sh').read_text()
+        lifecycle = source[source.index('# This is deliberately caller-owned'):]
+        write = lifecycle.index('api_each_reader write')
+        first_verify = lifecycle.index('api_each_reader verify')
+        uninstall = lifecycle.index(' uninstall --env')
+        reinstall = lifecycle.index(' install --env', uninstall)
+        second_verify = lifecycle.index('api_each_reader verify', reinstall)
+        self.assertLess(write, first_verify)
+        self.assertLess(first_verify, uninstall)
+        self.assertLess(uninstall, reinstall)
+        self.assertLess(reinstall, second_verify)
+        self.assertLess(lifecycle.index('doctor --env "$ENV_FILE" --deep --json'), write)
+        history = lifecycle.index('"$STATE_DIR/history" "$WORK_DIR/prior-uninstalled.json"')
+        self.assertLess(reinstall, history)
+        self.assertLess(history, second_verify)
+        self.assertIn('assert json.loads(archives[0].read_text()) == state', lifecycle)
+        self.assertIn('BT_LOCAL_URL=http://%s:8000/v1/chat/completions', source)
+        self.assertNotIn('host.docker.internal', source)
+        function = source[source.index('api_each_reader() {'):source.index('# This is deliberately caller-owned')]
+        result = subprocess.run(['bash', '-c', 'set -euo pipefail\nROOT_DIR=/fixture\nWORK_DIR=/tmp/fixture\n'
+                                 'CWA_PORT=1111\nKAVITA_PORT=2222\n'
+                                 'python3() { printf "%s\\n" "$*"; }\n' + function +
+                                 '\napi_each_reader write\napi_each_reader verify\n'],
+                                capture_output=True, text=True, check=True)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 8)
+        for index, port, reader, mode in ((0, 1111, 'cwa', 'cwa-reader-session'),
+                                           (2, 2222, 'kavita', 'bearer')):
+            for offset, action in ((0, 'write'), (4, 'verify')):
+                self.assertIn(f'--base http://127.0.0.1:{port}', lines[index + offset])
+                self.assertIn(f'/{reader}.cookie', lines[index + offset])
+                self.assertIn(f'--mode {mode}', lines[index + offset])
+                self.assertIn(f' {action} ', lines[index + offset + 1])
+
     def test_smokes_are_executable_valid_bash_with_strict_mode(self):
         for name in (*SMOKES, "engine_smoke_tools.py"):
             with self.subTest(script=name):
@@ -270,6 +492,29 @@ class SmokeScriptContractTests(unittest.TestCase):
         self.assertIn("inventory-after-uninstall", source)
         self.assertNotIn('"${RELEASE_OPERATOR[@]}" uninstall', source)
 
+    def test_hub_smoke_write_and_verify_each_reader_with_separate_sessions(self):
+        source = (ROOT / 'scripts' / 'hub-engine-switch-smoke.sh').read_text()
+        functions = source[source.index('api_client() {'):source.index('assert_doctor() {')]
+        script = ('set -euo pipefail\nCWA_PORT=1111\nKAVITA_PORT=2222\n'
+                  'CWA_COOKIE_FILE=cwa.cookie\nCOOKIE_FILE=kavita.cookie\n'
+                  'tools() { printf "%s\\n" "$*"; }\n' + functions +
+                  '\napi_write v2\napi_verify v2 rust\napi_verify_absent rust2 --present v2 rust\n')
+        result = subprocess.run(['bash', '-c', script], capture_output=True,
+                                text=True, check=True)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 12)
+        for index, port, cookie, mode in ((0, 1111, 'cwa.cookie', 'cwa-reader-session'),
+                                          (2, 2222, 'kavita.cookie', 'bearer'),
+                                          (4, 1111, 'cwa.cookie', 'cwa-reader-session'),
+                                          (6, 2222, 'kavita.cookie', 'bearer'),
+                                          (8, 1111, 'cwa.cookie', 'cwa-reader-session'),
+                                          (10, 2222, 'kavita.cookie', 'bearer')):
+            common = f'--base http://127.0.0.1:{port} --origin http://127.0.0.1:{port} --cookie-file {cookie}'
+            self.assertEqual(lines[index], f'login {common} --mode {mode}')
+            action = 'write' if index < 4 else 'verify' if index < 8 else 'verify-absent'
+            tags = 'v2' if index < 4 else 'v2 rust' if index < 8 else 'rust2 --present v2 rust'
+            self.assertEqual(lines[index + 1], f'{action} {common} {tags}')
+
     def test_release_rehearsal_uses_the_released_operator_and_tag(self):
         for name in ("engine-switch-smoke.sh", "hub-engine-switch-smoke.sh"):
             with self.subTest(script=name):
@@ -281,13 +526,63 @@ class SmokeScriptContractTests(unittest.TestCase):
                 self.assertIn("--accept-candidate-engine", source)
 
     def test_split_smoke_exercises_snapshot_restore_rollback(self):
+        for name in ("engine-switch-smoke.sh", "hub-engine-switch-smoke.sh"):
+            with self.subTest(script=name):
+                source = (ROOT / "scripts" / name).read_text()
+                restore = source.index('rollback-engine --env "$ENV_FILE" --restore-snapshot --yes --json')
+                self.assertLess(source.index("api_write rust2"), restore)
+                self.assertLess(restore, source.index("api_verify_absent rust2 --present v2 rust"))
+
+    def test_split_smoke_exercises_rust_deep_doctor_before_rollback(self):
         source = (ROOT / "scripts" / "engine-switch-smoke.sh").read_text()
-        self.assertIn(
-            'rollback-engine --env "$ENV_FILE" --restore-snapshot --yes --json', source)
-        self.assertIn("verify-absent", source)
+        switched = source.index("assert_switched 1 v2")
+        doctor = source.index('"${CANDIDATE_OPERATOR[@]}" doctor --env "$ENV_FILE" --deep --json')
+        gate = source.index("| tools doctor-deep-ok", doctor)
+        rollback = source.index('"${CANDIDATE_OPERATOR[@]}" rollback-engine', switched)
+        self.assertLess(switched, doctor)
+        self.assertLess(doctor, gate)
+        self.assertLess(gate, rollback)
+        reference_doctor = source.index('"${RELEASE_OPERATOR[@]}" doctor --env "$ENV_FILE" --deep --json')
+        self.assertLess(reference_doctor, switched)
+        self.assertLess(source.index('| tools doctor-deep-ok', reference_doctor), switched)
 
 
 class CwaLoginTests(unittest.TestCase):
+    def test_reader_session_login_keeps_only_plugin_cookie(self):
+        from email.message import Message
+
+        upstream, issued = Message(), Message()
+        upstream.add_header('Set-Cookie', 'session=synthetic-fixture-cookie; Path=/')
+        issued.add_header('Set-Cookie', 'ignored=unrelated-fixture-cookie; Path=/')
+        issued.add_header('Set-Cookie', 'bt-cwa-session=synthetic-plugin-cookie; Path=/')
+        with tempfile.TemporaryDirectory() as directory:
+            client = tools.Client('http://app.test', 'http://app.test', 'ua',
+                                  os.path.join(directory, 'cookie'))
+            with mock.patch.object(client, 'call', side_effect=[(upstream, b''), (issued, b'')]) as call:
+                client.login('cwa-reader-session')
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(call.call_args_list[0].args,
+                             ('GET', f'http://app.test/fixture/login?user={tools.CWA_FIXTURE_USER}'))
+            self.assertEqual(call.call_args_list[1].args, ('POST', 'http://app.test/bt-api/session'))
+            self.assertEqual(call.call_args_list[1].kwargs['headers']['Origin'], 'http://app.test')
+            self.assertEqual(call.call_args_list[1].kwargs['headers']['Cookie'],
+                             'session=synthetic-fixture-cookie')
+            self.assertEqual(client._cookie(), 'bt-cwa-session=synthetic-plugin-cookie')
+
+    def test_reader_session_login_requires_issued_cookie(self):
+        from email.message import Message
+
+        upstream, issued = Message(), Message()
+        upstream.add_header('Set-Cookie', 'session=synthetic-fixture-cookie; Path=/')
+        issued.add_header('Set-Cookie', 'unrelated=synthetic-other-cookie; Path=/')
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'cookie')
+            client = tools.Client('http://app.test', 'http://app.test', 'ua', path)
+            with mock.patch.object(client, 'call', side_effect=[(upstream, b''), (issued, b'')]):
+                with self.assertRaisesRegex(tools.SmokeFailure, 'session cookie'):
+                    client.login('cwa-reader-session')
+            self.assertFalse(os.path.exists(path))
+
     def test_cwa_login_claims_a_numeric_user_for_a_stable_tenant(self):
         """A per-cookie tenant would lose data across every container restart."""
         from unittest import mock
@@ -394,6 +689,112 @@ class VerifyAbsentTests(unittest.TestCase):
             ])
         self.assertEqual(status, 0)
         self.assertEqual(seen, {"absent": ["rust2"], "present": ["v2", "rust"]})
+
+
+@contextmanager
+def _engine_provider_server():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def _post_chat_completion(port, body):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request(
+            "POST", "/v1/chat/completions", body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+class EngineProviderFixtureTests(unittest.TestCase):
+    def test_single_chat_completion_returns_translated_content(self):
+        payload = {
+            "messages": [
+                {"role": "system", "content": "Translate to Spanish."},
+                {"role": "user", "content": "Hello world"},
+            ]
+        }
+        with _engine_provider_server() as port:
+            status, body = _post_chat_completion(port, json.dumps(payload).encode())
+        self.assertEqual(status, 200)
+        choice = json.loads(body)["choices"][0]
+        self.assertEqual(choice["finish_reason"], "stop")
+        self.assertTrue(choice["message"]["content"].startswith("translated:"))
+        self.assertEqual(choice["message"]["content"], "translated:Hello world")
+
+    def test_segmented_request_preserves_segment_ids_and_order(self):
+        segments = [
+            {"id": "seg-b", "text": "Beta"},
+            {"id": "seg-a", "text": "Alpha"},
+            {"id": "seg-c", "text": "Gamma"},
+        ]
+        payload = {
+            "messages": [
+                {"role": "system", "content": "Use cwa-translate-segments/v1."},
+                {"role": "user", "content": json.dumps({"segments": segments})},
+            ]
+        }
+        with _engine_provider_server() as port:
+            status, body = _post_chat_completion(port, json.dumps(payload).encode())
+        self.assertEqual(status, 200)
+        choice = json.loads(body)["choices"][0]
+        self.assertEqual(choice["finish_reason"], "stop")
+        content = choice["message"]["content"]
+        self.assertIsInstance(content, str)
+        envelope = json.loads(content)
+        self.assertEqual(envelope["protocol"], "cwa-translate-segments/v1")
+        self.assertEqual(
+            envelope["translations"],
+            [
+                {"id": "seg-b", "text": "translated:Beta"},
+                {"id": "seg-a", "text": "translated:Alpha"},
+                {"id": "seg-c", "text": "translated:Gamma"},
+            ],
+        )
+        self.assertEqual(
+            [item["id"] for item in envelope["translations"]],
+            [segment["id"] for segment in segments],
+        )
+
+    def test_malformed_requests_fail_cleanly_without_a_stack_trace(self):
+        malformed = (
+            b"not json {",
+            json.dumps({"no_messages": True}).encode(),
+            json.dumps({
+                "messages": [
+                    {"role": "system", "content": "cwa-translate-segments/v1"},
+                    {"role": "user", "content": "not-json"},
+                ]
+            }).encode(),
+        )
+        good = json.dumps({
+            "messages": [
+                {"role": "system", "content": "Translate."},
+                {"role": "user", "content": "Hello world"},
+            ]
+        }).encode()
+        with _engine_provider_server() as port:
+            for body in malformed:
+                with self.subTest(body=body):
+                    status, response_body = _post_chat_completion(port, body)
+                    self.assertEqual(status, 400)
+                    self.assertEqual(response_body, b"")
+                    self.assertNotIn(b"Traceback", response_body)
+            # A clean failure leaves the fixture serving; a hang would have
+            # raised on the short client timeout above.
+            status, _ = _post_chat_completion(port, good)
+        self.assertEqual(status, 200)
 
 
 if __name__ == "__main__":

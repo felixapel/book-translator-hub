@@ -1395,3 +1395,48 @@ async fn transient_custom_dns_failure_uses_local_fallback() {
     );
     assert_eq!(fallback.requests().len(), 1);
 }
+
+/// Raw 429 reply, optionally carrying a Retry-After header. Written as raw
+/// steps because the JSON reply shape has no header slot.
+fn rate_limited(retry_after: Option<&str>) -> Reply {
+    let header = retry_after.map_or_else(String::new, |v| format!("Retry-After: {v}\r\n"));
+    let body = "{}";
+    let raw = format!(
+        "HTTP/1.1 429 Too Many Requests\r\n{header}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    Reply::Steps(vec![(Duration::ZERO, raw.into_bytes())])
+}
+
+/// test_provider_configuration.py::test_primary_rate_limit_* (W1-C parity):
+/// a provider 429 is terminal under consent too — no retry, no fallback —
+/// surfaced as provider_rate_limited with the sanitized Retry-After
+/// (delta-seconds only, capped at 30).
+#[tokio::test]
+async fn primary_rate_limit_is_terminal_and_reports_sanitized_retry_after() {
+    for (retry_after, expected) in [
+        (Some("12"), Some(12)),
+        (Some("120"), Some(30)),
+        (Some("soon"), None),
+        (None, None),
+    ] {
+        let primary = serve(move |_| async move { rate_limited(retry_after) }).await;
+        let fallback = serve(|_| async { openai("traducido") }).await;
+        let translator = remote_fallback_translator(primary.port, fallback.port, &[]);
+        let budget = translator.budget();
+        let result = translator
+            .complete("private book text", "system", 3, 64, &budget, true)
+            .await;
+        assert_eq!(
+            result,
+            Err(TranslateError::Provider {
+                code: "provider_rate_limited",
+                retry_after: expected,
+            }),
+            "Retry-After: {retry_after:?}"
+        );
+        assert_eq!(primary.requests().len(), 1, "Retry-After: {retry_after:?}");
+        assert_eq!(budget.snapshot().0, 1, "Retry-After: {retry_after:?}");
+        assert_never_accepted(&fallback).await;
+    }
+}

@@ -158,6 +158,15 @@ Verify that the original volume is mounted before resuming such an older
 journal. A migration rollback cannot waive missing data once credential
 removal has begun.
 
+For a hub, the same recovery evidence includes the shared data root and each
+reader directory. Both must exist before retrying the batch removal. A key
+still present can be reverified by the existing image helper, even if the
+host operator cannot access the private reader directory. For absent keys,
+device-only changes require retained database metadata corroboration; a
+non-root operator may not be able to obtain that metadata and must then
+restore the original volume or owned key. Successful completion removes the
+transient evidence and retains the existing schema-3 final state format.
+
 New split CWA and Kavita installations have independent schema-3 state and
 connector UUIDs. The universal hub records one schema-3 topology while retaining
 separate reader data, keys and cookies below its owned root. Never reuse one
@@ -166,6 +175,10 @@ inline-Compose schema-2 state remain readable for lifecycle compatibility, but
 cannot be relabeled or provider-reconfigured in place.
 Changing reader type is a separate install/uninstall operation, not an in-place
 upgrade.
+During an opt-in engine switch, complete `rollback-engine` before legacy
+upgrade/rollback or topology migration/rollback. Managed Rust split sources
+must return to their original Python runtime before a topology migration;
+the ordinary topology workflow does not perform an engine ownership handoff.
 
 ## Failure behavior
 

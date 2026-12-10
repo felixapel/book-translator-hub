@@ -60,7 +60,7 @@ impl M3State {
             "generation": self.generation,
         })
     }
-    fn invalidate_stats(&self) {
+    pub(crate) fn invalidate_stats(&self) {
         *self.stats.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 }

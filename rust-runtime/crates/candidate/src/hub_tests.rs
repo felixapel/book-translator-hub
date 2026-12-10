@@ -485,15 +485,82 @@ fn supervisor_maps_child_exit_statuses_like_python() {
 #[test]
 fn supervisor_polls_children_in_spec_order() {
     let specs = [
-        shell_spec("api-cwa", "sleep 0.1; exit 4"),
+        shell_spec("api-cwa", "exit 4"),
         shell_spec("api-kavita", "exit 5"),
     ];
-    // Both are gone by the first poll: the first listed child is reported.
-    let late = Timing {
-        poll: Duration::from_millis(300),
-        ..FAST
-    };
-    assert_eq!(block_on(supervise(&specs, late, never())).unwrap(), 4);
+    block_on(async {
+        let mut running: Vec<_> = specs
+            .iter()
+            .map(|spec| Running {
+                name: spec.name.clone(),
+                child: spawn(spec).unwrap(),
+                stop_signal: Signal::TERM,
+            })
+            .collect();
+        // Establish that both exits are observable before polling, instead of
+        // assuming that a wall-clock delay makes the scheduling order certain.
+        for entry in running.iter_mut().rev() {
+            timeout(Duration::from_secs(5), entry.child.wait())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        assert_eq!(poll_child_exit(&mut running), Some(4));
+    });
+}
+
+/// Child entry for `supervisor_crash_diag_stays_off_stdout`: re-runs this
+/// test binary so the parent can capture stdout and stderr separately. The
+/// no-op result in a normal run is the point; the crash cases run only when
+/// the parent sets the gate variable.
+#[test]
+fn supervise_crash_child_entry() {
+    if std::env::var_os("HUB_DIAG_CRASH_CHILD").is_none() {
+        return;
+    }
+    let exited = block_on(supervise(&[shell_spec("api-cwa", "exit 7")], FAST, never())).unwrap();
+    assert_eq!(exited, 7);
+    let killed = block_on(supervise(
+        &[shell_spec("api-kavita", "kill -KILL $$")],
+        FAST,
+        never(),
+    ))
+    .unwrap();
+    assert_eq!(killed, -9);
+    assert_eq!(exit_status(killed), 247);
+}
+
+/// Crash exit paths keep their Python return codes, and the child_exit diag
+/// lines reach stderr only: stdout stays free of both diag event names.
+#[test]
+fn supervisor_crash_diag_stays_off_stdout() {
+    let exe = std::env::current_exe().unwrap();
+    let output = std::process::Command::new(exe)
+        .args([
+            "hub::tests::supervise_crash_child_entry",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("HUB_DIAG_CRASH_CHILD", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(!stdout.contains("event=child_exit"), "{stdout}");
+    assert!(!stdout.contains("event=worker_exit"), "{stdout}");
+    assert!(
+        stderr.contains("event=child_exit child=api-cwa code=7 signal=none"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("event=child_exit child=api-kavita code=none signal=9"),
+        "{stderr}"
+    );
 }
 
 #[test]

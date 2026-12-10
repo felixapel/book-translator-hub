@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub uninstall: retain per-reader data-volume identity evidence during interrupted session-key removal and refuse ambiguous retries when retained data is unavailable or changed.
+- Engine rollback: refuse ordinary retention if a table recorded in the pre-switch snapshot has disappeared; the explicit snapshot restore remains available.
+- Lifecycle: restore schema-1 CWA doctor compatibility with the frozen inline-Compose browser-auth configuration.
+- Hub topology rollback: resume interrupted finalization without repeating completed removal, and reject journals belonging to a different installation.
+- `btctl_auth.py`: Traefik and Caddy Authentik edge fragments now strip client-supplied `Forwarded` headers; existing deployments must refresh rendered edge artifacts before `btctl doctor`.
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed

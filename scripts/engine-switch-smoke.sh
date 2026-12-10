@@ -363,6 +363,8 @@ assert_prior_restored() {
 "${RELEASE_OPERATOR[@]}" install --env "$ENV_FILE" --yes --json >/dev/null
 track_deployment_images
 assert_doctor "${RELEASE_OPERATOR[@]}"
+"${RELEASE_OPERATOR[@]}" doctor --env "$ENV_FILE" --deep --json \
+    | tools doctor-deep-ok
 tools state-dir "$STATE_DIR" --topology split
 cp -- "$STATE_DIR/state.json" "$WORK_DIR/installed-state.json"
 V2_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$API_CONTAINER")"
@@ -379,6 +381,8 @@ capture_baseline
 "${CANDIDATE_OPERATOR[@]}" switch-engine --env "$ENV_FILE" --engine rust \
     --accept-candidate-engine --yes --json >/dev/null
 assert_switched 1 v2
+"${CANDIDATE_OPERATOR[@]}" doctor --env "$ENV_FILE" --deep --json \
+    | tools doctor-deep-ok
 
 # -- d. write more data under Rust ---------------------------------------------
 

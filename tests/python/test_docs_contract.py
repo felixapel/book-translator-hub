@@ -161,6 +161,9 @@ class DocumentationContractTests(unittest.TestCase):
         lifecycle = (root / "docs/operations/lifecycle.md").read_text(
             encoding="utf-8"
         )
+        development = (root / "docs/maintainers/development.md").read_text(encoding="utf-8")
+        for suite in ("test_btctl_hub", "test_btctl_engine", "test_btctl_reconfigure"):
+            self.assertIn(f"tests.python.{suite}", development)
         for command in ("plan", "install", "doctor"):
             self.assertIn(f"./btctl {command} --env", install)
         for command in ("doctor", "adopt", "upgrade", "rollback", "uninstall"):
@@ -302,6 +305,25 @@ class DocumentationContractTests(unittest.TestCase):
             self.assertIn(command, contributing)
         self.assertIn("./btctl doctor", bug)
         self.assertIn("exact tag or commit", bug)
+
+    def test_rust_milestone_adrs_record_acceptance(self):
+        root = Path(REPOSITORY)
+        index = (root / "docs/decisions/README.md").read_text(encoding="utf-8")
+        for filename, status, index_status in (
+            ("ADR-023-runtime-admin-image-abi.md", "Accepted", "accepted (2026-12-10)"),
+            ("ADR-024-python-free-runtime-image.md", "Accepted", "accepted (2026-12-10)"),
+            ("ADR-025-rehearsed-engine-switch.md", "Accepted", "accepted (2026-12-10)"),
+            ("ADR-026-rust-release-and-maintenance-policy.md", "Proposed", "proposed"),
+        ):
+            header = "\n".join(
+                (root / "docs/decisions" / filename)
+                .read_text(encoding="utf-8")
+                .splitlines()[:10]
+            )
+            self.assertIn(f"- Status: {status}", header)
+            if status == "Accepted":
+                self.assertIn("- Date: 2026-12-10", header)
+            self.assertIn(f"{filename}) — {index_status}", index)
 
 
 if __name__ == "__main__":

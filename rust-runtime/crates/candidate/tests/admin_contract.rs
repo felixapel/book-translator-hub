@@ -662,6 +662,14 @@ fn authority() -> Authority {
     );
     routes.insert("/html".into(), http_response("200 OK", &html, b"<html>"));
     routes.insert(
+        "/chunked".into(),
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n6\r\n<html>\r\n7\r\n</html>\r\n0\r\n\r\n".to_vec(),
+    );
+    let mut early_hints =
+        b"HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload; as=style\r\n\r\n".to_vec();
+    early_hints.extend(http_response("200 OK", &html, b"<html>"));
+    routes.insert("/early-hints".into(), early_hints);
+    routes.insert(
         "/htmlcs".into(),
         http_response(
             "200 OK",
@@ -731,7 +739,7 @@ fn http_probes_classify_statuses_like_python() {
     let server = authority();
     let base = format!("http://{}", server.address);
     // (path, probe-http, probe-auth, reader-auth cwa, reader-auth kavita)
-    let table: [(&str, [i32; 4]); 19] = [
+    let table: [(&str, [i32; 4]); 20] = [
         ("/s200", [0, 3, 3, 3]),
         ("/s204", [0, 3, 3, 3]),
         ("/s301", [0, 0, 0, 0]),
@@ -744,6 +752,7 @@ fn http_probes_classify_statuses_like_python() {
         ("/s500", [3, 3, 3, 3]),
         ("/s503", [3, 3, 3, 3]),
         ("/html", [0, 3, 0, 3]),
+        ("/chunked", [0, 3, 0, 3]),
         ("/htmlcs", [0, 3, 0, 3]),
         ("/htmlbad", [0, 3, 3, 3]),
         ("/noct", [0, 3, 3, 3]),
@@ -762,6 +771,19 @@ fn http_probes_classify_statuses_like_python() {
         ];
         assert_eq!(got, expected, "{path}");
     }
+}
+
+#[test]
+fn http_probes_classify_final_response_after_early_hints() {
+    // Unlike Python urllib's handling of 103, hyper exposes the final 200.
+    // Keep this standards-compliant candidate behavior explicitly separate
+    // from the strict reference-equivalence matrix.
+    let server = authority();
+    let url = format!("http://{}/early-hints", server.address);
+    assert_eq!(exit(&["probe-http", &url]), 0);
+    assert_eq!(exit(&["probe-auth", &url]), 3);
+    assert_eq!(exit(&["probe-reader-auth", "cwa", &url]), 0);
+    assert_eq!(exit(&["probe-reader-auth", "kavita", &url]), 3);
 }
 
 #[test]

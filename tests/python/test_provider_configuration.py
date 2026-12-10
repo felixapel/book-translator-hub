@@ -469,6 +469,65 @@ class ProviderConfigurationTests(unittest.TestCase):
 
         self.assertEqual(calls, ["gemini"])
 
+    @staticmethod
+    def _rate_limited_response(retry_after):
+        headers = {}
+        if retry_after is not None:
+            headers["Retry-After"] = retry_after
+        response = mock.Mock()
+        response.status_code = 429
+        response.headers = headers
+        error = translator.requests.exceptions.HTTPError("429 Too Many Requests")
+        error.response = response
+        response.raise_for_status.side_effect = error
+        return response
+
+    def _complete_against_rate_limited_primary(self, retry_after):
+        primary = translator._Provider("gemini", "gemini-3.5-flash-lite", "key")
+        fallback = translator._Provider("local", "gemma4-12b", "")
+        calls = []
+
+        def rate_limited(url, **_kwargs):
+            calls.append(url)
+            return self._rate_limited_response(retry_after)
+
+        with (
+            mock.patch.object(translator, "_get_primary", return_value=primary),
+            mock.patch.object(translator, "_get_fallback", return_value=fallback),
+            mock.patch.object(translator, "_provider_post", side_effect=rate_limited),
+        ):
+            with self.assertRaises(translator.ProviderUnavailableError) as error:
+                translator._complete(
+                    "private text", "system", max_retries=3, budget=_budget(),
+                    allow_cloud_fallback=True,
+                )
+        return calls, primary, error.exception
+
+    def test_primary_rate_limit_is_terminal_and_reports_retry_after(self):
+        calls, primary, error = self._complete_against_rate_limited_primary("12")
+
+        self.assertEqual(calls, [primary.url])
+        self.assertEqual(error.error_code, "provider_rate_limited")
+        self.assertEqual(error.retry_after_seconds, 12)
+
+    def test_primary_rate_limit_retry_after_is_capped_at_30(self):
+        calls, primary, error = self._complete_against_rate_limited_primary("120")
+
+        self.assertEqual(calls, [primary.url])
+        self.assertEqual(error.error_code, "provider_rate_limited")
+        self.assertEqual(error.retry_after_seconds, 30)
+
+    def test_primary_rate_limit_without_valid_retry_after_reports_none(self):
+        for retry_after in (None, "soon"):
+            with self.subTest(retry_after=retry_after):
+                calls, primary, error = (
+                    self._complete_against_rate_limited_primary(retry_after)
+                )
+
+                self.assertEqual(calls, [primary.url])
+                self.assertEqual(error.error_code, "provider_rate_limited")
+                self.assertIsNone(error.retry_after_seconds)
+
     def test_transient_primary_failure_uses_local_fallback_without_consent(self):
         primary = translator._Provider("gemini", "gemini-3.5-flash-lite", "key")
         fallback = translator._Provider("local", "gemma4-12b", "")

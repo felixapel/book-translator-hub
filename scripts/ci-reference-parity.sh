@@ -46,6 +46,7 @@ if [ "$#" -ne 0 ]; then
     exit 2
 fi
 "$python_bin" -m unittest discover -v -s tests/parity -t .
+"$python_bin" -m unittest -v tests.parity.test_m45_protocol
 "$python_bin" -m tools.parity.reference --check tests/parity/fixtures/reference-http.json
 "$python_bin" -B -m tools.parity.m3_scenarios --check
 "$python_bin" -B -m tools.parity.m4_vectors --check

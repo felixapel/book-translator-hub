@@ -106,6 +106,13 @@ Uninstall removes only the verified hub container, removes the two hub-owned
 `reader_session_key` credentials, and preserves translation databases and other
 reader data. The next install regenerates private keys and archives the completed
 ownership state before committing the new coherent generation.
+Reinstall requires affirmative removal evidence for the prior hub container
+and all of its managed reader-session credentials, including readers not
+enabled by the replacement configuration.
+If uninstall is interrupted, keep the original retained volume mounted and
+retry with the same environment. A changed or unavailable reader directory
+does not establish that a missing key was removed; see the
+[lifecycle recovery guidance](../operations/lifecycle.md).
 
 If the replacement fails, the old environment and retained image/data are the
 rollback boundary: uninstall any successfully committed replacement with its
@@ -160,6 +167,13 @@ idempotently.
 
 Rollback removes only the verified owned hub, preserves its copied data and
 restarts only source roles recorded as running before cutover:
+
+Complete `rollback-engine` first if an opt-in engine switch is recorded.
+Managed Rust split sources must also return to their original Python runtime
+before topology migration. If the topology rollback's final state or journal
+write is interrupted, rerun the same confirmed `rollback-topology` command.
+Rollback checks the recorded source containers before removing an active hub.
+A completed rollback does not restart sources again on a subsequent retry.
 
 ```bash
 ./btctl rollback-topology \

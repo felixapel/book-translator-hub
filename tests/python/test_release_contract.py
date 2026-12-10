@@ -395,9 +395,51 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             './scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"',
             './scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"',
             './scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"',
+            './scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"',
+            './scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"',
         ):
             self.assertIn(command, workflow)
         self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", workflow)
+
+    def test_release_runbook_lists_python_image_lifecycle_and_admin_smokes(self):
+        runbook = (ROOT / "docs/maintainers/release.md").read_text()
+        self.assertIn('./scripts/hub-btctl-lifecycle-smoke.sh "cwa-translate:${VERSION}-candidate" release-hl', runbook)
+        self.assertIn('./scripts/admin-abi-smoke.sh "cwa-translate:${VERSION}-candidate" release-abi', runbook)
+
+    def test_rust_acceptance_runbook_preserves_cold_build_and_relogin_contract(self):
+        runbook = (ROOT / "docs/maintainers/release.md").read_text()
+        stock = runbook.split("## Rust runtime image stock-host acceptance", 1)[1].split("## Rust engine switch", 1)[0]
+        for requirement in ("120 s archive", "1,800 s", "4 CPU slots", "8 GiB RAM", "20 GiB",
+                            "Docker storage/vDisk", "BUILD_VERSION", "--no-cache", "do not prune"):
+            self.assertIn(requirement, stock)
+        switch = runbook.split("## Rust engine switch stock-host rehearsal", 1)[1].split("## Reader connector", 1)[0]
+        for requirement in ("Reauthenticate", "same durable tenant", "glossary", "feedback",
+                            "runtime IDs", "both enabled readers"):
+            self.assertIn(requirement, switch)
+
+    def test_rust_release_runbook_names_all_candidate_ci_jobs(self):
+        runbook = (ROOT / "docs/maintainers/release.md").read_text()
+        candidate = runbook.split("### Additive Rust candidate gates", 1)[1].split("## Merge", 1)[0]
+        workflow = GITEA_CI.read_text()
+        for job in ("reference-parity", "rust-candidate", "rust-audit", "docker-smoke"):
+            self.assertIn(f"`{job}`", candidate)
+            self.assertIn(f"\n  {job}:\n", workflow)
+        self.assertIn("keep `VERSION` and the Python default unchanged", candidate)
+        self.assertIn("tag-triggered release workflow intentionally repeats the Python", candidate)
+        self.assertIn("exact-commit `main` CI", candidate)
+        self.assertIn("frozen v2.5.3 rehearsal", candidate)
+
+    def test_topology_rehearsal_keeps_fixture_data_and_rollback_separate(self):
+        runbook = (ROOT / "docs/maintainers/release.md").read_text()
+        rehearsal = runbook.split("## Split-to-hub topology rehearsal (test-only)", 1)[1].split("## Reader connector", 1)[0]
+        rehearsal = " ".join(rehearsal.split())
+        for requirement in ("scratch", "host Python 3.11+", "migrate-topology",
+                            "rollback-topology", "both readers", "doctor --deep",
+                            "same durable tenant", "source container IDs",
+                            "not copied back", "initially running", "no-op",
+                            "not automated Docker evidence", "topology-journal-check",
+                            "--status committed", "--status rolled_back --prior"):
+            self.assertIn(requirement, rehearsal)
 
     def test_release_docker_smoke_uses_the_host_runner_and_scoped_names(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")

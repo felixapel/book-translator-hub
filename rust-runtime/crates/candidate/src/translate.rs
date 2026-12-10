@@ -640,6 +640,9 @@ impl Translator {
             };
             match failure {
                 Failure::Budget(b) => {
+                    if recorded {
+                        crate::diag::log_provider_call(p.name(), 0, "budget_exceeded");
+                    }
                     fail();
                     return Err(Err(b));
                 }
@@ -651,6 +654,9 @@ impl Translator {
                         .map_err(Err)?;
                 }
                 Failure::Tls => {
+                    if recorded {
+                        crate::diag::log_provider_call(p.name(), 0, "tls_error");
+                    }
                     fail();
                     return Err(Ok(CallError::new(0, false, false)));
                 }
@@ -665,6 +671,16 @@ impl Translator {
                             CallStats::bump(&self.calls.rate_limited);
                         }
                         CallStats::bump(&self.calls.failures);
+                        let error_type = if status == 429 {
+                            "rate_limited"
+                        } else if status != 0 {
+                            "http_error"
+                        } else if transport {
+                            "transport_error"
+                        } else {
+                            "invalid_response"
+                        };
+                        crate::diag::log_provider_call(p.name(), status, error_type);
                     }
                     last = Some(CallError {
                         status,
@@ -681,6 +697,9 @@ impl Translator {
                         .map_err(Err)?;
                 }
                 Failure::Value => {
+                    if recorded {
+                        crate::diag::log_provider_call(p.name(), 0, "invalid_response");
+                    }
                     fail();
                     return Err(Ok(CallError::new(0, false, true)));
                 }

@@ -17,6 +17,7 @@ from btctl_compose import (
     ComposeInstaller,
     InstallError,
     _write_private_json,
+    render_schema1_compose,
     render_schema2_compose,
 )
 from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
@@ -558,6 +559,36 @@ class LifecycleTests(unittest.TestCase):
             self.assertTrue(report.ok, report.to_dict())
             removed = RuntimeUninstaller(docker).uninstall(config, plan)
             self.assertEqual(removed.status, "uninstalled")
+
+    def test_legacy_schema_one_compose_remains_doctor_and_uninstall_compatible(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, state = self.installed(root)
+            resources = copy.deepcopy(state.resources)
+            resources["cwa"] = resources.pop("reader")
+            resources["cwa_network"] = resources.pop("reader_network")
+            resources.pop("session_key")
+            legacy = replace(state, schema_version=1, resources=resources)
+            store = StateStore(Path(config.state_dir))
+            store.save(legacy)
+            document = Path(config.state_dir) / "deployment.compose.json"
+            _write_private_json(document, render_schema1_compose(config, plan, state.install_id))
+            for name in ("api.env", "proxy.env"):
+                (Path(config.state_dir) / name).unlink()
+            (Path(config.data_dir) / "reader_session_key").unlink()
+            image = docker.images[config.image]
+            image["Config"]["Labels"] = {key: value for key, value in image["Config"]["Labels"].items()
+                                            if key.startswith("io.cwa-translate.")}
+            docker.compose_up(document, config.install_name)
+            before = store.path.read_bytes()
+            report = DeploymentDoctor(docker).run(config, plan)
+            self.assertTrue(report.ok, report.to_dict())
+            self.assertEqual(store.path.read_bytes(), before)
+            removed = RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(removed.status, "uninstalled")
+            self.assertEqual(removed.schema_version, 1)
+            self.assertTrue((Path(config.data_dir) / "translations.db").is_file())
+            self.assertFalse([call for call in docker.calls if call[0] == "remove_data_credential"])
 
     def test_doctor_deep_probes_only_after_structural_success(self):
         with tempfile.TemporaryDirectory() as directory:
