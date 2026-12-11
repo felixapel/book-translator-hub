@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +32,29 @@ COVERAGE_COMMAND = (
     "python3 -m coverage report --precision=1 --show-missing "
     "--fail-under=\"$BT_COVERAGE_FAIL_UNDER\""
 )
+# Conditional-execution keys, including quoted ("if": false) spellings a
+# substring scan would miss. timeout-minutes stays legal in CI jobs, so it
+# is only forbidden in the release workflow (see test_release_contract).
+CONDITIONAL_KEY_RE = re.compile(
+    r'^\s*["\']?(?:if|continue-on-error)["\']?\s*:', re.MULTILINE)
+
+
+def _job_block(source: str, name: str) -> str:
+    block = source.split(f'\n  {name}:\n', 1)[1]
+    return re.split(r'(?m)^  [a-z][a-z-]*:\s*$', block, maxsplit=1)[0]
+
+
+def _normalized_job_block(block: str) -> str:
+    # The release workflow differs from CI only by `needs: preflight`, the
+    # absence of a job timeout, and surrounding prose comments; drop those
+    # lines before comparing the executable gate lines.
+    lines = [
+        line for line in block.splitlines()
+        if line.strip()
+        and not line.strip().startswith('#')
+        and not re.match(r'\s*(?:needs: preflight|timeout-minutes:\s*\d+)\s*$', line)
+    ]
+    return "\n".join(lines)
 
 
 class CIContractTests(unittest.TestCase):
@@ -106,8 +130,9 @@ class CIContractTests(unittest.TestCase):
                     "image: rust:1.96.1-bookworm@sha256:"
                     "a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663", job)
                 self.assertIn("persist-credentials: false", job)
-                for weakening in ("continue-on-error", "--ignore", "if:"):
+                for weakening in ("continue-on-error", "--ignore"):
                     self.assertNotIn(weakening, job)
+                self.assertNotRegex(job, CONDITIONAL_KEY_RE)
         # An audit config could ignore advisories outside the workflow.
         for config in (".cargo/audit.toml", "rust-runtime/.cargo/audit.toml",
                        "audit.toml", "rust-runtime/audit.toml"):
@@ -156,19 +181,39 @@ class CIContractTests(unittest.TestCase):
                 'run: sh scripts/ci-rust-candidate-smoke.sh',
                 'run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip',
             ),
+            'rust-audit': (
+                'rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663',
+                'persist-credentials: false',
+                'run: cargo install --locked cargo-audit --version 0.23.0',
+                'run: cargo audit --deny yanked',
+            ),
         }
+        release_source = RELEASE.read_text()
         for name, tokens in expected_blocks.items():
             blocks = []
             for workflow in (GITHUB_CI, GITEA_CI):
                 with self.subTest(workflow=workflow, job=name):
-                    block = workflow.read_text().split(f'\n  {name}:\n', 1)[1]
-                    block = re.split(r'(?m)^  [a-z][a-z-]*:\s*$', block, maxsplit=1)[0]
+                    block = _job_block(workflow.read_text(), name)
                     positions = [block.index(token) for token in tokens]
                     self.assertEqual(positions, sorted(positions))
                     self.assertNotIn('continue-on-error', block)
-                    self.assertNotRegex(block, r'(?m)^\s*if:')
+                    self.assertNotRegex(block, CONDITIONAL_KEY_RE)
                     blocks.append(block)
             self.assertEqual(blocks[0], blocks[1])
+            # The tag workflow must pin the same gates (digests, checkout
+            # hardening, ordered commands); only `needs: preflight` and the
+            # missing job timeout may differ from CI.
+            with self.subTest(workflow=RELEASE, job=name):
+                block = _job_block(release_source, name)
+                positions = [block.index(token) for token in tokens]
+                self.assertEqual(positions, sorted(positions))
+                self.assertRegex(block, r'(?m)^\s*needs: preflight\s*$')
+                self.assertNotIn('continue-on-error', block)
+                self.assertNotRegex(block, CONDITIONAL_KEY_RE)
+                self.assertEqual(
+                    _normalized_job_block(block),
+                    _normalized_job_block(blocks[0]),
+                )
 
     def test_candidate_smoke_stages_referenced_fixture_files(self):
         import ast
@@ -289,7 +334,7 @@ class CIContractTests(unittest.TestCase):
                     block.count("python:3.11.15-slim-bookworm@sha256:"), 2)
                 self.assertEqual(block.count("--network none"), 1)
                 self.assertNotIn("continue-on-error", block)
-                self.assertNotRegex(block, r"(?m)^\s*if:")
+                self.assertNotRegex(block, CONDITIONAL_KEY_RE)
         # Both providers run the identical gate.
         self.assertEqual(blocks[0], blocks[1])
 
@@ -315,15 +360,52 @@ class CIContractTests(unittest.TestCase):
             "--cap-drop ALL",
             "--read-only",
             "no-new-privileges:true",
-            '-p "127.0.0.1:${EDGE_PORT}:8443"',
+            '-p "127.0.0.1::8443"',
+            "docker port",
+            "for tool in python3 openssl curl docker node",
         ):
             self.assertIn(token, script_text)
+        # curl output is captured before grepping: `curl | grep -q` under
+        # pipefail can SIGPIPE-fail a healthy response.
+        self.assertNotRegex(script_text, r"curl[^\n]*\|\s*grep")
         # The API/proxy roles must launch the Rust image's own entrypoint:
         # only the fixture and TLS-edge runs may override --entrypoint.
+        # Parse each `docker run` argv as a whole so flag ordering (e.g.
+        # `--entrypoint … --name …`) cannot evade the assertion.
+        logical_lines = []
+        pending = ""
+        for raw_line in script_text.splitlines():
+            if raw_line.rstrip().endswith("\\"):
+                pending += raw_line.rstrip()[:-1] + " "
+            else:
+                logical_lines.append(pending + raw_line)
+                pending = ""
+        if pending:
+            logical_lines.append(pending)
+        runs = [
+            shlex.split(line) for line in logical_lines
+            if line.strip().startswith("docker run")
+        ]
+        self.assertTrue(runs)
         for container in ("API_CONTAINER", "PROXY_CONTAINER"):
-            segment = script_text.split(f'--name "${container}"', 1)[1]
-            segment = segment.split("\ndocker run", 1)[0]
-            self.assertNotIn("--entrypoint", segment, container)
+            named = [
+                argv for argv in runs
+                if "--name" in argv
+                and argv[argv.index("--name") + 1] == f"${container}"
+            ]
+            self.assertEqual(len(named), 1, container)
+            self.assertNotIn("--entrypoint", named[0], container)
+            self.assertFalse(
+                any(arg.startswith("--entrypoint=") for arg in named[0]),
+                container,
+            )
+        for argv in runs:
+            self.assertIn("--name", argv)
+            owner = argv[argv.index("--name") + 1]
+            if owner not in ("$CWA_CONTAINER", "$EDGE_CONTAINER"):
+                self.assertNotIn("--entrypoint", argv, owner)
+                self.assertFalse(
+                    any(arg.startswith("--entrypoint=") for arg in argv), owner)
         driver_text = driver.read_text()
         for token in (
             "__Host-bt-session",
@@ -332,6 +414,8 @@ class CIContractTests(unittest.TestCase):
             "clearCookies",
             "/bt-api/session",
             "ignoreHTTPSErrors",
+            "without native proof",
+            "forged native",
         ):
             self.assertIn(token, driver_text)
         # The browser driver must never launch the Python fixture entrypoint
@@ -480,7 +564,7 @@ class CIContractTests(unittest.TestCase):
                 self.assertEqual(text.count(cleanup_step), 1)
                 step = text.split(cleanup_step, 1)[1]
                 self.assertNotIn("      - name:", step)
-                self.assertNotIn("if:", step)
+                self.assertNotRegex(step, CONDITIONAL_KEY_RE)
                 self.assertIn('run: docker image rm "$SMOKE_IMAGE" || true\n', step)
 
     def test_derived_ci_prefix_fits_the_managed_hub_smoke_contract(self):

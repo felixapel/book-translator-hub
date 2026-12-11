@@ -38,6 +38,44 @@ REQUIRED_V3_JOBS = (
 )
 _POLICY_ABSENT = object()
 
+# Gitea's runner rejects these workflow keys; a quoted key ("if": false) or
+# spaced colon (timeout-minutes :) must not slip past a substring scan.
+UNSUPPORTED_WORKFLOW_KEY_RE = re.compile(
+    r'^\s*["\']?(?:if|timeout-minutes|concurrency|continue-on-error)["\']?\s*:',
+    re.MULTILINE,
+)
+
+_MAJOR3_COMPARISONS = (
+    re.compile(
+        r"(?i)(?:release_tag|\btag\b|\bversion\b|\bmajor\b)[^\n]*?"
+        r"(?:-eq|-ne|-lt|-le|-gt|-ge)\s+3\b"
+    ),
+    re.compile(
+        r"(?i)\b3\s+(?:-eq|-ne|-lt|-le|-gt|-ge)\b[^\n]*?"
+        r"(?:release_tag|\btag\b|\bversion\b|\bmajor\b)"
+    ),
+    re.compile(
+        r"(?i)(?:release_tag|\btag\b|\bversion\b|\bmajor\b)[^\n]*?"
+        r"(?:==|=)\s*[\"']?v?3[\"']?(?:\s|\]|\)|;|$)"
+    ),
+    re.compile(
+        r"(?i)(?:release_tag|\btag\b|\bversion\b|\bmajor\b)[^\n]*?"
+        r"(?:==|\bin)\s*[\"']?v?3\."
+    ),
+)
+
+
+def _major3_assertion_lines(text: str) -> list[str]:
+    """Shell lines gating on major version 3, ignoring comments/prose."""
+    hits = []
+    for line in text.splitlines():
+        code = line.split(" #", 1)[0]
+        if not code.strip() or code.strip().startswith("#"):
+            continue
+        if any(pattern.search(code) for pattern in _MAJOR3_COMPARISONS):
+            hits.append(line)
+    return hits
+
 
 def _load_preflight_module():
     spec = importlib.util.spec_from_file_location("release_preflight", SCRIPT)
@@ -976,13 +1014,31 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
 
     def test_gitea_release_avoids_unsupported_workflow_features(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
-        conditional_lines = [
-            line.strip() for line in workflow.splitlines()
-            if line.strip().startswith("if:")
-        ]
-        self.assertFalse(conditional_lines)
-        self.assertNotIn("concurrency:", workflow)
-        self.assertNotIn("timeout-minutes:", workflow)
+        self.assertNotRegex(workflow, UNSUPPORTED_WORKFLOW_KEY_RE)
+        self.assertNotIn("continue-on-error", workflow)
+
+    def test_unsupported_workflow_key_detection_catches_quoted_and_spaced_variants(self):
+        for sample in (
+            "    if: false\n",
+            '    "if": false\n',
+            "    'if': false\n",
+            '    "if" : false\n',
+            "    timeout-minutes: 5\n",
+            "    timeout-minutes : 5\n",
+            '    "timeout-minutes" : 5\n',
+            "  concurrency : release\n",
+            "      continue-on-error: true\n",
+            '      "continue-on-error" : true\n',
+        ):
+            with self.subTest(sample=sample):
+                self.assertRegex(sample, UNSUPPORTED_WORKFLOW_KEY_RE)
+        for harmless in (
+            '        if [ "$(id -u)" -eq 0 ]; then\n',
+            "    # if: false is only a comment\n",
+            '          run: echo "timeout-minutes: 5"\n',
+        ):
+            with self.subTest(sample=harmless):
+                self.assertNotRegex(harmless, UNSUPPORTED_WORKFLOW_KEY_RE)
 
     def test_release_reuses_every_required_ci_contract(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
@@ -1012,6 +1068,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             "cargo clippy --locked --workspace --all-targets -- -D warnings",
             "cargo test --locked --workspace",
             "cargo build --release --locked --workspace",
+            "cargo build --locked --example m2_roundtrip",
+            "sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip",
             "sh scripts/ci-rust-candidate-smoke.sh",
             "cargo install --locked cargo-audit --version 0.23.0",
             "cargo audit --deny yanked",
@@ -1153,10 +1211,31 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             self.assertIn(token, workflow)
         # Every tag cut from main runs the full matrix, so the gates must
         # never require major version 3 (inactive v2.5.* tags included).
-        self.assertNotRegex(
-            workflow, r"(?im)^[^\n]*\bmajor\b[^\n]*\b3\b|==.?3\.|[\"']v?3\.|= \"3")
+        self.assertEqual(_major3_assertion_lines(workflow), [])
         self.assertNotIn("needs.python", workflow)
         self.assertNotIn("needs.preflight.outputs", workflow)
+
+    def test_major3_assertion_detection_catches_real_gates_but_not_prose(self):
+        for sample in (
+            '          test "${RELEASE_TAG#v}" = "3"\n',
+            '          [ "$major" -eq 3 ]\n',
+            '          if [ "${VERSION%%.*}" = "3" ]; then\n',
+            '          [[ "$RELEASE_TAG" == v3.* ]]\n',
+            '          case "$TAG" in v3.*)\n',
+        ):
+            with self.subTest(sample=sample):
+                self.assertTrue(_major3_assertion_lines(sample), sample)
+        for harmless in (
+            "    # never require major version 3 (inactive v2.5.* tags included)\n",
+            '          run: echo "major 3 is mentioned here only"\n',
+            '          test "$(docker image inspect x --format '
+            "'{{index .Config.Labels \"org.opencontainers.image.version\"}}')\" "
+            '= "${RELEASE_TAG#v}"\n',
+            "          PYTHON: /usr/local/bin/python3.11\n",
+            '          if [ "$(id -u)" -eq 0 ]; then\n',
+        ):
+            with self.subTest(sample=harmless):
+                self.assertEqual(_major3_assertion_lines(harmless), [], harmless)
 
     def test_release_docker_smoke_rust_gates_stay_ordered(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
