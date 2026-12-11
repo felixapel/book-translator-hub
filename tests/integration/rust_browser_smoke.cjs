@@ -3,9 +3,11 @@
  * ADR-026 §2 native Rust browser/session smoke. The containers are already
  * running (scripts/rust-browser-smoke.sh owns them and launches the Rust
  * image's own entrypoint for the API/proxy roles); this driver only drives
- * the browser flow, reusing edge_trust_browser.cjs's shape: native CWA login,
- * loader-driven POST /bt-api/session exchange on a reader route, HttpOnly
- * proof assertions, then clear the proof and prove a fresh one is issued.
+ * the browser flow, reusing edge_trust_browser.cjs's shape: negative
+ * controls (no proof / forged native cookie mint nothing), native CWA
+ * login, loader-driven POST /bt-api/session exchange on a reader route,
+ * HttpOnly proof assertions, then clear the proof and prove a fresh one
+ * is issued.
  */
 'use strict';
 
@@ -86,6 +88,39 @@ async function main() {
                 exchanges.push(response.status());
             }
         });
+
+        // Negative controls: the exchange must mint no proof without a
+        // valid native credential. APIRequestContext shares the jar but
+        // bypasses the page, so these intentional rejections stay out of
+        // the page-error gate. Correct Origin/Sec-Fetch-Site headers make
+        // proof validation (not the origin check) reject them.
+        const exchangeHeaders = {
+            Origin: origin,
+            'Sec-Fetch-Site': 'same-origin',
+        };
+        const noProof = await context.request.post(origin + '/bt-api/session', {
+            headers: exchangeHeaders,
+        });
+        expect([401, 403], 'session exchange without native proof must be rejected')
+            .toContain(noProof.status());
+        expect(await pluginCookie(context),
+            'no proof cookie may be minted without native proof').toBeUndefined();
+        const forgedContext = await browser.newContext({ ignoreHTTPSErrors: true });
+        try {
+            await forgedContext.addCookies([{
+                name: 'session', value: 'forged-native-proof', url: origin,
+            }]);
+            const forged = await forgedContext.request.post(origin + '/bt-api/session', {
+                headers: exchangeHeaders,
+            });
+            expect([401, 403], 'session exchange with a forged native cookie must be rejected')
+                .toContain(forged.status());
+            expect((await forgedContext.cookies())
+                .find(cookie => cookie.name === PLUGIN_COOKIE),
+            'no proof cookie may be minted from a forged native cookie').toBeUndefined();
+        } finally {
+            await forgedContext.close();
+        }
 
         // Native reader login through the retained proxy (sets the bound
         // strong-session fixture cookie); no plugin session exists yet.

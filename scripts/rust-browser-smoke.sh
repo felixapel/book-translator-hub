@@ -14,6 +14,13 @@ if [[ ! "$SMOKE_PREFIX" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,48}$ ]]; then
     exit 64
 fi
 
+for tool in python3 openssl curl docker node; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "rust browser smoke requires host tool: $tool" >&2
+        exit 64
+    fi
+done
+
 FIXTURE_IMAGE="${FIXTURE_IMAGE:-}"
 if [ -z "$FIXTURE_IMAGE" ] || [ "$FIXTURE_IMAGE" = "$SMOKE_IMAGE" ]; then
     echo "FIXTURE_IMAGE must name a Python fixture image for the rust engine" >&2
@@ -79,9 +86,12 @@ test -r "$BROWSER_FIXTURE"
 # The __Host- proof is Secure, so the public origin must be a real HTTPS
 # origin for the browser. A throwaway TLS edge (the Rust image's nginx with
 # a fixture certificate) terminates HTTPS in front of the retained proxy;
-# Chromium ignores only this fixture certificate.
-EDGE_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-PUBLIC_ORIGIN="https://127.0.0.1:${EDGE_PORT}"
+# Chromium ignores only this fixture certificate. The edge publishes an
+# ephemeral loopback port (`-p 127.0.0.1::8443`); `docker port` discovers
+# it after the edge starts, so there is no bind-close-rebind race. The
+# edge therefore starts before the API/proxy roles, whose
+# BT_PUBLIC_ORIGIN needs the discovered port; its upstream resolves
+# lazily through Docker's embedded DNS (see nginx.conf below).
 
 EDGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rust-browser-edge.XXXXXX")"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
@@ -105,7 +115,11 @@ http {
         ssl_certificate /edge/tls.crt;
         ssl_certificate_key /edge/tls.key;
         location / {
-            proxy_pass http://${PROXY_CONTAINER}:8080;
+            # Variable upstream + resolver: nginx resolves the proxy
+            # container name per request, so the edge may start first.
+            resolver 127.0.0.11 valid=5s ipv6=off;
+            set \$bt_proxy_upstream "http://${PROXY_CONTAINER}:8080";
+            proxy_pass \$bt_proxy_upstream;
             proxy_http_version 1.1;
             proxy_set_header Host \$http_host;
             proxy_set_header X-Forwarded-For \$remote_addr;
@@ -116,8 +130,10 @@ http {
     }
 }
 EOF
-chmod 0755 "$EDGE_DIR"
-chmod 0444 "$EDGE_DIR/tls.key" "$EDGE_DIR/tls.crt" "$EDGE_DIR/nginx.conf"
+# The edge container runs as the host uid/gid (below), so the throwaway
+# key only needs owner access: 0700 directory, 0400 files.
+chmod 0700 "$EDGE_DIR"
+chmod 0400 "$EDGE_DIR/tls.key" "$EDGE_DIR/tls.crt" "$EDGE_DIR/nginx.conf"
 
 docker network create "$SMOKE_NETWORK" >/dev/null
 docker volume create "$SMOKE_VOLUME" >/dev/null
@@ -153,6 +169,37 @@ if [ "$cwa_ready" != true ]; then
     exit 1
 fi
 
+# TLS fixture edge in front of the retained proxy route. It starts first
+# (its upstream resolves lazily) so the ephemeral port is known before the
+# API/proxy roles are configured with the public origin. It runs as the
+# host uid/gid — fixture material only — so the 0700/0400 TLS files stay
+# owner-only; the API/proxy roles below still run as the image's appuser.
+docker run -d --name "$EDGE_CONTAINER" --network "$SMOKE_NETWORK" \
+    --user "$(id -u):$(id -g)" \
+    --read-only --tmpfs "/tmp:rw,noexec,nosuid,size=64m,uid=$(id -u),gid=$(id -g),mode=700" \
+    --cap-drop ALL --security-opt no-new-privileges:true \
+    --pids-limit 128 --memory 256m \
+    -p "127.0.0.1::8443" \
+    --mount "type=bind,src=${EDGE_DIR},dst=/edge,readonly" \
+    --entrypoint /bin/sh "$SMOKE_IMAGE" -c \
+    'mkdir -p /tmp/nginx/client_temp /tmp/nginx/proxy_temp /tmp/nginx/fastcgi_temp /tmp/nginx/uwsgi_temp /tmp/nginx/scgi_temp; exec nginx -c /edge/nginx.conf -e /dev/stderr -g "daemon off;"' \
+    >/dev/null
+
+EDGE_PORT=""
+for _ in $(seq 1 30); do
+    mapped_port="$(docker port "$EDGE_CONTAINER" 8443/tcp 2>/dev/null || true)"
+    if [ -n "$mapped_port" ]; then
+        EDGE_PORT="${mapped_port##*:}"
+        break
+    fi
+    sleep 1
+done
+if [ -z "$EDGE_PORT" ]; then
+    echo "TLS edge did not publish a loopback port" >&2
+    exit 1
+fi
+PUBLIC_ORIGIN="https://127.0.0.1:${EDGE_PORT}"
+
 # Rust API in reader_session mode, launched by the image's own entrypoint.
 docker run -d --name "$API_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
@@ -185,17 +232,6 @@ docker run -d --name "$PROXY_CONTAINER" --network "$SMOKE_NETWORK" \
     -e BT_BROWSER_CREDENTIALS=same-origin \
     "$SMOKE_IMAGE" >/dev/null
 
-# TLS fixture edge in front of the retained proxy route.
-docker run -d --name "$EDGE_CONTAINER" --network "$SMOKE_NETWORK" \
-    --read-only --tmpfs "/tmp:rw,noexec,nosuid,size=64m,uid=101,gid=102,mode=700" \
-    --cap-drop ALL --security-opt no-new-privileges:true \
-    --pids-limit 128 --memory 256m \
-    -p "127.0.0.1:${EDGE_PORT}:8443" \
-    --mount "type=bind,src=${EDGE_DIR},dst=/edge,readonly" \
-    --entrypoint /bin/sh "$SMOKE_IMAGE" -c \
-    'mkdir -p /tmp/nginx/client_temp /tmp/nginx/proxy_temp /tmp/nginx/fastcgi_temp /tmp/nginx/uwsgi_temp /tmp/nginx/scgi_temp; exec nginx -c /edge/nginx.conf -e /dev/stderr -g "daemon off;"' \
-    >/dev/null
-
 ready=false
 for _ in $(seq 1 30); do
     if curl -ksf "https://127.0.0.1:${EDGE_PORT}/bt-api/ping" >/dev/null 2>&1; then
@@ -208,8 +244,13 @@ if [ "$ready" != true ]; then
     echo "Rust retained proxy did not become ready through the TLS edge" >&2
     exit 1
 fi
-curl -ksf "https://127.0.0.1:${EDGE_PORT}/bt-config.json" | grep -q 'reader_session' \
+# Capture before matching: under pipefail, curl piped to grep -q can SIGPIPE-fail.
+bt_config="$(curl -ksf "https://127.0.0.1:${EDGE_PORT}/bt-config.json")" \
     || { echo "retained proxy did not render the reader_session browser contract" >&2; exit 1; }
+case "$bt_config" in
+    *reader_session*) ;;
+    *) echo "retained proxy did not render the reader_session browser contract" >&2; exit 1 ;;
+esac
 
 node "$SMOKE_ROOT/tests/integration/rust_browser_smoke.cjs" "$PUBLIC_ORIGIN"
 
