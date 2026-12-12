@@ -624,7 +624,7 @@
         scheduleTranslate('cache_cleared', { immediate: true });
         buildMenu();
         if (reloadGlossary && document.getElementById('bt-menu')?.classList.contains('bt-open')) {
-            loadGlossary().then(() => buildMenu());
+            loadGlossary();
         }
     }
 
@@ -815,6 +815,13 @@
             stylePreset: 'Text style', presetDefault: 'Default', presetContrast: 'High contrast', presetLarge: 'Large text',
             glossary: 'Glossary', glossaryAdd: 'Add', glossarySource: 'Term', glossaryTarget: 'Translation',
             glossaryEmpty: 'No glossary terms for this book yet.',
+            glossaryLoading: "Loading glossary…",
+            glossaryLoadError: "Could not load the glossary.",
+            glossaryRetry: "Retry",
+            glossarySaveError: "Could not save. Try adding the term again.",
+            glossaryDeleteError: "Could not remove. Try removing the term again.",
+            glossaryRequired: "Enter both the term and its translation.",
+            glossarySaving: "Updating glossary…",
             glossaryHint: 'Exact terms always translated the same way in this book.',
             glossaryDelete: 'Remove term',
             exportEpub: 'Export translated EPUB',
@@ -860,6 +867,13 @@
             stylePreset: 'Estilo de texto', presetDefault: 'Predeterminado', presetContrast: 'Alto contraste', presetLarge: 'Texto grande',
             glossary: 'Glosario', glossaryAdd: 'Añadir', glossarySource: 'Término', glossaryTarget: 'Traducción',
             glossaryEmpty: 'Aún no hay términos del glosario para este libro.',
+            glossaryLoading: "Cargando glosario…",
+            glossaryLoadError: "No se pudo cargar el glosario.",
+            glossaryRetry: "Reintentar",
+            glossarySaveError: "No se pudo guardar. Vuelve a añadir el término.",
+            glossaryDeleteError: "No se pudo eliminar. Inténtalo de nuevo.",
+            glossaryRequired: "Introduce el término y su traducción.",
+            glossarySaving: "Actualizando el glosario…",
             glossaryHint: 'Los términos exactos se traducen siempre igual en este libro.',
             glossaryDelete: 'Eliminar término',
             exportEpub: 'Exportar EPUB traducido',
@@ -905,6 +919,13 @@
             stylePreset: 'Style de texte', presetDefault: 'Par défaut', presetContrast: 'Contraste élevé', presetLarge: 'Grand texte',
             glossary: 'Glossaire', glossaryAdd: 'Ajouter', glossarySource: 'Terme', glossaryTarget: 'Traduction',
             glossaryEmpty: 'Aucun terme de glossaire pour ce livre pour le moment.',
+            glossaryLoading: "Chargement du glossaire…",
+            glossaryLoadError: "Impossible de charger le glossaire.",
+            glossaryRetry: "Réessayer",
+            glossarySaveError: "Échec de l’enregistrement. Ajoutez à nouveau le terme.",
+            glossaryDeleteError: "Échec de la suppression. Réessayez.",
+            glossaryRequired: "Saisissez le terme et sa traduction.",
+            glossarySaving: "Mise à jour du glossaire…",
             glossaryHint: 'Les termes exacts sont toujours traduits de la même façon dans ce livre.',
             glossaryDelete: 'Supprimer le terme',
             exportEpub: 'Exporter l’EPUB traduit',
@@ -950,6 +971,13 @@
             stylePreset: 'Textstil', presetDefault: 'Standard', presetContrast: 'Hoher Kontrast', presetLarge: 'Großer Text',
             glossary: 'Glossar', glossaryAdd: 'Hinzufügen', glossarySource: 'Begriff', glossaryTarget: 'Übersetzung',
             glossaryEmpty: 'Noch keine Glossarbegriffe für dieses Buch.',
+            glossaryLoading: "Glossar wird geladen…",
+            glossaryLoadError: "Das Glossar konnte nicht geladen werden.",
+            glossaryRetry: "Erneut versuchen",
+            glossarySaveError: "Speichern fehlgeschlagen. Begriff erneut hinzufügen.",
+            glossaryDeleteError: "Entfernen fehlgeschlagen. Bitte erneut versuchen.",
+            glossaryRequired: "Begriff und Übersetzung eingeben.",
+            glossarySaving: "Glossar wird aktualisiert…",
             glossaryHint: 'Exakte Begriffe werden in diesem Buch immer gleich übersetzt.',
             glossaryDelete: 'Begriff entfernen',
             exportEpub: 'Übersetztes EPUB exportieren',
@@ -995,6 +1023,13 @@
             stylePreset: 'Estilo de texto', presetDefault: 'Padrão', presetContrast: 'Alto contraste', presetLarge: 'Texto grande',
             glossary: 'Glossário', glossaryAdd: 'Adicionar', glossarySource: 'Termo', glossaryTarget: 'Tradução',
             glossaryEmpty: 'Ainda não há termos do glossário para este livro.',
+            glossaryLoading: "Carregando glossário…",
+            glossaryLoadError: "Não foi possível carregar o glossário.",
+            glossaryRetry: "Tentar novamente",
+            glossarySaveError: "Falha ao salvar. Adicione o termo novamente.",
+            glossaryDeleteError: "Falha ao remover. Tente novamente.",
+            glossaryRequired: "Insira o termo e a tradução.",
+            glossarySaving: "Atualizando o glossário…",
             glossaryHint: 'Os termos exatos são sempre traduzidos da mesma forma neste livro.',
             glossaryDelete: 'Remover termo',
             exportEpub: 'Exportar EPUB traduzido',
@@ -1614,18 +1649,15 @@
     function buildMenu() {
         const menu = document.getElementById('bt-menu');
         if (!menu) return;
-        // A glossary response can rebuild the open dialog while choosing a source.
-        const restoreSource = menu.classList.contains('bt-open')
-            && document.activeElement === menu.querySelector('#bt-source-lang');
+        const active = menu.classList.contains('bt-open') && menu.contains(document.activeElement)
+            ? document.activeElement : null;
+        const oldForm = menu.querySelector('#bt-gloss-form');
+        const keepDraft = oldForm?.dataset.scope === String(readerScopeGeneration);
+        const scroll = menu.scrollTop;
         const entryCount = Object.keys(translatedParagraphs).length;
         const modeLabel = t[ui.mode] || ui.mode;
         const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const escAttr = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        const glossaryListHtml = glossaryEntries.length
-            ? glossaryEntries.map((entry) =>
-                `<div class="bt-gloss-row"><span class="bt-gloss-terms">${esc(entry.source)} → ${esc(entry.target)}</span>` +
-                `<button type="button" class="bt-gloss-del" data-source="${escAttr(entry.source)}" title="${escAttr(t.glossaryDelete)}" aria-label="${escAttr(t.glossaryDelete)}">×</button></div>`).join('')
-            : `<div class="bt-menu-note">${t.glossaryEmpty}</div>`;
         const allowCloudFallback = cloudFallbackConsent();
         let privacyControls = '';
         if (providerPolicyState && providerPolicyState.primary === 'remote') {
@@ -1691,13 +1723,16 @@
             `<button type="button" class="bt-menu-item" data-action="clear-lang"><span>${t.clearLang}</span></button>` +
             `<button type="button" class="bt-menu-item" data-action="clear-all"><span>${t.clearAll}</span></button>` +
             `<div class="bt-menu-sep"></div>` +
-            `<div class="bt-menu-row"><span>${t.glossary}</span><span class="bt-menu-val">${glossaryEntries.length}</span></div>` +
-            `<div id="bt-gloss-list">${glossaryListHtml}</div>` +
+            `<div class="bt-menu-row"><span>${t.glossary}</span><span id="bt-gloss-count" class="bt-menu-val">—</span></div>` +
+            `<div class="bt-menu-note" role="status" id="bt-gloss-status"></div>` +
+            `<button type="button" class="bt-menu-item" id="bt-gloss-retry" hidden>${t.glossaryRetry}</button>` +
+            `<div id="bt-gloss-list"></div>` +
             `<form id="bt-gloss-form" class="bt-gloss-form">` +
                 `<input id="bt-gloss-source" class="bt-gloss-input" maxlength="200" placeholder="${escAttr(t.glossarySource)}" aria-label="${escAttr(t.glossarySource)}" autocomplete="off">` +
                 `<input id="bt-gloss-target" class="bt-gloss-input" maxlength="200" placeholder="${escAttr(t.glossaryTarget)}" aria-label="${escAttr(t.glossaryTarget)}" autocomplete="off">` +
                 `<button type="submit" class="bt-gloss-add">${t.glossaryAdd}</button>` +
             `</form>` +
+            `<div class="bt-menu-note" role="status" id="bt-gloss-action"></div>` +
             `<div class="bt-menu-note">${t.glossaryHint}</div>` +
             `<div class="bt-menu-sep"></div>` +
             `<div class="bt-menu-note">💡 ${t.posDragHint || 'Arrastra la barra para moverla libremente.'}</div>` +
@@ -1712,22 +1747,19 @@
             };
         }
 
-        const glossForm = menu.querySelector('#bt-gloss-form');
-        if (glossForm) {
-            glossForm.onsubmit = (event) => {
-                event.preventDefault();
-                const source = menu.querySelector('#bt-gloss-source').value.trim();
-                const target = menu.querySelector('#bt-gloss-target').value.trim();
-                if (!source || !target) return;
-                saveGlossaryTerm(source, target).then(() => buildMenu());
-            };
-        }
-        menu.querySelectorAll('.bt-gloss-del').forEach((btn) => {
-            btn.onclick = (e) => {
-                e.stopPropagation();
-                deleteGlossaryTerm(btn.dataset.source).then(() => buildMenu());
-            };
-        });
+        const placeholder = menu.querySelector('#bt-gloss-form');
+        if (keepDraft) placeholder.replaceWith(oldForm);
+        const form = keepDraft ? oldForm : placeholder;
+        form.dataset.scope = String(readerScopeGeneration);
+        form.onsubmit = (event) => {
+            event.preventDefault();
+            updateGlossary(form);
+        };
+        menu.querySelector('#bt-gloss-retry').onclick = () => {
+            form.querySelector('#bt-gloss-source').focus();
+            loadGlossary();
+        };
+        renderGlossary();
 
         const sourceSelect = menu.querySelector('#bt-source-lang');
         if (sourceSelect) {
@@ -1753,7 +1785,7 @@
             };
         }
 
-        menu.querySelectorAll('.bt-menu-item').forEach(item => {
+        menu.querySelectorAll('.bt-menu-item[data-action]').forEach(item => {
             item.onclick = (e) => {
                 e.stopPropagation();
                 const action = item.dataset.action;
@@ -1807,7 +1839,14 @@
                 }
             };
         });
-        if (restoreSource) sourceSelect?.focus();
+        if (active && keepDraft) {
+            const control = active.isConnected ? active : Array.from(menu.querySelectorAll('button, input, select'))
+                .find(el => (active.id && el.id === active.id)
+                    || (active.dataset.action && el.dataset.action === active.dataset.action)
+                    || (active.dataset.source && el.dataset.source === active.dataset.source));
+            control?.focus({ preventScroll: true });
+            menu.scrollTop = scroll;
+        }
     }
 
     function showSourceRecovery(text) {
@@ -1853,13 +1892,8 @@
         menu.classList.toggle('bt-open', isOpen);
         if (isOpen) updateMenuPosition();
         if (isOpen) {
-            // Lazy glossary load: only on explicit menu open, never during
-            // background menu rebuilds, so no fetch fires unless the user
-            // opens settings. Rebuilds only when entries actually changed.
-            const glossBefore = glossaryEntries;
-            loadGlossary().then(() => {
-                if (glossaryEntries !== glossBefore) buildMenu();
-            });
+            // Background menu rebuilds never start requests.
+            loadGlossary();
         }
         menu.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
         const gear = document.getElementById('bt-gear');
@@ -2315,15 +2349,92 @@
     let glossaryEntries = [];
     let glossaryLoading = null;
     let glossaryLoadedBook = null;
+    let glossaryFailed = false;
+    let glossaryAction = '';
+    let glossaryPending = null;
+
+    function renderGlossary() {
+        const list = document.getElementById('bt-gloss-list');
+        if (!list) return;
+        const known = glossaryLoadedBook === currentBookId();
+        document.getElementById('bt-gloss-count').textContent = known ? String(glossaryEntries.length) : '—';
+        document.getElementById('bt-gloss-status').textContent = glossaryLoading ? t.glossaryLoading
+            : glossaryFailed ? t.glossaryLoadError : known && !glossaryEntries.length ? t.glossaryEmpty : '';
+        document.getElementById('bt-gloss-retry').hidden = !glossaryFailed;
+        list.setAttribute('aria-busy', String(Boolean(glossaryLoading)));
+        list.replaceChildren();
+        if (known) {
+            for (const { source, target } of glossaryEntries) {
+                const row = document.createElement('div');
+                row.className = 'bt-gloss-row';
+                const terms = document.createElement('span');
+                terms.className = 'bt-gloss-terms';
+                terms.textContent = source + ' → ' + target;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'bt-gloss-del';
+                button.dataset.source = source;
+                button.title = t.glossaryDelete;
+                button.setAttribute('aria-label', t.glossaryDelete + ' ' + source);
+                button.textContent = '×';
+                button.onclick = () => updateGlossary(document.getElementById('bt-gloss-form'), source);
+                row.append(terms, button);
+                list.append(row);
+            }
+        }
+        renderGlossaryAction();
+    }
+
+    function renderGlossaryAction() {
+        const status = document.getElementById('bt-gloss-action');
+        if (!status) return;
+        status.textContent = glossaryPending ? t.glossarySaving : glossaryAction;
+        document.querySelectorAll('#bt-gloss-form button, #bt-gloss-list button').forEach(button => {
+            button.setAttribute('aria-disabled', String(Boolean(glossaryPending)));
+        });
+    }
+
+    async function updateGlossary(form, remove = null) {
+        if (glossaryPending || !readerBookIsCurrent() || form.dataset.scope !== String(readerScopeGeneration)) return;
+        const source = form.querySelector('#bt-gloss-source');
+        const target = form.querySelector('#bt-gloss-target');
+        const draft = [source.value, target.value];
+        if (remove === null && (!source.value.trim() || !target.value.trim())) {
+            glossaryAction = t.glossaryRequired;
+            renderGlossaryAction();
+            (source.value.trim() ? target : source).focus();
+            return;
+        }
+        glossaryPending = form;
+        renderGlossaryAction();
+        const success = remove === null ? await saveGlossaryTerm(source.value.trim(), target.value.trim())
+            : await deleteGlossaryTerm(remove);
+        if (glossaryPending !== form) return;
+        glossaryPending = null;
+        glossaryAction = success ? '' : remove === null ? t.glossarySaveError : t.glossaryDeleteError;
+        if (success && remove === null && source.value === draft[0] && target.value === draft[1]) form.reset();
+        renderGlossaryAction();
+    }
+
 
     function resetGlossaryState() {
+        glossaryFailed = false;
+        if (glossaryPending?.dataset.scope !== String(readerScopeGeneration)) {
+            glossaryAction = '';
+            glossaryPending = null;
+        }
         glossaryEntries = [];
         glossaryLoading = null;
         glossaryLoadedBook = null;
     }
 
     function loadGlossary() {
-        if (!TRANSLATOR_URL || !readerBookIsCurrent()) return Promise.resolve([]);
+        if (!readerBookIsCurrent()) return Promise.resolve([]);
+        if (!TRANSLATOR_URL) {
+            glossaryFailed = true;
+            renderGlossary();
+            return Promise.resolve([]);
+        }
         const bookId = currentBookId();
         if (glossaryLoadedBook === bookId) {
             return Promise.resolve(glossaryEntries);
@@ -2331,6 +2442,8 @@
         if (glossaryLoading && glossaryLoading.bookId === bookId) return glossaryLoading.promise;
         const loading = { bookId, promise: null };
         glossaryLoading = loading;
+        glossaryFailed = false;
+        renderGlossary();
         const scope = translationScope();
         const url = `${TRANSLATOR_URL}/glossary?book_id=${encodeURIComponent(scope.book_id)}` +
             `&chapter_id=${encodeURIComponent(scope.chapter_id)}`;
@@ -2342,14 +2455,23 @@
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.json();
         }).then((data) => {
-            if (glossaryLoading === loading && readerBookIsCurrent() && currentBookId() === bookId
-                    && data && Array.isArray(data.entries)) {
+            if (!Array.isArray(data?.entries) || !data.entries.every(entry =>
+                typeof entry?.source === 'string' && typeof entry.target === 'string')) {
+                throw new Error('Invalid glossary response');
+            }
+            if (glossaryLoading === loading && readerBookIsCurrent() && currentBookId() === bookId) {
                 glossaryEntries = data.entries;
                 glossaryLoadedBook = bookId;
             }
             return glossaryEntries;
-        }).catch(() => glossaryEntries).finally(() => {
-            if (glossaryLoading === loading) glossaryLoading = null;
+        }).catch(() => {
+            if (glossaryLoading === loading) glossaryFailed = true;
+            return glossaryEntries;
+        }).finally(() => {
+            if (glossaryLoading === loading) {
+                glossaryLoading = null;
+                if (readerBookIsCurrent() && currentBookId() === bookId) renderGlossary();
+            }
         });
         return loading.promise;
     }
@@ -4119,7 +4241,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
             if (readerBookIsCurrent() && cacheBookPrefix(currentBookId()) === prefix) {
                 refreshAfterGlossaryChange();
                 if (document.getElementById('bt-menu')?.classList.contains('bt-open')) {
-                    loadGlossary().then(() => buildMenu());
+                    loadGlossary();
                 }
             }
         });

@@ -512,3 +512,5 @@ html[data-bt-preset="large"] .bt-translation { line-height: 1.8; }
     pointer-events: none;
     user-select: none;
 }
+
+#bt-gloss-retry[hidden] { display: none; }
