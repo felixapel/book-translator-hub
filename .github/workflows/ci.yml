@@ -281,6 +281,8 @@ jobs:
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
       - name: Exercise the Rust image universal hub
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
+      - name: Exercise the Rust image native browser session
+        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"
       - name: Exercise the Rust image bt-admin commands
         run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
       # ADR-025: the journaled engine switch and rollback, rehearsed from the

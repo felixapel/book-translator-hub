@@ -62,6 +62,9 @@ docker build -t "cwa-translate:${VERSION}-candidate" .
 ./scripts/admin-abi-smoke.sh "cwa-translate:${VERSION}-candidate" release-abi
 ./scripts/btctl-bootstrap-smoke.sh release
 ./scripts/ca-container-smoke.sh "cwa-translate:${VERSION}-candidate" release-ca
+docker build -f Dockerfile.rust --build-arg BUILD_VERSION="${VERSION}" --build-arg BUILD_REVISION="$(git rev-parse HEAD)" -t "cwa-translate:${VERSION}-candidate-rust" .
+./scripts/rust-image-inventory.sh "cwa-translate:${VERSION}-candidate-rust"
+FIXTURE_IMAGE="cwa-translate:${VERSION}-candidate" ./scripts/rust-browser-smoke.sh "cwa-translate:${VERSION}-candidate-rust" release-rs-browser
 python3 scripts/release_preflight.py --help
 ```
 
@@ -93,12 +96,18 @@ The separate [accepted release and maintenance policy](../decisions/ADR-026-rust
 specifies the required cutover and tag-gate changes, which are not yet
 implemented.
 
-The current tag-triggered release workflow intentionally repeats the Python
-release gates only. The candidate-only differential, Rust image, engine
-switch and CA digest-rollback jobs live in exact-commit `main` CI and remain
-required evidence before a candidate can be promoted; merely passing the
-tag's Python gates does not qualify Rust. The frozen v2.5.3 rehearsal
-baseline is retained until a separate reviewed baseline decision.
+The tag-triggered release workflow runs the full gate matrix on every tag
+cut from protected `main` (ADR-026 step 3): the Python `backend`, `frontend`
+and `docker-smoke` gates plus `reference-parity`, `rust-candidate`,
+`rust-audit`, the paired Python-vs-Rust differential, the Rust image
+inventory, the Rust role/CA/hub and admin-ABI smokes, the native Rust
+browser/session smoke, and the split/hub engine-switch and CA
+digest-rollback rehearsals. While the maintenance policy is `inactive`, a
+`v2.5.*` tag cut from `main` runs that same full matrix; the Rust gates
+assert engine `rust` and version equal to the tag, never a major version.
+Only an active maintenance-line tag runs the pinned Python-only workflow
+from its origin tree. The frozen v2.5.3 rehearsal baseline is retained
+until a separate reviewed baseline decision.
 
 ## Merge and required physical acceptance
 
@@ -331,6 +340,75 @@ after unit, Chromium, container and lifecycle gates pass on the exact candidate.
 to stable only after the physical reader checklist above is recorded on that exact code;
 otherwise issue a new release candidate and retain candidate status.
 Do not add Kavita to Community Applications as part of this sequence.
+
+## Trusted release families and maintenance policy
+
+The validator from protected `main`
+([ADR-026](../decisions/ADR-026-rust-release-and-maintenance-policy.md) step 2)
+routes each tag by stable version family. Prerelease tags are always rejected.
+Every other new stable family besides `v3.*` and `v2.5.*` is also rejected as
+unsupported, including a hypothetical `v2.6.*` release from `main` before
+cutover and earlier `2.x` minors; only already published historical source
+releases are unaffected, because preflight gates new publications only. New
+publications from historical families are now gated and rejected (for example
+a new `v2.4.x` image).
+
+- `v3.*` (major 3) requires protected-`main` ancestry, and the tagged tree's
+  `.gitea/workflows/release.yml` must define `backend`, `frontend`,
+  `reference-parity`, `rust-candidate`, `rust-audit` and `docker-smoke`.
+  The job scanner skips blank lines and comments between jobs, stops at the
+  next top-level key, and accepts unquoted or matching single- or
+  double-quoted job keys; a job named only in a comment does not count.
+  The step-3 workflow defines all six jobs (each gated by the trusted
+  `preflight`), so a tree carrying it passes the job-set check; a tree that
+  drops any required job still fails closed.
+- `v2.5.*` follows today's protected-`main` ancestry rule while the policy
+  state is `inactive` (a missing policy file also counts as `inactive`).
+- `v2.5.*` requires the maintenance route while the state is `active`:
+  maintenance ancestry (below), version family `2.5`, exactly the next patch,
+  the workflow pin, and an unexpired window. Each failure rejects the tag.
+
+The policy file is `docs/maintainers/maintenance-policy.json` on `main`. The
+validator reads it from the `main` ref tree, never from the candidate tree.
+It takes no release-issue input and no date input; the window check uses the
+runner's UTC clock, injectable only in tests. Existing validator flags keep
+their meaning under the frozen maintenance workflow wrapper; no new CLI
+input is required.
+
+| Field | Shipped while `inactive` | Required while `active` |
+|---|---|---|
+| `state` | `inactive` | `active` |
+| `branch` | `maintenance/v2.5` | same fixed value |
+| `family` | `v2.5` | same fixed value |
+| `origin_commit` | recorded origin commit | present in the candidate repo |
+| `window_end` | absent (clock not started) | end date; that day is still inside |
+| `release_yml_sha256` | sha256 of the origin tree workflow | pin matches origin and candidate trees |
+| `next_patch` | absent | optional owner-approved skip |
+
+While `inactive`, only `state`, `branch` and `family` are required; the other
+fields may be absent and are ignored. While `active`, every field except
+`next_patch` is required. The shipped file records the peeled commit of the
+current stable tag as the origin, because the six-month clock starts only at
+the first qualified `v3` release. A missing, null or malformed required
+value, an unknown state, unknown fields, or unparseable JSON rejects every
+tag family; only a missing file counts as `inactive`. The next-patch check
+lists mirrored stable `v2.5.*` tags with `git ls-remote`, excludes the
+candidate tag itself (the mirror-first ordering means it is already
+mirrored), and requires the candidate patch to equal the highest remaining
+patch plus one, unless `next_patch` replaces that derivation. Maintenance
+ancestry reads `refs/remotes/origin/<branch>` in the candidate checkout: a
+missing ref fails closed, the origin commit must be an ancestor of the tagged
+commit, the tagged commit must not be an ancestor of protected `main`, and
+it must be reachable from that ref. The active maintenance route relies on
+the frozen v2.5.3 workflow's candidate checkout: it uses `actions/checkout`
+with `fetch-depth: 0`, which fetches all heads from the Gitea authority into
+`refs/remotes/origin/*`. The pinned workflow hash guarantees that checkout
+stays true while the route is active. The GitHub image workflow
+(`.github/workflows/publish-image.yml`) is unchanged: it runs the same
+preflight against the GitHub mirror's `main` and policy, so the mirror must
+be current before a CA publication is dispatched. CA publication routing
+belongs to the later ADR step (step 7 owns any change there), and missing
+evidence fails closed there too.
 
 ## Publish source and mirror
 
