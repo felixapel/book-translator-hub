@@ -19,7 +19,7 @@ configured, list every allowed origin exactly in `BT_ALLOWED_ORIGINS`; private
 addresses, subnets and wildcards are never granted automatically. Cookie-backed
 unsafe browser writes require the exact `BT_PUBLIC_ORIGIN` request origin.
 
-Shared `LLM_*` and `BT_LOCAL_URL` values apply to every enabled reader. A
+Shared `LLM_*`, `BT_LOCAL_URL` and `BT_LOCAL_ALLOWED_IPV6` values apply to every enabled reader. A
 present `BT_CWA_LLM_*`/`BT_CWA_LOCAL_URL` or
 `BT_KAVITA_LLM_*`/`BT_KAVITA_LOCAL_URL` replaces the corresponding shared
 value for only that reader. Present empty secrets deliberately clear inherited
@@ -53,7 +53,8 @@ all enabled-reader allocations without exceeding the total.
 | `BT_UNRAID_TEMPLATE_DIR` | DockerMan user-template directory for the Unraid profile. |
 | `LLM_PROVIDER` | `local`, a fixed named adapter, or `openai-compatible`. Both managed examples default to local; select a named remote adapter explicitly in the private environment. |
 | `LLM_MODEL` | Provider model identifier. |
-| `BT_LOCAL_URL` | Shared absolute `/v1/chat/completions` endpoint when either role is `local`. The reader labels this provider local, and a local fallback runs without remote-fallback consent, so point it only at a host on your own network. Startup logs a warning when the host resolves only to public addresses. |
+| `BT_LOCAL_URL` | Shared absolute `/v1/chat/completions` endpoint for either local role. Every address must be loopback, RFC 1918, IPv6 ULA or the exact approved IPv6 address below. Each attempt resolves and pins all destinations. Empty, mixed unapproved or failed answers block the request, including cloud fallback. |
+| `BT_LOCAL_ALLOWED_IPV6` | Optional exact global IPv6 LAN address you operate. No CIDR, port or zone ID. For a hub, prefer a reader-specific grant such as `BT_KAVITA_LOCAL_ALLOWED_IPV6`. A grant authorizes sending book text to that address. Verify its routing and ownership before use. |
 | `LLM_API_KEY` | Primary named-provider credential; empty for `local` and `openai-compatible`, which uses its dedicated key variable. |
 | `LLM_CUSTOM_ENDPOINT` | Primary `openai-compatible` public HTTPS URL with exact `/v1/chat/completions` path. |
 | `LLM_CUSTOM_API_KEY` | Dedicated primary custom-endpoint credential. |
@@ -286,8 +287,10 @@ translation echoes that policy; stale generations receive `409` before cache or
 provider work, then the reader refetches policy without replaying book text.
 The reader stores fallback consent only in memory for the current book session.
 It resets on reload, book changes and reader re-entry, including SPA navigation.
-A remote primary always shows an active-cloud warning; a second remote fallback
-still requires explicit consent. Provider names, models, URLs and keys never
+A remote primary shows an active-cloud warning. When a running reader detects
+a switch from a local primary to a remote primary, it pauses translation until
+the reader explicitly approves the switch. Remote fallback still requires
+separate consent. Provider names, models, URLs and keys never
 enter that response.
 
 Named-provider endpoints are fixed in code. `openai-compatible` is always

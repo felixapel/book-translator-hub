@@ -607,7 +607,7 @@ class ProviderBudgetTests(unittest.TestCase):
             "",
             spec=translator.ProviderSpec(
                 provider_id="local",
-                endpoint="http://primary.test/v1/chat/completions",
+                endpoint="http://127.0.0.1:8123/v1/chat/completions",
                 protocol="openai",
                 locality="local",
                 cache_namespace="primary",
@@ -634,7 +634,7 @@ class ProviderBudgetTests(unittest.TestCase):
             )
 
         self.assertEqual(raised.exception.error_code, "provider_rate_limited")
-        self.assertEqual(calls, ["http://primary.test/v1/chat/completions"])
+        self.assertEqual(calls, ["http://127.0.0.1:8123/v1/chat/completions"])
 
     def test_batch_rate_limit_marks_only_the_failed_segments(self):
         def rate_limited(*_args, **_kwargs):
@@ -758,6 +758,14 @@ class ProviderBudgetTests(unittest.TestCase):
         translator.time.sleep = lambda _seconds: None
         translator.BT_BATCH_SIZE = 1
         budget = self.budget(max_attempts=7)
+        # Keep the cap test independent of an in-progress DNS lookup being
+        # cancelled after reservation but before the fake transport runs.
+        translator._primary_provider = translator._Provider(
+            "local", "fake-model", "", spec=translator.ProviderSpec(
+                provider_id="local", endpoint="http://127.0.0.1:8123/v1/chat/completions",
+                protocol="openai", locality="local", cache_namespace="local",
+            ),
+        )
 
         with self.assertRaises(WorkBudgetExceeded) as raised:
             translator.translate_batch(

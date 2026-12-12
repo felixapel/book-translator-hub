@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
 
+from btctl_core import ConfigError, local_allowed_ipv6
 from proxy.edge_trust import parse_edge_trusted_proxies
 from proxy.header_contract import validate_reader_identity_header
 from proxy.render_config import ProxyConfigError, render_outputs
@@ -50,6 +51,7 @@ _PROVIDER_OVERRIDES = {
     "LLM_FALLBACK_CUSTOM_ENDPOINT": "LLM_FALLBACK_CUSTOM_ENDPOINT",
     "LLM_FALLBACK_CUSTOM_API_KEY": "LLM_FALLBACK_CUSTOM_API_KEY",
     "LOCAL_URL": "BT_LOCAL_URL",
+    "LOCAL_ALLOWED_IPV6": "BT_LOCAL_ALLOWED_IPV6",
 }
 _PROCESS_KEYS = {
     "HOME",
@@ -250,6 +252,10 @@ def _provider_environment(source: Mapping[str, str], reader: str) -> dict[str, s
 
 
 def _validate_provider_environment(environment: Mapping[str, str], reader: str) -> None:
+    try:
+        local_allowed_ipv6(environment.get("BT_LOCAL_ALLOWED_IPV6", ""))
+    except ConfigError as exc:
+        raise HubConfigError(f"{reader} {exc}") from exc
     providers = {
         "local", "openai", "anthropic", "gemini", "groq", "together",
         "minimax", "deepseek", "openrouter", "openai-compatible",

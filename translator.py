@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COM
 from dataclasses import dataclass
 from typing import Callable, Literal, Optional
 from urllib.parse import urlsplit
+from btctl_core import local_allowed_ipv6
 from deadline_http import _DeadlineHTTPAdapter, _HTTP_CALL_CONTEXT, bounded_getaddrinfo, ResolutionError
 from singleflight import (
     SingleFlight, SingleFlightCapacityError, SingleFlightTimeout,
@@ -154,6 +155,7 @@ def _output_cap(input_text: str, ceiling: int) -> int:
     budget = int(_estimate_tokens(input_text) * BT_OUTPUT_TOKEN_FACTOR) + BT_OUTPUT_TOKEN_FLOOR
     return min(ceiling, max(1, BT_OUTPUT_TOKEN_FLOOR, budget))
 
+LOCAL_ALLOWED_IPV6 = local_allowed_ipv6(os.environ.get("BT_LOCAL_ALLOWED_IPV6", ""))
 LOCAL_BACKEND_URL = (
     os.environ.get("BT_LOCAL_URL")
     or os.environ.get("LOCAL_LLM_URL")
@@ -210,11 +212,13 @@ class _CustomEndpointDNSFailure(RuntimeError):
 
 
 _DNS_RESOLVER_SLOTS = _threading.BoundedSemaphore(2)
+_LOCAL_RESOLVER_SLOTS = _threading.BoundedSemaphore(8)
 
 
-def _bounded_getaddrinfo(hostname: str, port: int, *, budget: Optional[WorkBudget] = None):
+def _bounded_getaddrinfo(hostname: str, port: int, *, budget: Optional[WorkBudget] = None, local=False):
     try:
-        return bounded_getaddrinfo(hostname, port, budget=budget, resolver_slots=_DNS_RESOLVER_SLOTS)
+        return bounded_getaddrinfo(hostname, port, budget=budget,
+                                   resolver_slots=_LOCAL_RESOLVER_SLOTS if local else _DNS_RESOLVER_SLOTS)
     except ResolutionError as exc:
         raise _CustomEndpointDNSFailure(str(exc)) from exc
 
@@ -562,46 +566,59 @@ def provider_policy() -> dict[str, Optional[str]]:
     }
 
 
-def _warn_if_local_endpoint_is_public(provider: _Provider) -> None:
-    """Log when the "local" endpoint resolves only to public addresses.
+_LOCAL_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7",
+))
 
-    Locality drives the reader's privacy label and lets a local fallback run
-    without remote-fallback consent. This only warns: LAN hosts may have
-    global IPv6 addresses, and DNS may not be ready when the service starts.
-    """
-    parsed = urlsplit(provider.url)
-    hostname = parsed.hostname or ""
+
+def _approved_local_address(address) -> bool:
+    address = getattr(address, "ipv4_mapped", None) or address
+    return (any(address in network for network in _LOCAL_NETWORKS)
+            or str(address) == LOCAL_ALLOWED_IPV6)
+
+
+def _resolve_local_endpoint(endpoint: str, *, budget: Optional[WorkBudget] = None):
+    """Vet the complete answer set and return only numeric socket destinations."""
+    parsed = urlsplit(endpoint)
+    host = parsed.hostname or ""
+    if not host or "%" in host:
+        raise _CustomEndpointConfigurationError("BT_LOCAL_URL has an invalid host")
     try:
-        addresses = [ipaddress.ip_address(hostname)]
+        addresses = [ipaddress.ip_address(host)]
     except ValueError:
         try:
-            resolved = _bounded_getaddrinfo(
-                hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+            records = _bounded_getaddrinfo(
+                host, parsed.port or (443 if parsed.scheme == "https" else 80), budget=budget, local=True
             )
-            addresses = [ipaddress.ip_address(item[4][0]) for item in resolved]
+            addresses = [ipaddress.ip_address(item[4][0]) for item in records]
         except (_CustomEndpointDNSFailure, IndexError, TypeError, ValueError):
-            return
-    if addresses and all(address.is_global for address in addresses):
-        log.warning(
-            "BT_LOCAL_URL host %s resolves only to public addresses; the "
-            "reader still labels this provider local and uses it as a "
-            "fallback without remote consent",
-            hostname,
-        )
+            raise _CustomEndpointConfigurationError("BT_LOCAL_URL could not be verified") from None
+    if not addresses or not all(_approved_local_address(ip) for ip in addresses):
+        raise _CustomEndpointConfigurationError("BT_LOCAL_URL resolved outside the approved LAN")
+    return host, tuple(dict.fromkeys(str(ip) for ip in addresses))
+
+
+def _pin_provider_address(provider: _Provider, budget: WorkBudget) -> None:
+    if provider.locality == "local":
+        host, addresses = _resolve_local_endpoint(provider.url, budget=budget)
+    elif provider.name == CUSTOM_PROVIDER_ID:
+        _, host, addresses = _resolve_custom_endpoint(provider.url, budget=budget)
+    else:
+        return
+    _HTTP_CALL_CONTEXT.pinned_host = host
+    _HTTP_CALL_CONTEXT.pinned_addresses = addresses
 
 
 def initialize_provider_configuration() -> None:
-    """Resolve both provider roles during service startup, before requests."""
-    providers = [_get_primary(), _get_fallback()]
-    local_urls = set()
-    for provider in providers:
-        if (
-            provider is not None
-            and provider.locality == "local"
-            and provider.url not in local_urls
-        ):
-            local_urls.add(provider.url)
-            _warn_if_local_endpoint_is_public(provider)
+    """DNS may be late at startup. All sends check again and fail closed."""
+    checked = set()
+    for provider in (_get_primary(), _get_fallback()):
+        if provider is not None and provider.locality == "local" and provider.url not in checked:
+            checked.add(provider.url)
+            try:
+                _resolve_local_endpoint(provider.url)
+            except _CustomEndpointConfigurationError:
+                log.warning("BT_LOCAL_URL blocked until every address is approved for local translation")
 
 
 def _eligible_providers(*, allow_cloud_fallback: bool) -> list[_Provider]:
@@ -1251,18 +1268,13 @@ def _call_provider(p: _Provider, user_content: str, system_prompt: str,
             _acquire_upstream_slot(budget)
             try:
                 budget.reserve_attempt(user_content + system_prompt, max_tokens)
-                if p.name == CUSTOM_PROVIDER_ID:
-                    _endpoint, pinned_host, pinned_addresses = (
-                        _resolve_custom_endpoint(p.url, budget=budget)
-                    )
-                    _HTTP_CALL_CONTEXT.pinned_host = pinned_host
-                    _HTTP_CALL_CONTEXT.pinned_addresses = pinned_addresses
+                _pin_provider_address(p, budget)
                 try:
                     call_timeout = min(float(timeout), budget.remaining_seconds())
                     if call_timeout <= 0:
                         raise WorkBudgetExceeded("deadline")
                     _HTTP_CALL_CONTEXT.reuse_connection = (
-                        p.name != CUSTOM_PROVIDER_ID
+                        p.name != CUSTOM_PROVIDER_ID and p.locality != "local"
                     )
                     _record_provider_call("attempt")
                     attempt_recorded = True
@@ -1717,13 +1729,7 @@ def _call_provider_stream(
     if p.name != "gemini":
         payload["temperature"] = 0.3
 
-    if p.name == CUSTOM_PROVIDER_ID:
-        # Same per-attempt DNS vetting and address pinning as _call_provider.
-        _endpoint, pinned_host, pinned_addresses = _resolve_custom_endpoint(
-            p.url, budget=budget
-        )
-        _HTTP_CALL_CONTEXT.pinned_host = pinned_host
-        _HTTP_CALL_CONTEXT.pinned_addresses = pinned_addresses
+    _pin_provider_address(p, budget)
     try:
         resp = _provider_post(
             p.url,

@@ -313,6 +313,17 @@ class InstallConfigTests(unittest.TestCase):
             "BT_LOCAL_URL": "http://host.docker.internal:2819/v1/chat/completions",
         }
 
+    def test_exact_local_ipv6_grant_is_validated_scoped_and_fingerprinted(self):
+        base = InstallConfig.from_mapping(self.base, self.identity)
+        self.assertNotIn("BT_LOCAL_ALLOWED_IPV6", base.api_environment())
+        for address in ("1.1.1.1", "2a01::/16", "::1", "2002::1", "fe80::1%eth0", "invalid"):
+            with self.subTest(address=address), self.assertRaises(ConfigError):
+                InstallConfig.from_mapping(dict(self.base, BT_LOCAL_ALLOWED_IPV6=address), self.identity)
+        approved = InstallConfig.from_mapping(dict(self.base, BT_LOCAL_ALLOWED_IPV6="2a01:4f8::1"), self.identity)
+        self.assertEqual(approved.api_environment()["BT_LOCAL_ALLOWED_IPV6"], "2a01:4f8::1")
+        self.assertNotIn("BT_LOCAL_ALLOWED_IPV6", approved.proxy_environment())
+        self.assertNotEqual(base.public_contract(), approved.public_contract())
+
     def test_cwa_session_profile_derives_safe_runtime_contract(self):
         config = InstallConfig.from_mapping(self.base, self.identity)
         api = config.api_environment()

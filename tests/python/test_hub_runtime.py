@@ -121,6 +121,16 @@ class HubConfigTests(unittest.TestCase):
                 "BT_ENABLE_KAVITA": "false",
             })
 
+    def test_ipv6_lan_grant_is_validated_and_scoped_to_one_reader(self):
+        env = dual_reader_environment()
+        env["BT_KAVITA_LOCAL_ALLOWED_IPV6"] = "2a01:4f8::1"
+        cwa, kavita = HubConfig.from_environment(env).readers
+        self.assertNotIn("BT_LOCAL_ALLOWED_IPV6", cwa.environment)
+        self.assertEqual(kavita.environment["BT_LOCAL_ALLOWED_IPV6"], "2a01:4f8::1")
+        env["BT_KAVITA_LOCAL_ALLOWED_IPV6"] = "2a01:4f8::/32"
+        with self.assertRaises(HubConfigError):
+            HubConfig.from_environment(env)
+
     def test_dual_reader_contract_has_distinct_loopback_and_persistent_state(self):
         config = HubConfig.from_environment(dual_reader_environment())
 
