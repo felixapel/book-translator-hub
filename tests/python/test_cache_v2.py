@@ -257,6 +257,89 @@ class CacheV2Tests(unittest.TestCase):
             self.store.max_entries,
         )
 
+    def test_hit_flush_failure_never_fails_reads_and_recovers(self) -> None:
+        # A transient write failure during hit-counter flushing
+        # must not fail reads that already found a valid translation.
+        store = CacheStore(
+            Path(self.tmp.name) / "flush-failure-cache" / "translations.db",
+            ttl_days=30,
+            max_entries=1000,
+            hit_flush_threshold=3,
+            now=self.clock,
+        )
+        self.addCleanup(store.close)
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+
+        def deny_update(action, table, _column, _database, _trigger):
+            if action == sqlite3.SQLITE_UPDATE and table == "translations_v2":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(deny_update)
+        try:
+            with self.assertLogs("book-translator.cache", level="ERROR"):
+                for _ in range(100):
+                    self.assertEqual(
+                        store.get("hello", "English", "Spanish", scope()),
+                        "hola",
+                    )
+            # Counters stay bounded while flushing keeps failing: the cap
+            # is ten times the flush threshold.
+            self.assertEqual(store._pending_hits_total, 30)
+            self.assertEqual(
+                store.get_many(
+                    [("hello", "English", "Spanish", scope())],
+                    record_hit=True,
+                ),
+                ["hola"],
+            )
+            # An explicit flush stays visible instead of failing silently.
+            with self.assertRaises(sqlite3.Error):
+                store.stats()
+        finally:
+            conn.set_authorizer(None)
+
+        # Recovery persists exactly the buffered counts, once.
+        self.assertEqual(store.flush_hits(), 30)
+        for _ in range(3):
+            self.assertEqual(
+                store.get("hello", "English", "Spanish", scope()), "hola")
+        self.assertEqual(store.stats()["total_hits"], 33)
+        self.assertEqual(store.flush_hits(), 0)
+        self.assertEqual(store.stats()["total_hits"], 33)
+
+    def test_automatic_accounting_does_not_hide_integrity_failures(self):
+        store = self.store
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+        conn.execute("""CREATE TRIGGER reject_update BEFORE UPDATE ON translations_v2
+                        BEGIN SELECT RAISE(ABORT, 'constraint'); END""")
+        try:
+            for _ in range(99):
+                store.get("hello", "English", "Spanish", scope())
+            with self.assertRaises(sqlite3.IntegrityError):
+                store.get("hello", "English", "Spanish", scope())
+        finally:
+            conn.execute("DROP TRIGGER reject_update")
+        self.assertEqual(store.flush_hits(), 100)
+
+    def test_automatic_flush_backs_off_and_retries_without_losing_counts(self):
+        store = self.store
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+        conn.execute("PRAGMA query_only=ON")
+        with mock.patch("time.monotonic", return_value=42), self.assertLogs("book-translator.cache") as logs:
+            for _ in range(120):
+                self.assertEqual(store.get("hello", "English", "Spanish", scope()), "hola")
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(store._pending_hits_total, 120)
+        conn.execute("PRAGMA query_only=OFF")
+        with mock.patch("time.monotonic", return_value=44):
+            store.get("hello", "English", "Spanish", scope())
+        self.assertEqual(store._pending_hits_total, 0)
+        self.assertEqual(store.stats()["total_hits"], 121)
+
     def test_cache_hit_does_not_write_until_counters_are_flushed(self) -> None:
         self.store.put("hello", "English", "Spanish", "hola", scope())
         connection = self.store.connection()

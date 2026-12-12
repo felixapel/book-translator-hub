@@ -184,6 +184,70 @@ class ServerGroupCacheTests(unittest.TestCase):
                 self.assertEqual(result["translations"], ["De acuerdo.", "Vale."])
             provider.assert_called_once()
 
+    def test_cached_batch_survives_transient_hit_flush_failure(self):
+        # Over 100 cached batches with every hit-counter flush
+        # failing, batches stay deliverable with zero provider calls;
+        # counters remain bounded and flush exactly once on recovery.
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+
+        import cache as cache_mod
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = cache_mod.CacheStore(
+            Path(tmp.name) / "translations.db",
+            ttl_days=30,
+            max_entries=1000,
+            hit_flush_threshold=10,
+        )
+        self.addCleanup(store.close)
+        original_store = cache_mod._default_store
+        cache_mod._default_store = store
+        self.addCleanup(
+            lambda: setattr(cache_mod, "_default_store", original_store))
+
+        identity = translator.cache_lookup_backends()[0][0]
+        fresh = [translator.BatchTranslationItem(
+            value, identity, True, "direct")
+            for value in ("De acuerdo.", "Vale.")]
+        paragraphs = ["Okay.", "Okay."]
+
+        def deny_update(action, table, _column, _database, _trigger):
+            if action == sqlite3.SQLITE_UPDATE and table == "translations_v2":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn = store.connection()
+        with mock.patch.object(
+                server, "translate_batch", return_value=fresh) as provider:
+            result = server._translate_paragraphs(
+                paragraphs, "English", "Spanish", budget(), **self.namespace)
+            self.assertEqual(result["cached_count"], 0)
+
+            conn.set_authorizer(deny_update)
+            try:
+                for _ in range(120):
+                    result = server._translate_paragraphs(
+                        paragraphs, "English", "Spanish", budget(),
+                        **self.namespace)
+                    self.assertEqual(result["cached_count"], 2)
+                    self.assertEqual(result["cached"], [True, True])
+                    self.assertEqual(result["backends"], ["cache", "cache"])
+                    self.assertEqual(
+                        result["translations"], ["De acuerdo.", "Vale."])
+            finally:
+                conn.set_authorizer(None)
+            provider.assert_called_once()
+            # 240 hits observed; buffered counters cap at 10x threshold.
+            self.assertEqual(store._pending_hits_total, 100)
+            self.assertEqual(store.flush_hits(), 100)
+            result = server._translate_paragraphs(
+                paragraphs, "English", "Spanish", budget(), **self.namespace)
+            self.assertEqual(result["cached_count"], 2)
+            self.assertEqual(store.stats()["total_hits"], 102)
+
     def test_single_cache_cannot_substitute_for_contextual_group(self):
         single = translator.single_cache_contract("English", "Spanish")
         def read(entries, **kwargs):
