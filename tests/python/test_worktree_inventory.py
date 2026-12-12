@@ -87,6 +87,13 @@ class WorktreeInventoryTests(unittest.TestCase):
                 return worktree
         self.fail(f"no worktree for branch {name}")
 
+    def test_short_local_base_with_slash_remains_protected(self):
+        self.git(self.repo, 'branch', 'integration/qualification', 'HEAD')
+        for ref in ('integration/qualification', 'refs/heads/integration/qualification'):
+            result = build_inventory(self.repo, ref)
+            self.assertEqual(result['repository']['base_local_branch'], 'integration/qualification')
+            self.assertTrue(self.by_branch(result, 'integration/qualification')['protected'])
+
     def test_merged_unique_detached_locked_and_missing(self):
         feature_wt = self.add_worktree("wt feature", "unique-branch")
         detached_wt = self.add_worktree("wt-detached", "--detach", "HEAD")

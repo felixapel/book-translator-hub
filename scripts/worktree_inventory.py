@@ -170,8 +170,10 @@ def _branches(repo: Path) -> list[dict]:
 
 def _resolve_base(repo: Path, base: str | None) -> tuple[str | None, str | None, str]:
     if base:
-        ref = base if base.startswith("refs/") else base
-        tip = _optional(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        tip = _optional(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
+        symbolic = _optional(repo, "rev-parse", "--symbolic-full-name", "--verify", "--quiet",
+                             "--end-of-options", base)
+        ref = _decode(symbolic).strip() if symbolic else ""
         local = ref.removeprefix("refs/heads/") if ref.startswith("refs/heads/") else None
         return (tip.decode().strip() if tip else None), local, f"requested {base}"
     origin_head = _optional(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
@@ -179,7 +181,7 @@ def _resolve_base(repo: Path, base: str | None) -> tuple[str | None, str | None,
     if origin_head:
         target = _decode(origin_head).strip()
         local = target.removeprefix("refs/remotes/origin/")
-        candidates.append((target, local if local and "/" not in local else None))
+        candidates.append((target, local or None))
     candidates.extend([("refs/heads/main", "main"), ("refs/heads/master", "master")])
     for ref, local in candidates:
         tip = _optional(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
@@ -237,6 +239,8 @@ def build_inventory(repo: Path, base: str | None = None) -> dict:
         branch["protected"] = branch["name"] in protected_names
         if base_tip is not None:
             ancestor = _git(repo, "merge-base", "--is-ancestor", branch["tip"], base_tip)
+            if ancestor.returncode not in (0, 1):
+                raise InventoryError("cannot establish branch ancestry")
             branch["merged_into_base"] = ancestor.returncode == 0
             branch["unique_vs_base"] = not branch["merged_into_base"]
     for worktree in worktrees:
@@ -357,4 +361,8 @@ def main(argv: list[str] | None = None, stdout=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except BrokenPipeError:
+        sys.stdout.close()
+        raise SystemExit(0) from None
