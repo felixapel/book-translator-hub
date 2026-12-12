@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -43,6 +44,7 @@ from btctl_hub import (
 )
 from tests.python.test_btctl_compose import values as split_values
 from scripts.engine_smoke_tools import topology_journal_check
+from tests.python.install_faults import interrupt_publication
 
 
 IDENTITY = ReleaseIdentity(
@@ -380,7 +382,8 @@ class HubBtctlTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigError, "unsupported"):
                 HubInstallConfig.from_mapping(values, IDENTITY)
 
-    def test_compose_install_builds_one_hub_and_commits_verified_state(self):
+    @staticmethod
+    def _hub_docker():
         class Docker:
             def __init__(self):
                 self.image = None
@@ -420,10 +423,13 @@ class HubBtctlTests(unittest.TestCase):
                 self.calls.append("data")
                 path.chmod(0o700)
                 self.calls.append(("data-readers", tuple(readers)))
+                self.keys = {reader: path / reader / "reader_session_key" for reader in readers}
+                for key in self.keys.values():
+                    key.parent.mkdir(mode=0o700, exist_ok=True)
 
             def inspect_hub_data_credentials(self, _image, _path, readers):
                 self.calls.append("inspect-credentials")
-                return {reader: False for reader in readers}
+                return {reader: self.keys[reader].is_file() for reader in readers}
 
             def compose_validate(self, document, _project):
                 self.calls.append("validate")
@@ -434,6 +440,10 @@ class HubBtctlTests(unittest.TestCase):
                 service = self.document["services"]["hub"]
                 for reader in ("cwa", "kavita"):
                     (Path(service["volumes"][0]["source"]) / reader).mkdir(exist_ok=True)
+                for key in self.keys.values():
+                    if not key.exists():
+                        key.write_bytes(b"s" * 32)
+                        key.chmod(0o600)
                 environment = {}
                 env_path = Path(service["env_file"][0]["path"])
                 for line in env_path.read_text(encoding="utf-8").splitlines():
@@ -478,6 +488,21 @@ class HubBtctlTests(unittest.TestCase):
                     },
                 }
 
+            def create_hub_container(self, spec):
+                self.document = {"services": {"hub": {
+                    "env_file": [{"path": str(spec.env_file)}],
+                    "labels": spec.labels,
+                    "volumes": [{"source": str(spec.data_dir)}],
+                    "tmpfs": ["/tmp:rw,noexec,nosuid,size=128m,uid=101,gid=102,mode=700"],
+                }}}
+                self.compose_up(None, None)
+
+            def connect_network(self, network, name):
+                self.calls.append(("connect", network, name))
+
+            def start_container(self, name):
+                self.calls.append(("start", name))
+
             def wait_healthy(self, names, _timeout):
                 self.calls.append(("healthy", tuple(names)))
 
@@ -494,13 +519,72 @@ class HubBtctlTests(unittest.TestCase):
                 self.calls.append("down")
                 self.hub = None
 
-            def remove_hub_data_credentials(self, _image, _path, _readers):
-                self.calls.append("remove-credentials")
+            def remove_container(self, _name):
+                self.calls.append("down")
+                self.hub = None
 
+            def remove_hub_data_credentials(self, _image, _path, readers):
+                self.calls.append("remove-credentials")
+                for reader in readers:
+                    self.keys[reader].unlink()
+
+            def verify_hub_data_directory(self, _image, _path, readers):
+                self.calls.append("verify-data")
+                if not all(self.keys[reader].is_file() for reader in readers):
+                    raise InstallError("missing test session key")
+
+        return Docker()
+
+    def test_hub_pending_publication_preserves_runtime_until_verified_retry(self):
+        profiles = ("compose-existing", "unraid")
+        for profile, phase in product(profiles, ("replace", "fsync", "readback")):
+            with self.subTest(profile=profile, phase=phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                values = {**hub_values(root), "BT_INSTALL_PROFILE": profile}
+                config = HubInstallConfig.from_mapping(values, IDENTITY)
+                plan = HubPlan.from_config(config)
+                docker = self._hub_docker()
+                installer = HubInstaller(docker)
+                store = HubStateStore(Path(config.state_dir))
+                attempt = InstallAttemptStore(store.state_dir)
+                with interrupt_publication(store, phase), self.assertRaisesRegex(
+                    InstallError, "doctor"
+                ):
+                    installer.install(config, plan, root)
+                state = store.load()
+                self.assertEqual(attempt.load()["status"], "starting")
+                self.assertEqual(attempt.load()["install_id"], state.install_id)
+                self.assertEqual(docker.hub["Id"], state.resources["hub"]["id"])
+                self.assertNotIn("down", docker.calls)
+                self.assertNotIn("remove-credentials", docker.calls)
+                report = HubDoctor(docker).run(config, plan)
+                self.assertTrue(report.ok, report.checks)
+                self.assertTrue(attempt.path.exists())
+                docker.calls.clear()
+                state.resources["hub"]["id"] = ""
+                store.save(state)
+                self.assertFalse(HubDoctor(docker).run(config, plan).ok)
+                state.resources["hub"]["id"] = docker.hub["Id"]
+                store.save(state)
+                docker.hub["Id"] = "foreign-container"
+                with self.assertRaises(InstallError):
+                    installer.install(config, plan, root)
+                with self.assertRaisesRegex(InstallError, "identity"):
+                    HubUninstaller(docker).uninstall(config, plan)
+                self.assertTrue(attempt.path.exists())
+                docker.hub["Id"] = state.resources["hub"]["id"]
+                self.assertEqual(installer.install(config, plan, root), state)
+                self.assertFalse(attempt.path.exists())
+                for key in docker.keys.values():
+                    self.assertEqual(key.read_bytes(), b"s" * 32)
+                self.assertFalse({"build", "up", "down", "data", "remove-credentials"}
+                                 .intersection(docker.calls))
+
+    def test_compose_install_builds_one_hub_and_commits_verified_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
-            docker = Docker()
+            docker = self._hub_docker()
             state = HubInstaller(docker).install(
                 config,
                 HubPlan.from_config(config),
@@ -1575,6 +1659,51 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(resumed, installed)
             self.assertEqual(migration._load_journal(config)["status"], "committed")
             self.assertFalse([call for call in docker.calls if call[0] == "start"])
+
+    def test_pending_hub_publication_keeps_migration_sources_stopped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+            plan = HubPlan.from_config(config)
+            sources = TopologyDocker()
+            paths = [split_source(root, reader, sources) for reader in ("cwa", "kavita")]
+            docker = self._hub_docker()
+            inspect_hub = docker.inspect_container
+            docker.inspect_container = lambda name: sources.inspect_container(name) or inspect_hub(name)
+            docker.stop_container = sources.stop_container
+            docker.start_container = sources.start_container
+            migration = HubTopologyMigration(docker)
+            store = HubStateStore(Path(config.state_dir))
+            with interrupt_publication(store, "replace"), self.assertRaisesRegex(
+                InstallError, "doctor"
+            ):
+                migration.migrate(config, plan, root, paths)
+            self.assertEqual(migration._load_journal(config)["status"], "copying")
+            self.assertTrue(all(c["State"]["Status"] == "exited" for c in sources.containers.values()))
+            self.assertTrue(InstallAttemptStore(store.state_dir).path.exists())
+            self.assertEqual(migration.migrate(config, plan, root, paths), store.load())
+            self.assertEqual(migration._load_journal(config)["status"], "committed")
+            self.assertFalse(InstallAttemptStore(store.state_dir).path.exists())
+            self.assertFalse([call for call in sources.calls if call[0] == "start"])
+            self.assertEqual(docker.calls.count("up"), 1)
+
+            original_save = HubStateStore.save
+
+            def interrupt_rollback(instance, state):
+                if state.status == "rolled_back":
+                    with interrupt_publication(instance, "replace"):
+                        return original_save(instance, state)
+                return original_save(instance, state)
+
+            with mock.patch.object(HubStateStore, "save", interrupt_rollback), \
+                    self.assertRaises((ConfigError, OSError)):
+                migration.rollback(config, plan)
+            self.assertEqual(store.load().status, "rolled_back")
+            self.assertEqual(migration._load_journal(config)["status"], "committed")
+            self.assertEqual(migration.rollback(config, plan).status, "rolled_back")
+            self.assertEqual(migration._load_journal(config)["status"], "rolled_back")
+            self.assertEqual(docker.calls.count("down"), 1)
+            self.assertEqual(docker.calls.count("remove-credentials"), 1)
 
     def test_topology_migration_fails_closed_when_partial_hub_survives(self):
         with tempfile.TemporaryDirectory() as directory:

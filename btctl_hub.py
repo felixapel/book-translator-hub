@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
 from btctl_engine import (
-    archive_stale_engine_journal,
     cross_major_refusal,
     journal_records_v2_origin,
     journal_records_v2_origin_for_install,
@@ -27,7 +26,11 @@ from btctl_engine import (
 )
 
 from btctl_compose import (
+    InstallCommitPending,
     InstallError,
+    _publish_install,
+    _reconcile_install,
+    _committed_attempt,
     _bounded_error,
     _cleaned_attempt_matches,
     _container_networks,
@@ -54,6 +57,7 @@ from btctl_core import (
     stable_engine_for_version,
     StateStore,
     _absolute_dir,
+    _write_deployment_state,
     _require_disjoint_directories,
     ensure_directory_durable,
     paths_overlap,
@@ -418,27 +422,7 @@ class HubStateStore:
         validate_state_directory_destination(
             self.state_dir, self.path, allowed_files=HUB_STATE_ALLOWED_FILES
         )
-        ensure_directory_durable(self.state_dir)
-        descriptor, temporary = tempfile.mkstemp(prefix=".state.json.", dir=self.state_dir)
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(state.to_dict(), handle, sort_keys=True, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temporary, 0o600)
-            os.replace(temporary, self.path)
-            directory = os.open(self.state_dir, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        except BaseException:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-            raise
+        _write_deployment_state(self.path, state.to_dict(), lambda: self.load() == state)
 
     def load(self) -> HubState:
         try:
@@ -450,6 +434,8 @@ class HubStateStore:
             raise ConfigError("hub state is invalid JSON") from exc
 
     def archive(self, state: HubState) -> Path:
+        if self.load() != state:
+            raise ConfigError("hub state changed before it could be archived")
         if state.status not in {"uninstalled", "rolled_back"}:
             raise ConfigError("only completed hub state can be archived")
         history = self.state_dir / "history"
@@ -689,10 +675,16 @@ class HubInstaller:
         *,
         require_healthy: bool,
         expected_image_id: str = "",
+        expected_container_id: str | None = None,
     ) -> dict:
         container = self.docker.inspect_container(config.install_name)
         if container is None:
             raise InstallError("hub container is missing")
+        container_id = container.get("Id")
+        if not isinstance(container_id, str) or not container_id or (
+            expected_container_id is not None and container_id != expected_container_id
+        ):
+            raise InstallError("hub container identity does not match")
         labels = container.get("Config", {}).get("Labels", {})
         if any(labels.get(key) != value for key, value in _labels(config, install_id).items()):
             raise InstallError("hub container ownership labels do not match")
@@ -894,6 +886,14 @@ class HubInstaller:
                 self.docker.connect_network(network, config.install_name)
         self.docker.start_container(config.install_name)
 
+
+    def _resume_install(self, config: HubInstallConfig, plan: HubPlan) -> HubState | None:
+        directory = Path(config.state_dir)
+        return _reconcile_install(
+            HubStateStore(directory), InstallAttemptStore(directory), plan,
+            lambda: HubDoctor(self.docker).run(config, plan).ok,
+        )
+
     def install(
         self,
         config: HubInstallConfig,
@@ -912,6 +912,9 @@ class HubInstaller:
                     allow_existing_data=allow_existing_data,
                     _operation_locked=True,
                 )
+        recovered = self._resume_install(config, plan)
+        if recovered is not None:
+            return recovered
         attempt_store = InstallAttemptStore(
             Path(config.state_dir),
             additional_allowed_files=frozenset(
@@ -951,7 +954,6 @@ class HubInstaller:
         image_id = ""
         data_dir = Path(config.data_dir)
         started = False
-        state_committed = False
         session_keys_preexisting: dict[str, bool] = {}
         compose_path = state_dir / "deployment.hub.compose.json"
         environment_path = state_dir / "hub.env"
@@ -1012,29 +1014,18 @@ class HubInstaller:
                 expected_image_id=image_id,
             )
             resources = copy.deepcopy(plan.resources)
-            resources["hub"]["id"] = container.get("Id", "")
+            resources["hub"]["id"] = container["Id"]
             resources["hub"]["image_id"] = image_id
             state = replace(
                 HubState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = HubStateStore(state_dir)
-            if prior_state is not None:
-                state_store.archive(prior_state)
-            try:
-                archive_stale_engine_journal(config, install_id)
-            except ConfigError as exc:
-                raise InstallError(str(exc)) from exc
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                HubStateStore(state_dir), state, prior_state, attempt_store, config
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "hub runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
             # A build or preparation failure cannot certify runtime cleanup.
             # Keep existing completed retry evidence exactly as the split
@@ -1158,6 +1149,9 @@ class HubDoctor:
 
         if not check("state", state_check):
             return HubDoctorReport(False, checks)
+        attempts = InstallAttemptStore(Path(config.state_dir))
+        if attempts.path.exists() or attempts.path.is_symlink():
+            check("install-attempt", lambda: _committed_attempt(attempts, holder["state"], plan))
         installer = HubInstaller(self.docker)
         check("docker", self.docker.require_available)
         check("external-readers", lambda: installer._verify_readers(config))
@@ -1171,6 +1165,9 @@ class HubDoctor:
                 config,
                 holder["state"].install_id,
                 require_healthy=True,
+                expected_container_id=str(
+                    holder["state"].resources.get("hub", {}).get("id", "")
+                ),
                 expected_image_id=recorded_image_id,
             )
 
@@ -1296,40 +1293,8 @@ class HubUninstaller:
             raise InstallError("hub deployment is not active")
         if state.config_fingerprint != plan.config_fingerprint:
             raise InstallError("hub state does not match this plan")
-        attempt_store = InstallAttemptStore(
-            Path(config.state_dir),
-            additional_allowed_files=frozenset(
-                {
-                    "deployment.hub.compose.json",
-                    "hub.env",
-                    "topology-migration.json",
-                }
-            ),
-        )
-        committed_attempt = False
-        if attempt_store.path.exists():
-            try:
-                attempt = attempt_store.load()
-            except ConfigError as exc:
-                raise InstallError(
-                    "hub install attempt could not be reconciled"
-                ) from exc
-            committed_attempt = (
-                attempt.get("status") == "starting"
-                and attempt.get("install_id") == state.install_id
-                and attempt.get("version") == state.version
-                and attempt.get("revision") == state.revision
-                and attempt.get("image") == state.image
-                and attempt.get("config_fingerprint")
-                == state.config_fingerprint
-                and attempt.get("install_profile") == state.install_profile
-                and attempt.get("resources") == plan.resources
-                and attempt.get("cleanup_errors") == []
-            )
-            if not committed_attempt:
-                raise InstallError(
-                    "hub install attempt does not match committed state"
-                )
+        attempt_store = InstallAttemptStore(store.state_dir)
+        committed_attempt = _committed_attempt(attempt_store, state, plan)
         if state.status == "uninstalled":
             if committed_attempt:
                 try:
@@ -1345,6 +1310,7 @@ class HubUninstaller:
                 config,
                 state.install_id,
                 require_healthy=False,
+                expected_container_id=str(state.resources.get("hub", {}).get("id", "")),
                 expected_image_id=expected_image_id,
             )
         current = state
@@ -1820,14 +1786,20 @@ class HubTopologyMigration:
                     recovered.status in _ACTIVE_STATES
                     and recovered.config_fingerprint == plan.config_fingerprint
                 ):
-                    HubInstaller(self.docker)._verify_hub(
-                        config,
-                        recovered.install_id,
-                        require_healthy=True,
-                        expected_image_id=str(
-                            recovered.resources.get("hub", {}).get("image_id", "")
-                        ),
-                    )
+                    installer = HubInstaller(self.docker)
+                    pending = installer._resume_install(config, plan)
+                    if pending is None:
+                        installer._verify_hub(
+                            config,
+                            recovered.install_id,
+                            require_healthy=True,
+                            expected_container_id=str(recovered.resources.get("hub", {}).get("id", "")),
+                            expected_image_id=str(
+                                recovered.resources.get("hub", {}).get("image_id", "")
+                            ),
+                        )
+                    elif pending != recovered:
+                        raise InstallError("hub state changed during migration recovery")
                     journal["status"] = "committed"
                     journal["hub_install_id"] = recovered.install_id
                     self._save_journal(config, journal)
@@ -1866,6 +1838,10 @@ class HubTopologyMigration:
                     allow_existing_data=True,
                     _operation_locked=True,
                 )
+            except InstallCommitPending:
+                # A published hub may be serving writes. Preserve the copy
+                # journal and never restart the split writers on this path.
+                raise
             except BaseException as exc:
                 cleanup_failed = False
                 if installed_state is not None:
