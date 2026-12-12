@@ -51,11 +51,11 @@ async function assertReaderAccess(page) {
     expect(result.status).toBe(200);
     expect(result.body).toHaveProperty('generation');
     for (const route of ['metrics', 'stats']) {
-        const denied = await page.evaluate(async path => {
-            const response = await fetch('/bt-api/' + path, { credentials: 'same-origin' });
-            return [response.status, response.headers.get('cache-control')];
-        }, route);
-        expect(denied).toEqual([401, 'no-store']);
+        // APIRequestContext shares the authenticated browser's proof. An
+        // intentional HTTP 401 must not count as a browser console error.
+        const denied = await page.context().request.get(origin + '/bt-api/' + route);
+        expect(denied.status()).toBe(401);
+        expect(denied.headers()['cache-control']).toBe('no-store');
     }
 }
 
