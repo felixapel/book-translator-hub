@@ -8,6 +8,15 @@
   manually rerun Actions to bypass a failed gate.
 - Keep one canonical checkout. Use short-lived branches/worktrees for one pull
   request and remove them after merge.
+- Before any branch or worktree cleanup, run the read-only inventory
+  `python3 scripts/worktree_inventory.py --repo <checkout> [--json]`. It
+  reports merged/unique, dirty, checked-out, locked, detached, missing and
+  protected state from machine-readable git output without writing to the
+  repository or naming untracked files. Git records no owner, so entries
+  with unknown ownership carry no cleanup recommendation; removal always
+  needs separate explicit authorization from the owner. The report's
+  release-checkout cleanliness covers only the primary worktree and is
+  independent of every other worktree.
 - Preserve the public root entrypoints `btctl`, `install_unraid.sh`,
   `.env.example`, `Dockerfile*`, `docker-compose.yml` and `VERSION`.
 
