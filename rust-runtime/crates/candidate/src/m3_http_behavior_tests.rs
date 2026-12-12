@@ -211,6 +211,14 @@ struct Fixture {
 
 impl Fixture {
     async fn new(translator: Translator, stream_total: Option<Duration>) -> Self {
+        Self::with_rate(translator, stream_total, 300).await
+    }
+
+    async fn with_rate(
+        translator: Translator,
+        stream_total: Option<Duration>,
+        rate: usize,
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("bth-m3-route-{}", Uuid::new_v4()));
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -220,7 +228,8 @@ impl Fixture {
             .await
             .unwrap();
         let storage = worker.handle();
-        let config = Config::parse(&environment(&[("BT_API_TOKEN", TOKEN)])).unwrap();
+        let mut config = Config::parse(&environment(&[("BT_API_TOKEN", TOKEN)])).unwrap();
+        config.api_rate = rate;
         let policy = M2Policy {
             store: StoreOptions::default(),
             metadata: MetadataLimits::default(),
@@ -834,5 +843,26 @@ async fn failed_batch_segment_reports_unknown_backend() {
     assert_eq!(body["backends"][0], "unknown");
     assert_eq!(body["error_codes"][0], "provider_unavailable");
     assert_eq!(body["cached"][0], false);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn shared_api_contract_checks_admission_and_json_types() {
+    let cases: Vec<(String, Value, u16)> =
+        serde_json::from_str(include_str!("../../../../tests/api-contract.json")).unwrap();
+    let provider = serve(|_| async { Reply::Drop }).await;
+    let fixture =
+        Fixture::with_rate(translator(provider.port, None, &[]), None, cases.len() - 1).await;
+    for (path, mut body, status) in cases {
+        if body["text"] == "<oversized>" {
+            body["text"] = json!("x".repeat(8001));
+        }
+        let (actual, reply) = fixture.json("POST", &path, Some(body)).await;
+        assert_eq!(actual.as_u16(), status, "{path} {reply}");
+        if status >= 400 {
+            assert!(reply["error"].is_string());
+        }
+    }
+    assert!(provider.requests().is_empty());
     fixture.finish().await;
 }

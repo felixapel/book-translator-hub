@@ -328,8 +328,10 @@ def _stale_provider_policy(data: dict) -> bool:
     if (
         not isinstance(policy, dict)
         or set(policy) != {"primary", "fallback", "generation"}
-        or policy.get("primary") not in {"local", "remote"}
-        or policy.get("fallback") not in {None, "local", "remote"}
+        or not isinstance(policy.get("primary"), str)
+        or policy["primary"] not in {"local", "remote"}
+        or (policy["fallback"] is not None and not isinstance(policy["fallback"], str))
+        or policy["fallback"] not in {None, "local", "remote"}
         or not isinstance(policy.get("generation"), str)
         or len(policy.get("generation")) != 32
     ):

@@ -219,9 +219,7 @@ fn rating(value: &Value) -> Option<i64> {
     match value {
         Value::String(s) if s == "up" => Some(1),
         Value::String(s) if s == "down" => Some(-1),
-        Value::Bool(true) => Some(1), // Python equality with +1 is part of frozen v2.
-        Value::Number(n) if n.as_f64() == Some(1.0) => Some(1),
-        Value::Number(n) if n.as_f64() == Some(-1.0) => Some(-1),
+        Value::Number(n) => n.as_i64().filter(|v| matches!(v, 1 | -1)),
         _ => None,
     }
 }
@@ -477,13 +475,13 @@ mod tests {
     };
 
     #[test]
-    fn rating_matches_frozen_python_equality() {
+    fn rating_requires_integer_or_named_vote() {
         let cases = [
-            (json!(true), Some(1)),
+            (json!(true), None),
             (json!(1), Some(1)),
-            (json!(1.0), Some(1)),
+            (json!(1.0), None),
             (json!(-1), Some(-1)),
-            (json!(-1.0), Some(-1)),
+            (json!(-1.0), None),
             (json!("up"), Some(1)),
             (json!("down"), Some(-1)),
             (json!(false), None),

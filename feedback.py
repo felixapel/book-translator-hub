@@ -57,7 +57,7 @@ def _normalize_key(value: str) -> str:
 
 
 def _normalize_rating(value: object) -> int:
-    if value == RATING_UP or value == RATING_DOWN:
+    if type(value) is int and value in (RATING_UP, RATING_DOWN):
         return int(value)
     if value == "up":
         return RATING_UP
