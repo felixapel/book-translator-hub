@@ -247,6 +247,12 @@ class SupplyChainContractTests(unittest.TestCase):
         # Runtime image must not retain packaging tooling after install (Trivy).
         self.assertIn("pip uninstall -y setuptools wheel pip", dockerfile)
 
+    def test_supported_gunicorn_maintenance_line(self):
+        source = (ROOT / "requirements/requirements.in").read_text()
+        lock = (ROOT / "requirements/requirements.txt").read_text()
+        self.assertIn("gunicorn>=27.0.1,<28", source.splitlines())
+        self.assertRegex(lock, r"(?m)^gunicorn==27\.\d+\.\d+ ")
+
     def test_python_lock_files_pin_and_hash_every_dependency(self):
         for name in (
             "requirements.txt",

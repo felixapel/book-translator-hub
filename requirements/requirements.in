@@ -1,7 +1,7 @@
 # Runtime dependency intent. Regenerate requirements.txt after review with
 # pip-compile 7.5.3; production installs only the pinned, hashed lock.
 flask>=3.0,<4.0
-gunicorn>=21.2,<23.0
+gunicorn>=27.0.1,<28
 requests>=2.31.0,<3.0
 # translator.py imports urllib3 directly for the absolute-deadline transport.
 urllib3>=2.0,<3.0
