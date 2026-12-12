@@ -156,11 +156,30 @@ uses a controlled immediate edge and real native exchange/translation routes
 for strong-session, navigation and fresh-session evidence. Install the same
 locked npm dependencies and Chromium before running it. Its test-only reader
 DOM is separate from physical stock-reader acceptance.
-The dedicated Gitea Docker host must have Chromium OS libraries provisioned;
+The disposable Gitea Docker VM must have Chromium OS libraries provisioned;
 without noninteractive sudo, its job downloads only the locked headless browser.
 The required browser launch fails if those libraries are missing. Containerized
 frontend jobs retain dependency installation; Docker jobs also install those
 dependencies when running as root or with existing noninteractive sudo.
+
+## Docker runner eligibility
+
+GitHub CI uses GitHub-hosted Linux. On Gitea, bind ordinary jobs to sandboxed
+`ubuntu-latest` workers without a Docker socket. Register `bt-pr-docker-ephemeral`
+for CI and `bt-tag-docker-ephemeral` for preflight-approved tags. Each worker
+gets one fresh VM and its own daemon, with no shared writable caches, host
+mounts, management credentials, cloud metadata or access to private services.
+Allow only the required forge, registry and dependency endpoints. Remove the VM
+and its disks outside the job after success, failure, cancellation or timeout.
+
+Labels do not authorize a workflow. Before enabling PRs, remove repository
+eligibility for every shared or privileged runner at all registration scopes.
+Enforce read-only repository tokens and no secrets at the forge even when a
+workflow requests more. Protect release-only workers from PR selection or
+keep them equally isolated. Test a disposable PR with an ineligible label,
+verify it never starts, then verify the approved label completes all smoke
+checks and a failed job leaves no reusable worker. Keep the Docker context
+required on protected branches. An unavailable worker must block the gate.
 
 ## Updating Dependency Locks
 

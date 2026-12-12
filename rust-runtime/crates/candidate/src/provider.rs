@@ -8,7 +8,7 @@ use crate::{
     transport::{Endpoint, Scheme},
 };
 use serde_json::{Map, Value, json};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 pub const CUSTOM_PROVIDER_ID: &str = "openai-compatible";
 const DEFAULT_LOCAL_URL: &str = "http://localhost:1234/v1/chat/completions";

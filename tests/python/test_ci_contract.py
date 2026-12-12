@@ -5,6 +5,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -151,7 +152,7 @@ class CIContractTests(unittest.TestCase):
     def test_docker_gate_cannot_report_success_when_docker_is_missing(self):
         workflows = {
             GITHUB_CI: "ubuntu-latest",
-            GITEA_CI: "weebdb-docker",
+            GITEA_CI: "bt-pr-docker-ephemeral",
         }
         for path, runner in workflows.items():
             workflow = path.read_text()
@@ -163,7 +164,7 @@ class CIContractTests(unittest.TestCase):
                 rf"(?m)^  docker-smoke:\n    runs-on: {runner}$",
             )
             self.assertRegex(workflow, r"(?m)^\s*run: docker version\s*$")
-            self.assertRegex(workflow, r"(?m)^\s*run: docker build ")
+            self.assertRegex(workflow, r"(?m)^\s*docker build ")
 
     def test_frozen_reference_and_rust_candidate_jobs_keep_required_gates(self):
         expected_blocks = {
@@ -286,7 +287,7 @@ class CIContractTests(unittest.TestCase):
         )
         for workflow in (GITHUB_CI, GITEA_CI):
             job = workflow.read_text().split('\n  docker-smoke:\n', 1)[1]
-            positions = [job.index(f'run: {step}') for step in steps]
+            positions = [job.index(f'\n          {step}\n') for step in steps]
             self.assertEqual(positions, sorted(positions))
 
     def test_docker_smoke_runs_the_differential_gate_on_the_pinned_reference(self):
@@ -308,7 +309,7 @@ class CIContractTests(unittest.TestCase):
                 )
                 self.assertLess(
                     job.index(header),
-                    job.index("      - name: Build image\n"),
+                    job.index("      - name: Build and verify disposable image\n"),
                 )
                 block = header + job.split(header, 1)[1].split("\n      - ", 1)[0]
                 blocks.append(block)
@@ -467,40 +468,18 @@ class CIContractTests(unittest.TestCase):
         self.assertNotIn("docker build -t bt-audit:ci", self.workflow)
 
     def test_engine_switch_rehearsals_run_between_the_rust_gates_and_cleanup(self):
-        steps = (
-            ("Exercise the Rust image bt-admin commands", None),
-            (
-                "Rehearse the split engine switch and rollback",
-                './scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"',
-            ),
-            (
-                "Rehearse the hub engine switch and rollback",
-                './scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"',
-            ),
-            (
-                "Rehearse the Community Applications digest rollback",
-                './scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"',
-            ),
-            ("Remove the run-scoped Rust smoke image", None),
-        )
+        expected = [
+            'FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"',
+            './scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"',
+            './scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"',
+            './scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"',
+        ]
         for workflow in (GITHUB_CI, GITEA_CI):
             with self.subTest(workflow=workflow):
-                text = workflow.read_text()
-                positions = []
-                for name, command in steps:
-                    header = f"      - name: {name}\n"
-                    self.assertEqual(text.count(header), 1, name)
-                    position = text.index(header)
-                    positions.append(position)
-                    if command is not None:
-                        self.assertTrue(
-                            text[position:].split("\n", 2)[1].strip() == f"run: {command}",
-                            name,
-                        )
-                self.assertEqual(positions, sorted(positions))
-                # No other step may slip between the rehearsals and the cleanup.
-                between = text[positions[0]:positions[-1]]
-                self.assertEqual(between.count("      - name:"), len(steps) - 1)
+                lines = [line.strip() for line in workflow.read_text().splitlines() if line.strip()]
+                self.assertEqual(lines[-4:], expected)
+                for command in expected:
+                    self.assertEqual(lines.count(command), 1)
 
     def test_docker_names_are_isolated_across_repositories(self):
         def derive(repository, run_id="4242", run_attempt="1"):
@@ -551,21 +530,67 @@ class CIContractTests(unittest.TestCase):
             long_identifiers["SMOKE_PREFIX"], r"^bt-ci-[0-9a-f]{20}$")
         self.assertLessEqual(len(long_identifiers["SMOKE_PREFIX"]), 49)
 
-    def test_self_hosted_smoke_image_is_removed_after_passing_runs(self):
-        # The weebdb-docker runner shares one Docker daemon across runs, so a
-        # run-scoped bt-audit image must not outlive a passing job. Workflows
-        # stay free of conditionals; failed runs rely on host-side pruning.
-        cleanup_step = (
-            "      - name: Remove the run-scoped smoke image\n"
-        )
+    def test_all_ci_checkouts_are_read_only_and_credentials_do_not_persist(self):
         for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
-            with self.subTest(workflow=workflow):
-                text = workflow.read_text()
-                self.assertEqual(text.count(cleanup_step), 1)
-                step = text.split(cleanup_step, 1)[1]
-                self.assertNotIn("      - name:", step)
-                self.assertNotRegex(step, CONDITIONAL_KEY_RE)
-                self.assertIn('run: docker image rm "$SMOKE_IMAGE" || true\n', step)
+            source = workflow.read_text()
+            self.assertIn("permissions:\n  contents: read", source)
+            self.assertNotIn(": write", source)
+            self.assertNotIn("weebdb-docker", source)
+            for checkout in source.split("actions/checkout@")[1:]:
+                self.assertIn("persist-credentials: false", checkout.split("\n      - ", 1)[0])
+            # Detect both forge expression syntaxes without treating a
+            # hyphenated script filename as a secret context.
+            self.assertNotRegex(source, r"(?i)(?<![\w-])secrets\s*(?:\.|\[)")
+
+    def test_single_docker_gate_cleans_up_on_success_and_failure(self):
+        gates = []
+        for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
+            text = workflow.read_text().split("  docker-smoke:\n", 1)[1]
+            gates.append(textwrap.dedent(text.split("      - name: Build and verify disposable image\n")[1].split("        run: |\n")[1]))
+        self.assertEqual(gates[0], gates[1])
+        self.assertEqual(gates[0].splitlines()[2:11], gates[2].splitlines()[2:11])
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "scripts").mkdir()
+
+            def stub(path):
+                path.write_text('#!/bin/sh\necho "$(basename "$0") $*" >> calls\n'
+                                'if [ "$(basename "$0")" = "$FAIL" ]; then exit 29; fi\n')
+                path.chmod(0o700)
+
+            (root / "VERSION").write_text("2.5.3")
+            stub(root / "docker")
+            docker = root / "docker"
+            docker.write_text(docker.read_text() + (
+                'case "$*" in\n'
+                '  *io.book-translator.engine*) echo rust;;\n'
+                '  *image.version*) echo 2.5.3;;\n'
+                '  *image.revision*) echo "$RELEASE_SHA";;\n'
+                'esac\n'
+            ))
+            for gate, release in ((gates[0], False), (gates[2], True)):
+                scripts = [word for word in gate.split() if word.startswith("./scripts/")]
+                self.assertEqual(len(scripts), 17)
+                for script in scripts:
+                    stub(root / script)
+                for failure in ("", "docker", *(Path(script).name for script in scripts)):
+                    with self.subTest(failure=failure, release=release):
+                        (root / "calls").write_text("")
+                        status = subprocess.run(
+                            ["sh", "-c", gate], cwd=work, env=dict(
+                                os.environ, PATH=work + ":" + os.environ["PATH"],
+                                SMOKE_IMAGE="bt-audit:test", SMOKE_PREFIX="test", FAIL=failure,
+                                GITHUB_SHA="a" * 40, RELEASE_SHA="a" * 40, RELEASE_TAG="v2.5.3",
+                            )
+                        ).returncode
+                        calls = (root / "calls").read_text().splitlines()
+                        self.assertEqual(status, 29 if failure else 0)
+                        self.assertEqual(calls[-1], "docker image rm bt-audit:test"
+                                         + " bt-audit:test-rust")
+                        if not failure:
+                            self.assertEqual(len(calls), 23 if release else 20)
+                        else:
+                            self.assertEqual(calls[-2].split()[0], failure)
 
     def test_derived_ci_prefix_fits_the_managed_hub_smoke_contract(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -699,10 +724,9 @@ class CIContractTests(unittest.TestCase):
         )
         gitea_block = (
             "  # Provider-specific Docker runner:\n"
-            "  # Gitea maps ubuntu-latest to a node job container without Docker. Use the\n"
-            "  # isolated host-capable runner already proven by the WeebDB Docker gates.\n"
+            "  # A single-job VM owns its own Docker daemon and has no access to the host.\n"
             "  docker-smoke:\n"
-            "    runs-on: weebdb-docker\n"
+            "    runs-on: bt-pr-docker-ephemeral\n"
         )
         normalized = (
             "  # Provider-specific Docker runner:\n"

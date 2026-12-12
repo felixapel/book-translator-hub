@@ -7,23 +7,28 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
     steps:
+      - name: Check out candidate tag
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ gitea.ref }}
+          path: candidate
+          fetch-depth: 0
       # Execute the validator from authoritative main, not from a candidate
       # tag that has not yet passed the ancestry and mirror checks.
       - name: Check out trusted release policy
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           ref: main
           path: trusted
-          fetch-depth: 1
-      - name: Check out candidate tag
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          ref: ${{ gitea.ref }}
-          path: candidate
           fetch-depth: 0
       - name: Set up Python
         run: |
@@ -31,11 +36,13 @@ jobs:
             apt-get update && apt-get install -y --no-install-recommends python3
           fi
           python3 --version
-      - name: Refresh authoritative main ref
+      # Both checkouts dropped their tokens. Use the same authenticated
+      # main snapshot for ancestry and for the preflight code.
+      - name: Bind authoritative main ref to the trusted checkout
         run: |
           set -eu
-          timeout 60 git -C candidate fetch --no-tags origin \
-            '+refs/heads/main:refs/remotes/origin/main'
+          timeout 60 git -C candidate fetch --no-tags ../trusted \
+            '+HEAD:refs/remotes/origin/main'
       - name: Validate version, commit, ancestry, and public mirror
         env:
           RELEASE_TAG: ${{ gitea.ref_name }}
@@ -55,6 +62,8 @@ jobs:
       BT_COVERAGE_FAIL_UNDER: "60"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - name: Set up Python
         run: |
           if ! command -v python3 >/dev/null 2>&1; then
@@ -90,6 +99,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".node-version"
@@ -197,11 +208,12 @@ jobs:
 
   docker-smoke:
     needs: preflight
-    # Docker is available only on the runner's host-capable label.
-    runs-on: weebdb-docker
+    # Use the separate disposable release pool after tag verification.
+    runs-on: bt-tag-docker-ephemeral
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Derive repository-scoped Docker names
         run: sh scripts/ci-docker-names.sh
@@ -274,65 +286,32 @@ jobs:
           else
             npx playwright install --only-shell chromium
           fi
-      - name: Build image
-        run: docker build -t "$SMOKE_IMAGE" .
-      - name: Exercise independent hardened roles
-        run: ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise exact-edge nginx and native browser sessions
-        run: ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
-      - name: Exercise the managed lifecycle and migration
-        run: ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise the stock-Unraid bootstrap without host Python
-        run: ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
-      - name: Exercise the Community Applications combined profile
-        run: ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
-      - name: Exercise the universal one-container hub
-        run: ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
-      - name: Exercise the managed hub fresh and retained lifecycle
-        run: ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
-      - name: Exercise legacy and bt-admin image commands
-        run: ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
-      # ADR-024/026: the Python-free Rust runtime image from this exact tag
-      # tree. The Python image above hosts the fixtures; the operator
-      # lifecycle smokes stay on it because the v2 operator refuses the
-      # rust engine label.
-      - name: Build the Python-free Rust runtime image
-        env:
-          RELEASE_SHA: ${{ gitea.sha }}
-        run: docker build -f Dockerfile.rust --build-arg "BUILD_VERSION=$(tr -d '\n' < VERSION)" --build-arg "BUILD_REVISION=$RELEASE_SHA" -t "$SMOKE_IMAGE-rust" .
-      - name: Assert the Rust image identity matches the tag
+      - name: Build and verify disposable image
         env:
           RELEASE_TAG: ${{ gitea.ref_name }}
           RELEASE_SHA: ${{ gitea.sha }}
         run: |
           set -eu
+          trap 'docker image rm "$SMOKE_IMAGE" "$SMOKE_IMAGE-rust" || echo "Image cleanup failed" >&2' EXIT
+          docker build -t "$SMOKE_IMAGE" .
+          ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
+          ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
+          ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
+          ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
+          ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
+          ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
+          docker build -f Dockerfile.rust --build-arg "BUILD_VERSION=$(tr -d '\n' < VERSION)" --build-arg "BUILD_REVISION=$RELEASE_SHA" -t "$SMOKE_IMAGE-rust" .
           test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "io.book-translator.engine"}}')" = "rust"
           test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "${RELEASE_TAG#v}"
           test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$RELEASE_SHA"
-      - name: Check the Rust image inventory
-        run: ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
-      - name: Exercise the Rust image roles
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
-      - name: Exercise the Rust image Community Applications profile
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
-      - name: Exercise the Rust image universal hub
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
-      - name: Exercise the Rust image native browser session
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"
-      - name: Exercise the Rust image bt-admin commands
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
-      # ADR-025: the journaled engine switch and rollback, rehearsed from
-      # the released v2.5.3 source. Both images stay built until cleanup.
-      - name: Rehearse the split engine switch and rollback
-        run: ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
-      - name: Rehearse the hub engine switch and rollback
-        run: ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
-      - name: Rehearse the Community Applications digest rollback
-        run: ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"
-      - name: Remove the run-scoped Rust smoke image
-        run: docker image rm "$SMOKE_IMAGE-rust" || true
-      - name: Remove the run-scoped smoke image
-        # Self-hosted runners share one Docker daemon across runs. Workflows
-        # avoid conditionals, so failed runs rely on host-side image pruning.
-        # Cleanup must not fail a run whose gates passed; errors stay visible.
-        run: docker image rm "$SMOKE_IMAGE" || true
+          ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+          ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
+          ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
+          ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"

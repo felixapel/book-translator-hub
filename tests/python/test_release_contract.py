@@ -967,7 +967,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         github_ci = GITHUB_CI.read_text(encoding="utf-8")
         self.assertRegex(
             gitea_ci,
-            r"(?m)^  docker-smoke:\n    runs-on: weebdb-docker$",
+            r"(?m)^  docker-smoke:\n    runs-on: bt-pr-docker-ephemeral$",
         )
         self.assertRegex(
             github_ci,
@@ -998,7 +998,10 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("path: trusted", workflow)
         self.assertIn("path: candidate", workflow)
         self.assertIn("python3 trusted/scripts/release_preflight.py", workflow)
-        self.assertIn("timeout 60 git -C candidate fetch", workflow)
+        self.assertIn("timeout 60 git -C candidate fetch --no-tags ../trusted", workflow)
+        self.assertIn("path: trusted\n          fetch-depth: 0", workflow)
+        self.assertIn("'+HEAD:refs/remotes/origin/main'", workflow)
+        self.assertNotIn("git -C candidate fetch --no-tags origin", workflow)
         for job in (
             "backend",
             "frontend",
@@ -1131,12 +1134,12 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                             "--status committed", "--status rolled_back --prior"):
             self.assertIn(requirement, rehearsal)
 
-    def test_release_docker_smoke_uses_the_host_runner_and_scoped_names(self):
+    def test_release_docker_smoke_uses_an_isolated_runner_and_scoped_names(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
         self.assertRegex(
             workflow,
             r"(?m)^  docker-smoke:\n    needs: preflight\n"
-            r"(?:    #[^\n]*\n)*    runs-on: weebdb-docker$",
+            r"(?:    #[^\n]*\n)*    runs-on: bt-tag-docker-ephemeral$",
         )
         self.assertIn("sh scripts/ci-docker-names.sh", workflow)
         self.assertNotIn("bt-release-smoke-${{ gitea.run_id }}", workflow)
@@ -1242,23 +1245,23 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         job = workflow.split("\n  docker-smoke:\n", 1)[1]
         steps = (
             "Run the Python-vs-Rust differential check on the pinned reference interpreter",
-            "Build image",
-            "Exercise legacy and bt-admin image commands",
-            "Build the Python-free Rust runtime image",
-            "Assert the Rust image identity matches the tag",
-            "Check the Rust image inventory",
-            "Exercise the Rust image roles",
-            "Exercise the Rust image Community Applications profile",
-            "Exercise the Rust image universal hub",
-            "Exercise the Rust image native browser session",
-            "Exercise the Rust image bt-admin commands",
-            "Rehearse the split engine switch and rollback",
-            "Rehearse the hub engine switch and rollback",
-            "Rehearse the Community Applications digest rollback",
-            "Remove the run-scoped Rust smoke image",
-            "Remove the run-scoped smoke image",
+            "Build and verify disposable image",
+            "trap 'docker image rm",
+            "docker build -t",
+            './scripts/admin-abi-smoke.sh "$SMOKE_IMAGE"',
+            "docker build -f Dockerfile.rust",
+            "io.book-translator.engine",
+            "./scripts/rust-image-inventory.sh",
+            './scripts/container-smoke.sh "$SMOKE_IMAGE-rust"',
+            './scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust"',
+            './scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust"',
+            "./scripts/rust-browser-smoke.sh",
+            './scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust"',
+            "./scripts/engine-switch-smoke.sh",
+            "./scripts/hub-engine-switch-smoke.sh",
+            "./scripts/ca-digest-rollback-smoke.sh",
         )
-        positions = [job.index(f"- name: {step}") for step in steps]
+        positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
 
     def test_release_is_source_only_and_requires_no_secrets(self):

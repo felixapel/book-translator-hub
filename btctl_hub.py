@@ -892,7 +892,7 @@ class HubInstaller:
         directory = Path(config.state_dir)
         return _reconcile_install(
             HubStateStore(directory), InstallAttemptStore(directory), plan,
-            lambda: HubDoctor(self.docker).run(config, plan).ok,
+            lambda: HubDoctor(self.docker).run(config, plan, _operation_locked=True).ok,
         )
 
     def install(
