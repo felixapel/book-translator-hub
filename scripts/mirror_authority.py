@@ -46,6 +46,8 @@ def check_rules(rules: list, app_id: int, *, issuing: bool) -> None:
                 or item.get("target") != target or item.get("enforcement") != "active"
                 or item.get("conditions") != {"ref_name": {"include": [ref], "exclude": []}}
                 or sorted(rule["type"] for rule in item["rules"]) != sorted(kinds)
+                or any(rule.get("parameters", {}).get("update_allows_fetch_and_merge", False)
+                       for rule in item["rules"])
                 or not item.get("updated_at")
                 or ((issuing or "bypass_actors" in item) and item.get("bypass_actors") != actors)):
             raise ValueError("mirror protection or authorized writer is incorrect")

@@ -123,6 +123,14 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.release_sha }}
           path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out trusted release policy
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
           fetch-depth: 1
           persist-credentials: false
 
@@ -157,6 +165,26 @@ jobs:
           esac
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Revalidate release authority after environment approval
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_APPROVAL: ${{ inputs.release_approval }}
+          GITEA_RELEASE_SIGNER: ${{ vars.GITEA_RELEASE_SIGNER }}
+          GITEA_SYNC_APP_ID: ${{ vars.GITEA_SYNC_APP_ID }}
+          GITEA_MIRROR_RULESET_IDS: ${{ vars.GITEA_MIRROR_RULESET_IDS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git -C candidate fetch --no-tags origin \
+            '+refs/heads/main:refs/remotes/origin/main'
+          python3 trusted/scripts/release_preflight.py \
+            --require-approval --repository candidate \
+            --tag "$RELEASE_TAG" \
+            --sha "$RELEASE_SHA" \
+            --main-ref refs/remotes/origin/main \
+            --mirror-url "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - name: Log in only for the immutable push
         env:

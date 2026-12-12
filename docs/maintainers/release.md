@@ -38,6 +38,9 @@ values. Keep the private key off both CI systems. Verify ordinary sync, rejected
 unauthorized writes, rejected tag changes and rejected force pushes in the
 disposable mirror. Require these controls on all publication paths.
 
+The publishing job refreshes main, the annotated tag and the mirror policies after
+environment approval and rechecks the signature immediately before GHCR login.
+
 ## Prepare a candidate
 
 Set release coordinates from repository truth:

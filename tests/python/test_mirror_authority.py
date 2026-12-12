@@ -111,3 +111,26 @@ class MirrorAuthorityTests(unittest.TestCase):
         self.assertIn("inputs.release_approval", workflow)
         self.assertLess(workflow.index("--require-approval"), workflow.index("Build the exact amd64"))
         self.assertLess(workflow.index("--require-approval"), workflow.index("packages: write"))
+
+    def test_writer_cannot_allow_anonymous_fetch_and_merge_exceptions(self):
+        rules = rulesets()
+        rules[0]["rules"][1]["parameters"] = {"update_allows_fetch_and_merge": True}
+        for issuing in (True, False):
+            with self.assertRaises(ValueError):
+                authority.check_rules(rules, 23, issuing=issuing)
+
+    def test_revalidate_signature_and_live_refs_after_environment_approval(self):
+        source = (ROOT / ".github/workflows/publish-image.yml").read_text()
+        publish = source.split("\n  publish:\n", 1)[1]
+        before_login = publish.split("docker login ghcr.io", 1)[0]
+        self.assertIn("environment: ghcr-release", before_login)
+        self.assertIn("path: trusted", before_login)
+        self.assertIn("ref: ${{ github.sha }}", before_login)
+        self.assertIn("path: candidate\n          fetch-depth: 0", before_login)
+        refresh = before_login.split("      - name: Revalidate release authority", 1)[1]
+        for required in ("inputs.release_approval", "GITEA_MIRROR_RULESET_IDS", "GITEA_SYNC_APP_ID",
+                         "GITEA_RELEASE_SIGNER", "GH_TOKEN:", "git -C candidate fetch --no-tags",
+                         "+refs/heads/main:refs/remotes/origin/main", "trusted/scripts/release_preflight.py",
+                         "--require-approval --repository candidate", "--main-ref refs/remotes/origin/main",
+                         "--mirror-url"):
+            self.assertIn(required, refresh)
