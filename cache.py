@@ -14,6 +14,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
@@ -182,6 +183,12 @@ class CacheStore:
         self._connections: set[sqlite3.Connection] = set()
         self._pending_hits: Counter[str] = Counter()
         self._pending_hits_total = 0
+        # Buffered hit accounting stays bounded while flushes keep
+        # failing: at most ten flush thresholds of counts are retained,
+        # further hits are shed (and logged) until a flush recovers.
+        self._pending_hits_cap = hit_flush_threshold * 10
+        self._hit_shed_logged = False
+        self._retry_hits_at = 0.0
         self._pending_lock = threading.Lock()
         self._flush_lock = threading.Lock()
         self._writes_since_prune = 0
@@ -561,44 +568,72 @@ class CacheStore:
         )
 
     def _queue_hit(self, cache_key: str) -> None:
-        should_flush = False
         with self._pending_lock:
-            self._pending_hits[cache_key] += 1
-            self._pending_hits_total += 1
-            should_flush = self._pending_hits_total >= self.hit_flush_threshold
-        if should_flush:
-            self.flush_hits()
-
-    def flush_hits(self) -> int:
+            if self._pending_hits_total < self._pending_hits_cap:
+                self._pending_hits[cache_key] += 1
+                self._pending_hits_total += 1
+            elif not self._hit_shed_logged:
+                self._hit_shed_logged = True
+                log.warning("Cache hit accounting full at %d. Dropping extra counters.",
+                            self._pending_hits_cap)
+            if self._pending_hits_total < self.hit_flush_threshold:
+                return
+        # Serialize snapshots. Otherwise fast concurrent readers can fill the
+        # cap while a healthy write is still committing. Back off only on error.
         with self._flush_lock:
             with self._pending_lock:
-                if not self._pending_hits:
-                    return 0
-                pending = self._pending_hits
-                pending_total = self._pending_hits_total
-                self._pending_hits = Counter()
-                self._pending_hits_total = 0
-
-            conn = self.connection()
-            accessed_at = self._utc_now().isoformat()
+                if self._pending_hits_total < self.hit_flush_threshold:
+                    return
+            if time.monotonic() < self._retry_hits_at:
+                return
             try:
+                self._flush_hits_locked(automatic=True)
+            except sqlite3.Error as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+                if code not in {
+                    sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY,
+                    sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN,
+                    sqlite3.SQLITE_AUTH, sqlite3.SQLITE_PERM,
+                }:
+                    raise
+                self._retry_hits_at = time.monotonic() + 1.0
+                log.error("Cache hit flush deferred sqlite_code=%d", code)
+
+    def flush_hits(self) -> int:
+        """Explicit maintenance never ignores a failed database operation."""
+        with self._flush_lock:
+            return self._flush_hits_locked(automatic=False)
+
+    def _flush_hits_locked(self, *, automatic: bool) -> int:
+        with self._pending_lock:
+            if not self._pending_hits:
+                return 0
+            # Keep in-flight counts inside the cap. Subtract only after commit
+            # so concurrent enqueues and failed writes cannot overfill the queue.
+            pending = self._pending_hits.copy()
+            pending_total = self._pending_hits_total
+        conn = self.connection()
+        accessed_at = self._utc_now().isoformat()
+        if automatic:
+            previous_timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            conn.execute("PRAGMA busy_timeout=100")
+        try:
+            with conn:
                 conn.executemany(
                     """UPDATE translations_v2
                        SET hit_count = hit_count + ?, last_accessed_at = ?
                        WHERE cache_key = ?""",
-                    [
-                        (count, accessed_at, cache_key)
-                        for cache_key, count in pending.items()
-                    ],
+                    [(count, accessed_at, key) for key, count in pending.items()],
                 )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                with self._pending_lock:
-                    self._pending_hits.update(pending)
-                    self._pending_hits_total += pending_total
-                raise
+            with self._pending_lock:
+                self._pending_hits -= pending
+                self._pending_hits_total -= pending_total
+                self._hit_shed_logged = False
+            self._retry_hits_at = 0.0
             return pending_total
+        finally:
+            if automatic:
+                conn.execute(f"PRAGMA busy_timeout={int(previous_timeout)}")
 
     def put(
         self,
