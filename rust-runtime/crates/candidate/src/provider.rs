@@ -397,6 +397,7 @@ pub enum ProviderConfigError {
     CustomEndpoint,
     CustomEndpointUnclean,
     CustomEndpointInvalid,
+    CustomEndpointNonPublic,
     Unknown,
     Duplicate,
 }
@@ -417,6 +418,9 @@ impl From<ProviderConfigError> for ConfigError {
             }
             ProviderConfigError::CustomEndpointInvalid => {
                 "LLM custom endpoint must be one valid URL"
+            }
+            ProviderConfigError::CustomEndpointNonPublic => {
+                "LLM custom endpoint must resolve only to public addresses"
             }
             ProviderConfigError::CustomEndpoint => {
                 "LLM custom endpoint must be public HTTPS with exact /v1/chat/completions path"
@@ -501,6 +505,11 @@ pub fn provider_from_config(
             return Err(ProviderConfigError::CustomKey);
         }
         let endpoint = custom_endpoint_shape(input.custom_endpoint)?;
+        // Literal addresses need no DNS lookup. Reject them at the same
+        // boundary as the reference and retain startup and per-call checks.
+        if literal_host(&endpoint).is_some_and(|ip| !python_is_global(ip)) {
+            return Err(ProviderConfigError::CustomEndpointNonPublic);
+        }
         let digest = sha256_hex(input.custom_endpoint.as_bytes());
         return Ok(Provider {
             spec: ProviderSpec {
@@ -1830,6 +1839,36 @@ mod tests {
                 finished: true
             })
         );
+    }
+
+    #[test]
+    fn custom_ip_literals_must_be_public_at_configuration_time() {
+        let custom = |url: &str| {
+            provider_from_config(
+                RoleInput {
+                    name: CUSTOM_PROVIDER_ID,
+                    model: "synthetic",
+                    api_key: "",
+                    custom_endpoint: url,
+                    custom_api_key: "synthetic",
+                },
+                DEFAULT_LOCAL_URL,
+            )
+        };
+        for host in ["127.0.0.1", "[::1]", "[fe80::1%eth0]", "[::ffff:10.0.0.1]"] {
+            let url = format!("https://{host}/v1/chat/completions");
+            let Err(error) = custom(&url) else {
+                panic!("non-public literal accepted by the parser");
+            };
+            assert_eq!(
+                ConfigError::from(error).to_string(),
+                "LLM custom endpoint must resolve only to public addresses"
+            );
+        }
+        for host in ["8.8.8.8", "[2001:4860:4860::8888]", "provider.example.test"] {
+            let url = format!("https://{host}/v1/chat/completions");
+            assert!(custom(&url).is_ok(), "{host}");
+        }
     }
 
     #[test]

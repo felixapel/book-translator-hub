@@ -2,17 +2,10 @@
 
 ``tools.parity.differential`` generates structure-aware inputs from a fixed
 seed, runs them through the frozen Python reference functions and the Rust
-candidate's pure functions, and reports mismatches. This test pins the
-exact mismatch set at a modest N: it passes today and fails if any known
-divergence appears, disappears, or changes output. Known classes (see
-docs/maintainers/rust-runtime-parity.md, "Randomized differential checks"):
-
-* ``custom_endpoint`` (larger N only; absent at this pinned N, so the
-  pinned set below is empty): the Rust
-  config parser accepts a non-public IP-literal endpoint syntactically;
-  startup vetting (``vet_custom_endpoints``) then rejects it with the
-  reference message before serving, as ``_validate_custom_endpoint``
-  does at validation time in Python.
+candidate's pure functions, and reports mismatches. CI checks both the
+original 400 and the larger 4,000 inputs per function. The larger corpus
+also covers non-public IP literals in custom endpoints. Both engines now
+reject these during configuration and still vet destinations at runtime.
 
 Fixed classes that no longer appear: ``authority_identity`` (the Rust
 helper is now a pure ``urlsplit`` view like the reference, so spellings
@@ -162,6 +155,13 @@ class DifferentialContract(unittest.TestCase):
         self.assertEqual(total, N_PER_FUNCTION * len(differential.FUNCTIONS))
         self.assertEqual(sorted(mismatches, key=_record_key),
                          sorted(KNOWN_DIVERGENCES, key=_record_key))
+
+    def test_expanded_corpus_matches_all_reference_functions(self):
+        # The smaller deterministic corpus misses the scoped IPv6 literal
+        # and the address with leading controls found in the expanded run.
+        mismatches, total = differential.find_mismatches(SEED, 4000, self.binary)
+        self.assertEqual(total, 4000 * len(differential.FUNCTIONS))
+        self.assertEqual(mismatches, [])
 
     def test_generators_deterministic(self):
         self.assertEqual(differential.generate_cases(SEED, 3),

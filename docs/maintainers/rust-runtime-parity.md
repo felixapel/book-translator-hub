@@ -159,17 +159,13 @@ python3.11 -m tools.parity.differential --seed 20261209 --n 4000
 python3.11 -m unittest tests.parity.test_differential
 ```
 
-The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=400 per function (0 records):
-it passes today and fails if a known divergence appears, disappears, or
-changes output, so fixing a class requires updating the list in
-[tests/parity/test_differential.py](../../tests/parity/test_differential.py)
-and this section together. Findings below are from seed `20261209`,
-N=4000 per function (96,000 cases, 2 mismatches, parse-layer
-`custom_endpoint` cases (non-public IP literals) that startup vetting
-rejects; seeds 1 and 42 give 1 such case each; zero
-for every other function, including `authority_identity` and the number,
-cookie payload, cookie header and validation functions). The generators
+The CLI defaults to seed `20261209` and 300 inputs per function.
+[The differential tests](../../tests/parity/test_differential.py) retain
+the original 400 inputs per function and require zero differences on
+the larger 4,000-input corpus too. The latter covers 96,000 cases across
+24 functions. It previously found two custom endpoint literals for which
+the engines rejected the setting at different stages. Both now reject
+them during parsing. The generators
 bias toward acceptance (exactly-valid origin, URL and selected-cookie
 shapes a substantial fraction of the time, plus a single-defect share
 that starts from an exactly-valid shape and mutates one aspect: path,
@@ -217,7 +213,7 @@ so the glibc example binary runs in the slim Python image.
 | `authority_identity` | Rust rejected a validator-accepted spelling (fixed) | `http://u@host/p` | `http://host:80/p` | `http://host:80/p` | 0 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
-| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:443/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 2 |
+| `custom_endpoint` | Non-public IP literal at parse time (fixed) | `https://127.0.0.1:443/v1/chat/completions` | `must resolve only to public addresses` | reject | 0 |
 
 Notes on the classes:
 
@@ -269,15 +265,10 @@ Notes on the classes:
   `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
-  match the reference. The remaining `custom_endpoint` mismatches at
-  this seed (2 at N=4000) are
-  parse-layer only: Python's `_resolve_custom_endpoint` rejects a
-  non-public IP literal at validation time, while the candidate parses
-  it syntactically and rejects it at startup in
-  `Translator::vet_custom_endpoints` (called from `runtime`) with the
-  same message, and again before every attempt in `vet_custom`; no
-  configuration reaches the network either way. Hostname endpoints are
-  vetted per attempt in Rust and at startup in Python by design.
+  match the reference.
+- Both parsers reject custom endpoint IP literals that fail the frozen
+  Python public-address check, including scoped IPv6 literals. Startup
+  and per-attempt vetting remain in place for hostnames and literals.
 - Non-ASCII (IDNA) and zoned hosts sit outside this pure-function
   comparison (custom-endpoint DNS is stubbed here and transport is not
   exercised); the transport follows the reference stack step by step.

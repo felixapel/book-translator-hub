@@ -952,19 +952,7 @@ async fn private_custom_endpoint_is_terminal_on_the_stream_path() {
         "https://10.0.0.1/v1/chat/completions",
         "https://localhost/v1/chat/completions",
     ] {
-        let env = environment(&[
-            ("LLM_PROVIDER", "openai-compatible"),
-            ("LLM_MODEL", "synthetic-model"),
-            ("LLM_CUSTOM_API_KEY", "synthetic-custom-key"),
-            ("LLM_CUSTOM_ENDPOINT", endpoint),
-            ("LLM_FALLBACK_PROVIDER", "local"),
-            ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
-            ("BT_LOCAL_URL", &local),
-        ]);
-        let translator = Translator::new(
-            TranslatorSettings::parse(&env).unwrap(),
-            Providers::parse(&env).unwrap(),
-        );
+        let translator = super::tests::custom_translator(endpoint, &local);
         let budget = translator.budget();
         let mut sink = Collect(Vec::new());
         let result = translator

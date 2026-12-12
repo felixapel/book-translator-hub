@@ -1768,8 +1768,8 @@ mod tests {
         assert!(translator.acquire_upstream(&budget).await.is_ok());
     }
 
-    fn custom_translator(endpoint: &str, fallback_url: &str) -> Translator {
-        let env: crate::config::Environment = [
+    pub(super) fn custom_translator(endpoint: &str, fallback_url: &str) -> Translator {
+        let mut env: crate::config::Environment = [
             ("LLM_PROVIDER", "openai-compatible"),
             ("LLM_MODEL", "synthetic-model"),
             ("LLM_CUSTOM_API_KEY", "synthetic-custom-key"),
@@ -1781,10 +1781,27 @@ mod tests {
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
-        Translator::new(
-            TranslatorSettings::parse(&env).unwrap(),
-            Providers::parse(&env).unwrap(),
-        )
+        let providers = match Providers::parse(&env) {
+            Ok(valid) => valid,
+            Err(error) => {
+                assert_eq!(
+                    error.to_string(),
+                    "LLM custom endpoint must resolve only to public addresses"
+                );
+                // Exercise both later checks even for literals rejected by
+                // configuration. Inject the address only in this test fixture.
+                env.insert(
+                    "LLM_CUSTOM_ENDPOINT".into(),
+                    "https://provider.example.test/v1/chat/completions".into(),
+                );
+                let mut valid = Providers::parse(&env).unwrap();
+                valid.primary.spec.endpoint =
+                    crate::provider::custom_endpoint_shape(endpoint).unwrap();
+                valid.primary.spec.url = endpoint.into();
+                valid
+            }
+        };
+        Translator::new(TranslatorSettings::parse(&env).unwrap(), providers)
     }
 
     #[tokio::test]
