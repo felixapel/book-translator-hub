@@ -130,9 +130,28 @@ fn saturating_u64(digits: &str) -> u64 {
 }
 
 fn integer(env: &Environment, name: &'static str, default: usize) -> Result<usize, ConfigError> {
+    integer_with(env, name, default, normalize_number)
+}
+
+/// Bare `int(raw)` with no preceding `str.strip()`, as in `cache.py`
+/// `_positive_int_env`: U+001C..U+001F are not stripped and fail.
+fn integer_bare(
+    env: &Environment,
+    name: &'static str,
+    default: usize,
+) -> Result<usize, ConfigError> {
+    integer_with(env, name, default, normalize_number_bare)
+}
+
+fn integer_with(
+    env: &Environment,
+    name: &'static str,
+    default: usize,
+    normalize: fn(&str) -> Option<String>,
+) -> Result<usize, ConfigError> {
     match env.get(name) {
         None => Ok(default),
-        Some(raw) => normalize_number(raw)
+        Some(raw) => normalize(raw)
             .and_then(|s| {
                 let (negative, digits) = int_sign_digits(&s)?;
                 (!negative && digits.bytes().any(|b| b != b'0'))
@@ -457,15 +476,29 @@ impl M2Policy {
                 }
             })
         };
+        // ddcaa33 glossary.py/feedback.py read all six limits with env_int
+        // (strip + int, minimum 1, no maximum). Probed on Python 3.11.15:
+        // every magnitude up to 4300 digits imports and serves writes --
+        // entry limits are only compared against COUNT(*) in Python (never
+        // bound to SQL, so >= 2**63 raises no OverflowError) and term/key
+        // limits only against len(). The import-time int() parse is the
+        // only failure (malformed, < 1, > 4300 digits), which integer()
+        // reproduces here at startup, the same phase as server.py's
+        // top-level imports. Entry fields saturate at i64::MAX: no real
+        // count reaches it, so compares and the then-unreachable limit
+        // messages keep Python's observable outcomes at every magnitude.
+        let entries = |name, default| {
+            integer(env, name, default).map(|value| i64::try_from(value).unwrap_or(i64::MAX))
+        };
         Ok(Self {
             store: store_options(env, operator_group, harden_existing)?,
             metadata: MetadataLimits {
-                glossary_book: bounded("BT_GLOSSARY_MAX_ENTRIES", 200, 50000)? as i64,
-                glossary_tenant: bounded("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000, 500000)? as i64,
-                glossary_term: bounded("BT_GLOSSARY_MAX_TERM_CHARS", 200, 4096)?,
-                feedback_book: bounded("BT_FEEDBACK_MAX_ENTRIES", 5000, 50000)? as i64,
-                feedback_tenant: bounded("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000, 500000)? as i64,
-                feedback_key: bounded("BT_FEEDBACK_MAX_KEY_CHARS", 128, 4096)?,
+                glossary_book: entries("BT_GLOSSARY_MAX_ENTRIES", 200)?,
+                glossary_tenant: entries("BT_GLOSSARY_MAX_TENANT_ENTRIES", 5000)?,
+                glossary_term: integer(env, "BT_GLOSSARY_MAX_TERM_CHARS", 200)?,
+                feedback_book: entries("BT_FEEDBACK_MAX_ENTRIES", 5000)?,
+                feedback_tenant: entries("BT_FEEDBACK_MAX_TENANT_ENTRIES", 50000)?,
+                feedback_key: integer(env, "BT_FEEDBACK_MAX_KEY_CHARS", 128)?,
             },
             export: ExportLimits {
                 paragraphs: bounded("BT_MAX_EXPORT_PARAGRAPHS", 500, 5000)?,
@@ -737,19 +770,23 @@ fn store_options(
     operator_group: bool,
     harden_existing: bool,
 ) -> Result<StoreOptions, ConfigError> {
-    let bounded = |name: &'static str, default: usize, maximum: usize| {
-        integer(env, name, default).and_then(|n| {
-            if n <= maximum {
-                Ok(n)
-            } else {
-                Err(ConfigError(name))
-            }
-        })
-    };
+    // `cache.py` `_positive_int_env` uses bare `int(raw)` for these three,
+    // unlike `envconfig.env_int` callers that strip first: any positive
+    // value (up to Python's 4300-digit `int()` limit) parses. There is no
+    // upper bound at parse time; oversized values fail where Python fails,
+    // at store open (`init_db()`): a TTL whose cutoff precedes year 1
+    // raises `OverflowError` in datetime arithmetic, and a `max_entries`
+    // above `i64::MAX` overflows the SQLite OFFSET binding. Magnitudes
+    // past the Rust field widths saturate (see `Store::open`): a saturated
+    // TTL still fails the cutoff check, a saturated cap still exceeds
+    // `i64::MAX`, and a saturated hit-flush threshold simply never
+    // auto-flushes, as in Python.
     Ok(StoreOptions {
-        ttl_days: bounded("BT_CACHE_TTL_DAYS", 90, 3650)? as i64,
-        max_entries: bounded("BT_CACHE_MAX_ENTRIES", 100000, 1000000)? as i64,
-        hit_flush_threshold: bounded("BT_CACHE_HIT_FLUSH_THRESHOLD", 100, 100000)? as u64,
+        ttl_days: i64::try_from(integer_bare(env, "BT_CACHE_TTL_DAYS", 90)?).unwrap_or(i64::MAX),
+        max_entries: u64::try_from(integer_bare(env, "BT_CACHE_MAX_ENTRIES", 100_000)?)
+            .unwrap_or(u64::MAX),
+        hit_flush_threshold: u64::try_from(integer_bare(env, "BT_CACHE_HIT_FLUSH_THRESHOLD", 100)?)
+            .unwrap_or(u64::MAX),
         operator_group,
         harden_existing,
     })
@@ -1010,6 +1047,55 @@ mod tests {
             python_int(&format!("{}{}", "9_".repeat(100), "9".repeat(4201))),
             None
         );
+        // Every decimal digit block in the Unicode 14 table (66 blocks):
+        // each zero..nine digit alone and the whole block as one number.
+        // Recorded against Python 3.11 `int()` on the reference interpreter.
+        assert_eq!(DECIMAL_ZERO.len(), 66);
+        for &zero in DECIMAL_ZERO {
+            for digit in 0..10_u32 {
+                let c = char::from_u32(zero + digit).unwrap();
+                let expected = ((b'0' + digit as u8) as char).to_string();
+                assert_eq!(
+                    python_int(&c.to_string()).as_deref(),
+                    Some(expected.as_str()),
+                    "U+{:04X}",
+                    zero + digit
+                );
+            }
+            let block: String = (0..10_u32)
+                .map(|digit| char::from_u32(zero + digit).unwrap())
+                .collect();
+            assert_eq!(
+                python_int(&block).as_deref(),
+                Some("123456789"),
+                "block U+{zero:04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn python_float_pins_inf_and_nan_spellings() {
+        // Recorded from Python 3.11.15 `float()` on the reference
+        // interpreter: bits are the IEEE-754 encoding Python returns,
+        // including the sign bit on `-nan`.
+        let cases: [(&str, u64); 6] = [
+            ("inf", 0x7ff0_0000_0000_0000),
+            ("-Infinity", 0xfff0_0000_0000_0000),
+            ("INFINITY", 0x7ff0_0000_0000_0000),
+            ("nan", 0x7ff8_0000_0000_0000),
+            ("-nan", 0xfff8_0000_0000_0000),
+            ("+NaN", 0x7ff8_0000_0000_0000),
+        ];
+        for (text, bits) in cases {
+            let value = python_float(text).unwrap_or_else(|| panic!("float {text:?}"));
+            assert_eq!(value.to_bits(), bits, "float {text:?}");
+        }
+        assert!(python_float("inf").unwrap().is_infinite());
+        assert!(python_float("-Infinity").unwrap().is_sign_negative());
+        assert!(python_float("nan").unwrap().is_nan());
+        assert!(!python_float("nan").unwrap().is_sign_negative());
+        assert!(python_float("-nan").unwrap().is_sign_negative());
+        assert!(!python_float("+NaN").unwrap().is_sign_negative());
     }
 
     #[test]
@@ -1065,5 +1151,133 @@ mod tests {
                 .to_string(),
             "BT_TIMEOUT"
         );
+    }
+
+    #[test]
+    fn cache_settings_use_bare_int_like_cache_py() {
+        // Outcomes recorded from the reference interpreter
+        // (`/var/tmp/bth-ref-venv/bin/python`, Python 3.11.15) running
+        // ddcaa33 `cache.py` `_positive_int_env` (bare `int(raw)`, no
+        // `str.strip()`): "\u{1c}90", "\u{1f}90" and "" raise
+        // `ValueError("<name> must be a positive integer")`, while
+        // " 90 ", "\u{a0}90", "\u{85}90" and "9_0" all parse to 90.
+        // Absent variables take the defaults 90 / 100000 / 100.
+        // Large magnitudes (probed from the same interpreter, 2026-12-09):
+        // bare `int()` accepts any positive value up to 4300 digits, with no
+        // upper bound. Parse-time saturation here is unobservable downstream:
+        // a TTL past `i64::MAX` saturates and still fails the store-open
+        // cutoff exactly as Python's `init_db()` OverflowError does, a cap
+        // past `u64::MAX` saturates and still exceeds `i64::MAX` at open, and
+        // a hit-flush threshold past `u64::MAX` never auto-flushes as in
+        // Python. 4301 digits is a Python `ValueError` at parse.
+        let value_of = |o: &StoreOptions, name: &str| -> u64 {
+            match name {
+                "BT_CACHE_TTL_DAYS" => o.ttl_days as u64,
+                "BT_CACHE_MAX_ENTRIES" => o.max_entries,
+                _ => o.hit_flush_threshold,
+            }
+        };
+        let fields: [(&str, u64); 3] = [
+            ("BT_CACHE_TTL_DAYS", 90),
+            ("BT_CACHE_MAX_ENTRIES", 100_000),
+            ("BT_CACHE_HIT_FLUSH_THRESHOLD", 100),
+        ];
+        let rejected = ["\u{1c}90", "\u{1f}90", "90\u{1c}", "", "0", "-0", "-5"];
+        let accepted = [" 90 ", "\u{a0}90", "\u{85}90", "9_0", "+90", "  +9_0  "];
+        for (name, default) in fields {
+            assert_eq!(
+                value_of(
+                    &store_options(&Environment::new(), false, false).unwrap(),
+                    name
+                ),
+                default,
+                "{name} absent"
+            );
+            for raw in rejected {
+                let env = env_with(name, raw);
+                assert_eq!(
+                    store_options(&env, false, false).unwrap_err().to_string(),
+                    name,
+                    "{name}={raw:?}"
+                );
+            }
+            for raw in accepted {
+                let env = env_with(name, raw);
+                assert_eq!(
+                    value_of(&store_options(&env, false, false).unwrap(), name),
+                    90,
+                    "{name}={raw:?}"
+                );
+            }
+        }
+        // Values past the former candidate-only caps (3650 / 1000000 /
+        // 100000) parse exactly, as bare `int()` does in the reference.
+        let large: [(&str, &str, u64); 11] = [
+            ("BT_CACHE_TTL_DAYS", "3651", 3651),
+            ("BT_CACHE_TTL_DAYS", "5000", 5000),
+            ("BT_CACHE_TTL_DAYS", "100000", 100_000),
+            ("BT_CACHE_TTL_DAYS", "9223372036854775807", i64::MAX as u64),
+            ("BT_CACHE_TTL_DAYS", "9223372036854775808", i64::MAX as u64),
+            ("BT_CACHE_MAX_ENTRIES", "2000000", 2_000_000),
+            (
+                "BT_CACHE_MAX_ENTRIES",
+                "9223372036854775807",
+                i64::MAX as u64,
+            ),
+            (
+                "BT_CACHE_MAX_ENTRIES",
+                "9223372036854775808",
+                9_223_372_036_854_775_808,
+            ),
+            ("BT_CACHE_MAX_ENTRIES", "18446744073709551615", u64::MAX),
+            ("BT_CACHE_HIT_FLUSH_THRESHOLD", "100001", 100_001),
+            (
+                "BT_CACHE_HIT_FLUSH_THRESHOLD",
+                "9223372036854775808",
+                9_223_372_036_854_775_808,
+            ),
+        ];
+        for (name, raw, expected) in large {
+            let env = env_with(name, raw);
+            assert_eq!(
+                value_of(&store_options(&env, false, false).unwrap(), name),
+                expected,
+                "{name}={raw}"
+            );
+        }
+        // Past `u64::MAX` the parse saturates but still accepts (Python
+        // keeps the exact integer); 4301 digits exceeds `int()`'s limit and
+        // is rejected by name, as `ValueError` at import in the reference.
+        let nines_100 = "9".repeat(100);
+        let nines_4300 = "9".repeat(4300);
+        for (name, raw, expected) in [
+            ("BT_CACHE_MAX_ENTRIES", nines_100.as_str(), u64::MAX),
+            (
+                "BT_CACHE_HIT_FLUSH_THRESHOLD",
+                nines_4300.as_str(),
+                u64::MAX,
+            ),
+            ("BT_CACHE_TTL_DAYS", nines_4300.as_str(), i64::MAX as u64),
+        ] {
+            let env = env_with(name, raw);
+            assert_eq!(
+                value_of(&store_options(&env, false, false).unwrap(), name),
+                expected,
+                "{name}=<-digits>"
+            );
+        }
+        let too_many_digits = "9".repeat(4301);
+        for name in [
+            "BT_CACHE_TTL_DAYS",
+            "BT_CACHE_MAX_ENTRIES",
+            "BT_CACHE_HIT_FLUSH_THRESHOLD",
+        ] {
+            let env = env_with(name, &too_many_digits);
+            assert_eq!(
+                store_options(&env, false, false).unwrap_err().to_string(),
+                name,
+                "{name}=4301 digits"
+            );
+        }
     }
 }

@@ -8,7 +8,7 @@
 use crate::{
     budget::{BudgetLimits, WorkBudget},
     config::{ConfigError, Environment},
-    cookies::{cwa_cookie_user, selected_simple_cookies},
+    cookies::{cwa_cookie_user, selected_cookie_pair, selected_simple_cookies},
     persistence::{Subject, python_lower, python_strip, sha256_hex},
     provider::urlsplit,
     reader_session::{Broker, BrokerError, BrokerSettings},
@@ -143,7 +143,7 @@ fn safe_token(value: &str) -> bool {
 pub fn python_ip(text: &str) -> Option<IpAddr> {
     match text.split_once('%') {
         None => text.parse().ok(),
-        Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => {
+        Some((address, scope)) if !scope.is_empty() && !scope.contains(['%', '/']) => {
             address.parse::<IpAddr>().ok().filter(IpAddr::is_ipv6)
         }
         Some(_) => None,
@@ -275,7 +275,9 @@ pub(crate) fn authority_endpoint(value: &str, path: &str) -> Result<Endpoint, bo
     } else {
         Scheme::Http
     };
-    Ok(Endpoint::new(scheme, &host, parts.port, path))
+    Ok(Endpoint::new_with_url(
+        scheme, &host, parts.port, path, value,
+    ))
 }
 
 #[derive(Clone)]
@@ -1076,14 +1078,7 @@ impl Authenticator {
         let binding = binding.ok_or(AuthError::Rejected)?;
         validated_binding(binding)?;
         let selected = self.selected_cookies(cwa, headers)?;
-        let join = |sep: &str| {
-            selected
-                .iter()
-                .map(|(n, v)| format!("{n}={v}"))
-                .collect::<Vec<_>>()
-                .join(sep)
-        };
-        let (cookie_header, canonical) = (join("; "), join("\0"));
+        let (cookie_header, canonical) = selected_cookie_pair(&selected);
         let mut tried: Vec<&str> = Vec::new();
         for (name, value) in &selected {
             if !matches!(name.as_str(), "session" | "remember_token") || value.contains(['"', '\\'])

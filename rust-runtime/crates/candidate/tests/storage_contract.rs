@@ -1,6 +1,6 @@
 use bth_candidate::{
     persistence::{CacheScope, ScopeInput},
-    storage::{CacheEntry, MetadataLimits, Store, StoreOptions},
+    storage::{CacheEntry, MetadataLimits, Store, StoreError, StoreOptions},
 };
 use serde_json::{Value, json};
 use std::{
@@ -742,6 +742,55 @@ fn cache_retention_batch_atomicity_and_metadata_caps() {
 }
 
 #[test]
+fn glossary_feedback_huge_limits_behave_like_python_compares() {
+    // Recorded from frozen ddcaa33 glossary.py/feedback.py on Python
+    // 3.11.15: with entry limits >= 2^63 (saturated to i64::MAX in Rust
+    // fields) and term/key limits of 10^6/2^31 or more, writes, listing
+    // and summaries all succeed -- Python compares COUNT(*) and len()
+    // itself and never binds a limit to SQL. A 5000-char term/key against
+    // an exact 4097 limit fails with the configured limit in the message.
+    let root = Scratch::new();
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    let huge = MetadataLimits {
+        glossary_book: i64::MAX,
+        glossary_tenant: i64::MAX,
+        glossary_term: usize::MAX,
+        feedback_book: i64::MAX,
+        feedback_tenant: i64::MAX,
+        feedback_key: usize::MAX,
+    };
+    let long_term = "x".repeat(5000);
+    store
+        .put_glossary("tenant", "book", &long_term, "y", &huge, stamp())
+        .unwrap();
+    store
+        .put_glossary("tenant", "other-book", "Alpha", "Alfa", &huge, stamp())
+        .unwrap();
+    assert_eq!(store.list_glossary("tenant", "book").unwrap().len(), 1);
+    let long_key = "k".repeat(5000);
+    store
+        .put_feedback("tenant", "book", &long_key, 1, &huge, stamp())
+        .unwrap();
+    assert_eq!(store.feedback_summary("tenant", "book").unwrap().total, 1);
+    let exact = MetadataLimits {
+        glossary_term: 4097,
+        feedback_key: 4097,
+        ..MetadataLimits::default()
+    };
+    assert!(matches!(
+        store.put_glossary("tenant", "book", &long_term, "y", &exact, stamp()),
+        Err(StoreError::Validation(message))
+            if message == "glossary source exceeds the 4097-character limit"
+    ));
+    assert!(matches!(
+        store.put_feedback("tenant", "book", &long_key, 1, &exact, stamp()),
+        Err(StoreError::Validation(message))
+            if message == "feedback paragraph key exceeds the 4097-character limit"
+    ));
+    store.close(stamp()).unwrap();
+}
+
+#[test]
 fn private_key_modes_and_restore() {
     use bth_candidate::private_artifacts::{KeyKind, load_or_create_key};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -1319,4 +1368,226 @@ fn invalid_private_root_leaves_key_files_uncreated() {
         assert!(!root.0.join(kind.filename()).exists());
     }
     fs::set_permissions(&root.0, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+/// Boundaries probed from the reference interpreter (Python 3.11.15,
+/// ddcaa33 `cache.py`, 2026-12-09): import accepts any positive int up to
+/// 4300 digits; `init_db()` then raises `OverflowError` for a TTL whose
+/// cutoff precedes year 1 (`date value out of range`, then timedelta and
+/// C-int limits at larger magnitudes) and for `max_entries` above
+/// `i64::MAX` (sqlite3 OFFSET binding). `hit_flush_threshold` has no such
+/// failure at any magnitude. TTL errors surface first: `init()` runs
+/// `_delete_expired` before `_enforce_cap`.
+#[test]
+fn cache_limit_boundaries_match_reference_init_db() {
+    use bth_candidate::storage::StoreError;
+    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope =
+        CacheScope::try_from(serde_json::from_value::<ScopeInput>(f["scope"].clone()).unwrap())
+            .unwrap();
+    let entry = |text, translation| CacheEntry {
+        text,
+        source: "English",
+        target: "Spanish",
+        translation,
+        scope: &scope,
+    };
+    // Largest TTL whose cutoff is still >= 0001-01-01 at `stamp()`.
+    let year_one = time::Date::from_calendar_date(1, time::Month::January, 1)
+        .unwrap()
+        .with_hms(3, 4, 5)
+        .unwrap()
+        .assume_utc();
+    let max_working_ttl = (stamp() - year_one).whole_days();
+
+    for ttl_days in [3651, 5000, max_working_ttl] {
+        let root = Scratch::new();
+        let mut store = Store::open(
+            &root.0,
+            StoreOptions {
+                ttl_days,
+                ..StoreOptions::default()
+            },
+            stamp(),
+        )
+        .unwrap();
+        store.put_many(&[entry("hello", "hola")], stamp()).unwrap();
+        assert_eq!(
+            store
+                .get("hello", "English", "Spanish", &scope, false, stamp())
+                .unwrap()
+                .as_deref(),
+            Some("hola"),
+            "ttl_days={ttl_days}"
+        );
+        assert_eq!(store.stats(stamp()).unwrap().ttl_days, ttl_days);
+        store.close(stamp()).unwrap();
+    }
+    for ttl_days in [max_working_ttl + 1, 999_999_999, 1_000_000_000, i64::MAX] {
+        let root = Scratch::new();
+        assert!(
+            matches!(
+                Store::open(
+                    &root.0,
+                    StoreOptions {
+                        ttl_days,
+                        ..StoreOptions::default()
+                    },
+                    stamp(),
+                ),
+                Err(StoreError::Validation(ref msg)) if msg == "invalid retention days"
+            ),
+            "ttl_days={ttl_days}"
+        );
+    }
+
+    let root = Scratch::new();
+    let mut store = Store::open(
+        &root.0,
+        StoreOptions {
+            max_entries: i64::MAX as u64,
+            ..StoreOptions::default()
+        },
+        stamp(),
+    )
+    .unwrap();
+    store.put_many(&[entry("hello", "hola")], stamp()).unwrap();
+    assert_eq!(store.stats(stamp()).unwrap().max_entries, i64::MAX);
+    store.close(stamp()).unwrap();
+
+    for max_entries in [(i64::MAX as u64) + 1, u64::MAX] {
+        let root = Scratch::new();
+        assert!(
+            matches!(
+                Store::open(
+                    &root.0,
+                    StoreOptions {
+                        max_entries,
+                        ..StoreOptions::default()
+                    },
+                    stamp(),
+                ),
+                Err(StoreError::Validation(ref msg))
+                    if msg == "cache max entries exceeds integer range"
+            ),
+            "max_entries={max_entries}"
+        );
+    }
+    // TTL expiry runs before cap enforcement, as in Python `init()`.
+    let root = Scratch::new();
+    assert!(matches!(
+        Store::open(
+            &root.0,
+            StoreOptions {
+                ttl_days: max_working_ttl + 1,
+                max_entries: (i64::MAX as u64) + 1,
+                ..StoreOptions::default()
+            },
+            stamp(),
+        ),
+        Err(StoreError::Validation(ref msg)) if msg == "invalid retention days"
+    ));
+
+    // A huge hit-flush threshold never auto-flushes; hits stay pending
+    // until an explicit flush (here via `stats()`), as in Python.
+    let root = Scratch::new();
+    let mut store = Store::open(
+        &root.0,
+        StoreOptions {
+            hit_flush_threshold: u64::MAX,
+            ..StoreOptions::default()
+        },
+        stamp(),
+    )
+    .unwrap();
+    store.put_many(&[entry("hello", "hola")], stamp()).unwrap();
+    for _ in 0..3 {
+        assert!(
+            store
+                .get("hello", "English", "Spanish", &scope, true, stamp())
+                .unwrap()
+                .is_some()
+        );
+    }
+    assert_eq!(store.flush_hits(stamp()).unwrap(), 3);
+    assert_eq!(store.flush_hits(stamp()).unwrap(), 0);
+    assert_eq!(store.stats(stamp()).unwrap().total_hits, 3);
+    store.close(stamp()).unwrap();
+}
+
+#[test]
+fn retention_cutoff_follows_reference_clock_and_ordering() {
+    use bth_candidate::storage::StoreError;
+    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let scope =
+        CacheScope::try_from(serde_json::from_value::<ScopeInput>(f["scope"].clone()).unwrap())
+            .unwrap();
+    let entry = |text, translation| CacheEntry {
+        text,
+        source: "English",
+        target: "Spanish",
+        translation,
+        scope: &scope,
+    };
+    let invalid = |r: Result<_, StoreError>| matches!(r, Err(StoreError::Validation(ref msg)) if msg == "invalid retention days");
+    let open = |root: &Scratch, ttl_days, hit_flush_threshold, now| {
+        Store::open(
+            &root.0,
+            StoreOptions {
+                ttl_days,
+                hit_flush_threshold,
+                ..StoreOptions::default()
+            },
+            now,
+        )
+    };
+
+    // `_utc_now()` converts to UTC before subtracting (ddcaa33 cache.py),
+    // so the year-1 boundary is a UTC date boundary. Outcomes recorded from
+    // the frozen reference on Python 3.11.15.
+    let east = OffsetDateTime::parse("2026-12-09T01:00:00+14:00", &Rfc3339).unwrap();
+    assert!(invalid(
+        open(&Scratch::new(), 739_958, 100, east).map(|_| ())
+    ));
+    let west = OffsetDateTime::parse("2026-12-09T23:00:00-14:00", &Rfc3339).unwrap();
+    assert!(open(&Scratch::new(), 739_959, 100, west).is_ok());
+
+    let year_one = time::Date::from_calendar_date(1, time::Month::January, 1)
+        .unwrap()
+        .with_hms(3, 4, 5)
+        .unwrap()
+        .assume_utc();
+    let max_ttl = (stamp() - year_one).whole_days();
+    let earlier = stamp() - TimeDelta::days(1);
+
+    // `get` computes the cutoff before the lookup, so a miss raises too.
+    let root = Scratch::new();
+    let mut store = open(&root, max_ttl, 100, stamp()).unwrap();
+    assert!(invalid(
+        store
+            .get("absent", "English", "Spanish", &scope, false, earlier)
+            .map(|_| ())
+    ));
+    // `put_many` computes the cutoff only when retention is due.
+    store.put_many(&[entry("hello", "hola")], earlier).unwrap();
+    store.close(stamp()).unwrap();
+
+    // `cleanup` flushes pending hits before computing the cutoff, so the
+    // hit is persisted even though the cutoff then fails.
+    let root = Scratch::new();
+    let mut store = open(&root, 30, u64::MAX, stamp()).unwrap();
+    store.put_many(&[entry("hello", "hola")], stamp()).unwrap();
+    assert!(
+        store
+            .get("hello", "English", "Spanish", &scope, true, stamp())
+            .unwrap()
+            .is_some()
+    );
+    assert!(invalid(store.cleanup(max_ttl + 1, stamp()).map(|_| ())));
+    let hits: i64 = rusqlite::Connection::open(root.0.join("translations.db"))
+        .unwrap()
+        .query_row("SELECT hit_count FROM translations_v2", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(hits, 1);
+    store.close(stamp()).unwrap();
 }

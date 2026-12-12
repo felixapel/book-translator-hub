@@ -164,17 +164,11 @@ fn decimal(text: &str) -> Result<Option<u64>, ProxyError> {
 }
 
 /// `ipaddress.ip_address`: the address and whether an IPv6 scope id follows.
+/// Delegates to `python_ip`, which applies the reference scope rule (a scope
+/// id containing `/` or `%` rejects the address; scoped IPv4 is rejected).
 fn ip_address(text: &str) -> Option<(IpAddr, bool)> {
-    match text.split_once('%') {
-        None => python_ip(text).map(|address| (address, false)),
-        Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => {
-            match python_ip(address)? {
-                address @ IpAddr::V6(_) => Some((address, true)),
-                IpAddr::V4(_) => None,
-            }
-        }
-        Some(_) => None,
-    }
+    let address = python_ip(text)?;
+    Some((address, text.contains('%')))
 }
 
 fn token(
@@ -1012,4 +1006,33 @@ pub fn run(args: &[OsString], env: &Environ, system: &SystemFiles, stderr: &mut 
     };
     let _ = writeln!(stderr, "[proxy-config] ERROR: {detail}");
     EX_CONFIG
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn ip_address_scope_rules_match_python_ipaddress() {
+        // `ipaddress.ip_address` on the reference interpreter (3.11.15):
+        // a scope id is part of an IPv6 address; `/` or a second `%` in the
+        // scope, an empty scope, and any scope on IPv4 all reject.
+        assert_eq!(
+            ip_address("fe80::1%eth0"),
+            Some((IpAddr::V6("fe80::1".parse().unwrap()), true))
+        );
+        assert_eq!(
+            ip_address("1.2.3.4"),
+            Some((IpAddr::V4("1.2.3.4".parse().unwrap()), false))
+        );
+        for rejected in [
+            "fe80::1%eth0/64",
+            "fe80::1%eth0%lo",
+            "fe80::1%",
+            "1.2.3.4%eth0",
+            "::1%lo/128",
+        ] {
+            assert_eq!(ip_address(rejected), None, "{rejected}");
+        }
+    }
 }

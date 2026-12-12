@@ -7,17 +7,18 @@ exact mismatch set at a modest N: it passes today and fails if any known
 divergence appears, disappears, or changes output. Known classes (see
 docs/maintainers/rust-runtime-parity.md, "Randomized differential checks"):
 
-* ``authority_identity``: the Rust helper rejects inputs outside its
-  already-validated domain (userinfo, query/fragment, missing or empty
-  path, non-http(s) scheme, control/space characters) that the Python
-  ``urlsplit`` identity accepts.
-* ``custom_endpoint`` (larger N only; absent at this pinned N): the Rust
+* ``custom_endpoint`` (larger N only; absent at this pinned N, so the
+  pinned set below is empty): the Rust
   config parser accepts a non-public IP-literal endpoint syntactically;
   startup vetting (``vet_custom_endpoints``) then rejects it with the
   reference message before serving, as ``_validate_custom_endpoint``
   does at validation time in Python.
 
-Fixed classes that no longer appear: ``python_float``/``python_int``
+Fixed classes that no longer appear: ``authority_identity`` (the Rust
+helper is now a pure ``urlsplit`` view like the reference, so spellings
+both validators accept -- embedded tab/CR/LF, leading C0 controls,
+empty ``?``/``#`` markers, space-bearing hosts -- keep their identity
+instead of failing at login), ``python_float``/``python_int``
 (edge whitespace and exact big ints), the cookie payload classes
 (``signed_cookie_payload``/``cwa_cookie_user``), whose Rust parser now
 accepts exactly what Python ``json.loads`` accepts. The cookie header
@@ -35,8 +36,12 @@ compare accept/reject only: Rust reports the bare setting name where
 Python raises a sentence (the candidate's M1 convention).
 
 Regenerate the list after an intentional generator or divergence change
-with ``find_mismatches(20261209, 40, <binary>)`` from
-``tools.parity.differential``, sorted ``json.dumps`` lines.
+with ``find_mismatches(20261209, 400, <binary>)`` from
+``tools.parity.differential``, sorted ``json.dumps`` lines. A substantial
+share of cases per function is single-defect (an exactly-valid shape with
+one aspect mutated) and cookie payloads include raw duplicate-key JSON,
+so one-clause candidate regressions diverge at this seed/N instead of
+hiding behind a second defect or an absent shape.
 
 ``BT_DIFFERENTIAL_BINARY`` supplies a prebuilt example binary (CI builds it
 in the pinned Rust image and passes it in); ``BT_REQUIRE_DIFFERENTIAL=1``
@@ -57,22 +62,9 @@ from tools.parity import differential
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = differential.DEFAULT_SEED
-N_PER_FUNCTION = 40
+N_PER_FUNCTION = 400
 
-_KNOWN_TEXT = r"""{"fn": "authority_identity", "input": "//\u0130.example:00080/%2e%2e/x", "python": "\"://i\\u0307.example:80/%2e%2e/x\"", "rust": "error"}
-{"fn": "authority_identity", "input": "//example.com.:65535/\u00fc\u00f1\u00ef-path", "python": "\"://example.com.:65535/\\u00fc\\u00f1\\u00ef-path\"", "rust": "error"}
-{"fn": "authority_identity", "input": "//example.com:65535/p;params=1", "python": "\"://example.com:65535/p;params=1\"", "rust": "error"}
-{"fn": "authority_identity", "input": "://010.000.0.1:65535/ajax/emailstat", "python": "\"://:80://010.000.0.1:65535/ajax/emailstat\"", "rust": "error"}
-{"fn": "authority_identity", "input": "://STRASSE.example:00080/\u00fc\u00f1\u00ef-path#frag", "python": "\"://:80://STRASSE.example:00080/\\u00fc\\u00f1\\u00ef-path\"", "rust": "error"}
-{"fn": "authority_identity", "input": "HTTPS://@localhost:65535//double", "python": "\"https://localhost:65535//double\"", "rust": "error"}
-{"fn": "authority_identity", "input": "HTTPS:1.2.3.4.5:443/a%20b", "python": "\"https://:4431.2.3.4.5:443/a%20b\"", "rust": "error"}
-{"fn": "authority_identity", "input": "Http://M\u00dcNCHEN.EXAMPLE:80/", "python": "\"http://m\\u00fcnchen.example:80/\"", "rust": "error"}
-{"fn": "authority_identity", "input": "\u001cHttp://[::ffff:1.2.3.4]/ajax/emailstat", "python": "\"http://[::ffff:1.2.3.4]:80/ajax/emailstat\"", "rust": "error"}
-{"fn": "authority_identity", "input": "http://\u0130.example:/a b?x=1", "python": "\"http://i\\u0307.example:80/a b\"", "rust": "error"}
-{"fn": "authority_identity", "input": "https://:pass@a.b.c.d.example:8080/\u00fc\u00f1\u00ef-path#frag", "python": "\"https://a.b.c.d.example:8080/\\u00fc\\u00f1\\u00ef-path\"", "rust": "error"}
-{"fn": "authority_identity", "input": "https://ho\u0001st.example:80/%2e%2e/x", "python": "\"https://ho\\u0001st.example:80/%2e%2e/x\"", "rust": "error"}
-{"fn": "authority_identity", "input": "https:m\u00fcnchen.example:8080/a b", "python": "\"https://:443m\\u00fcnchen.example:8080/a b\"", "rust": "error"}
-{"fn": "authority_identity", "input": "ws://\u03a3\u03a3.example:8080/api/Account", "python": "\"ws://\\u03c3\\u03c3.example:8080/api/Account\"", "rust": "error"}"""
+_KNOWN_TEXT = ""
 KNOWN_DIVERGENCES = [json.loads(line) for line in _KNOWN_TEXT.splitlines() if line]
 
 

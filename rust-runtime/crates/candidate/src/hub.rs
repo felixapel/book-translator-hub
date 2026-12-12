@@ -489,17 +489,13 @@ impl Split {
 /// `ipaddress.ip_address(text).is_loopback` on Python 3.11.15 (an IPv4-mapped
 /// IPv6 address is loopback when its IPv4 address is); `None` when invalid.
 fn ip_is_loopback(text: &str) -> Option<bool> {
-    let (address, scoped) = match text.split_once('%') {
-        None => (text, false),
-        Some((address, scope)) if !scope.is_empty() && !scope.contains('%') => (address, true),
-        Some(_) => return None,
-    };
-    match python_ip(address)? {
+    // `python_ip` applies the reference scope rule (a scope id containing
+    // `/` or `%` is not an address at all); a scoped IPv4 stays rejected.
+    match python_ip(text)? {
         IpAddr::V6(v6) => {
             Some(v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()))
         }
-        IpAddr::V4(v4) if !scoped => Some(v4.is_loopback()),
-        IpAddr::V4(_) => None,
+        IpAddr::V4(v4) => Some(v4.is_loopback()),
     }
 }
 

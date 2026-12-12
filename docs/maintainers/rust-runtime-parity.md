@@ -111,7 +111,13 @@ through the frozen Python reference functions (imported in-process from
 the verified archive tree) and through the Rust candidate's pure functions
 (via the `differential` example binary, JSON lines on stdin/stdout), and
 reports every mismatch with a character-deletion minimal input that
-preserves both outcomes exactly. It covers only pure functions:
+preserves both outcomes exactly. Reference modules are evicted from
+`sys.modules` unconditionally before import and every reference
+callable's identity against its freshly imported module is asserted
+(the compiled `COOKIE_NAME_RE` pattern is a `re.Pattern` with no
+`__module__` naming its frozen module, so it is covered by attribute
+identity), so a doctored `__file__` cannot shadow the archive. It
+covers only pure functions:
 `reader_session._cwa_cookie_user` / `_signed_cookie_payload` /
 `_authority_identity` against `cookies::cwa_cookie_user` /
 `signed_cookie_payload` and `persistence::authority_identity`, plus
@@ -154,18 +160,32 @@ python3.11 -m unittest tests.parity.test_differential
 ```
 
 The default CLI run is seed `20261209`, N=300 inputs per function. The
-unittest pins the exact mismatch set at N=40 per function (14 records,
-unchanged by the cookie classes below):
+unittest pins the exact mismatch set at N=400 per function (0 records):
 it passes today and fails if a known divergence appears, disappears, or
 changes output, so fixing a class requires updating the list in
 [tests/parity/test_differential.py](../../tests/parity/test_differential.py)
 and this section together. Findings below are from seed `20261209`,
-N=4000 per function (96,000 cases, 1,610 mismatches: 1,603 in
-`authority_identity` outside its already-validated domain and 7
-parse-layer `custom_endpoint` cases (non-public IP literals) that startup
-vetting rejects; zero
-for every other function, including the number, cookie payload, cookie
-header and validation functions).
+N=4000 per function (96,000 cases, 2 mismatches, parse-layer
+`custom_endpoint` cases (non-public IP literals) that startup vetting
+rejects; seeds 1 and 42 give 1 such case each; zero
+for every other function, including `authority_identity` and the number,
+cookie payload, cookie header and validation functions). The generators
+bias toward acceptance (exactly-valid origin, URL and selected-cookie
+shapes a substantial fraction of the time, plus a single-defect share
+that starts from an exactly-valid shape and mutates one aspect: path,
+port, mask/prefix, host character, scheme, IPv6 zone, query/fragment
+marker, cookie separator, ...), so at this seed every function is
+Python-accepted on at least 30% of cases (`hub_origin` 1,226/4,000;
+`cors_origin` 2,045/4,000; headers carrying both `session` and
+`remember_token` in 2,278 `cwa_selected_cookies` cases). Cookie
+payloads include raw duplicate-key JSON for the looked-up keys
+(`_user_id`/`user`, with differing values/types and `\uXXXX`-escaped
+spellings), and empty/whitespace-only selected-cookie headers still
+occur (36 at the pinned seed/N), so one-clause regressions (first-wins
+duplicate keys, a clamped proxy prefix, a dropped endpoint path check,
+U+001C number trimming, always-reject CORS, a wrong cookie separator)
+fail the pinned gate; each was mutation-verified at seed `20261209`,
+N=400.
 The number classes were fixed in `config::python_float`/`python_int`: bare
 `float()`/`int()` strip every `str.strip()` whitespace character except
 U+001C..U+001F, and `python_int` now returns the exact canonical decimal
@@ -194,10 +214,10 @@ so the glibc example binary runs in the slim Python image.
 
 | Function | Divergence | Minimal input | Python | Rust | N |
 |---|---|---|---|---|---|
-| `authority_identity` | Rust rejects outside its validated domain | `http://u@host/p` | `http://host:80/p` | reject | 1603 |
+| `authority_identity` | Rust rejected a validator-accepted spelling (fixed) | `http://u@host/p` | `http://host:80/p` | `http://host:80/p` | 0 |
 | `authority_identity` | Rust accepted malformed bracketed host (fixed) | `http://[1::2::3]/p` | raises | reject | 0 |
 | `authority_identity` | Rust accepted NFKC-dangerous netloc (fixed) | `http://℀ost.example/p` | raises | reject | 0 |
-| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:80/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 7 |
+| `custom_endpoint` | Rust parse accepts a non-public IP literal; startup vetting rejects it | `https://127.0.0.1:443/v1/chat/completions` | `must resolve only to public addresses` | accepted at parse | 2 |
 
 Notes on the classes:
 
@@ -212,34 +232,27 @@ Notes on the classes:
   and `python_int` returns exact decimal text so bare callers
   (`parse_positive_int`, `_positive_float`) saturate only when reducing
   to `usize` or comparing a declared length.
-- `authority_identity` counts by rejected cause: non-http(s) scheme 805,
-  no `://` 253, missing path 122, control/space characters 121,
-  query/fragment 113, userinfo 95, empty path after `/` 78, empty host
-  16. The candidate helper documents an already-validated authority
-  (M4 validation runs first), so these are precondition-domain
-  divergences, not in-domain spelling differences: across the run there
-  were **zero** both-accept string differences (host lowercasing incl.
-  `İ` and final sigma, IPv6 zone case, IPv4-mapped spelling, and
-  leading-zero/zero/empty ports all match). The two reverse rows were
-  also outside the validated domain, and are now fixed in the helper
-  itself: `persistence::authority_identity` rejects a bracketed host
-  that is neither an IPv6 literal (zone allowed) nor a vFuture name via
-  `proxy_config::check_bracketed_host`, and rejects an authority holding
-  an NFKC-dangerous code point (the 19-code-point Unicode 14 table in
-  `hub`), matching the inputs Python's `urlsplit` raises on. The
-  reachability claim behind the old rows was verified end to end: the
-  only production callers pass a validated auth URL
-  (`reader_session.py` `_validate_auth_url` then `_authority_identity`;
-  `auth.py` `_validate_http_url` then `_authority_identity`;
-  `BrokerSettings::parse` / `AuthSettings::parse` via
-  `authority_endpoint`, then `Subject::reader_verified` /
-  `cwa_user_verified`), and for `http://[1::2::3]:8083/ajax/emailstat`
-  and `http://℀ost.example:8083/ajax/emailstat` both engines' validators
-  reject with identical messages (`BT_CWA_AUTH_URL must be an http(s)
-  URL`; `BT_READER_AUTH_URL is invalid`), so no configuration value
-  passing both validations can reach the identity with such a host.
-  vFuture and zoned hosts pass both validations and yield identical
-  identities.
+- `authority_identity` is fixed. `persistence::authority_identity` is
+  now a pure `urlsplit` view over `provider::urlsplit`, like the
+  reference: a missing hostname renders empty, an absent or zero port
+  takes the scheme default, the host is bracketed again only when it
+  contains a `:`, and query, fragment and userinfo never reach the
+  output. The earlier stricter helper rejected spellings both
+  validators accept (embedded tab/CR/LF, empty `?`/`#` markers, leading
+  C0 controls, a space-bearing reader host), so those configurations
+  passed startup and failed at login (`BrokerError::Unavailable`;
+  `AuthError::Rejected`) instead of producing the reference identity.
+  `persistence::tests::authority_identity_composes_with_auth_validation`
+  pins every validator-accepted URL in the recorded tables to its
+  frozen-reference identity. `provider::urlsplit` now folds hostname
+  case only before the first `%`, as CPython 3.11.15 does, so an
+  uppercase IPv6 zone keeps its case. At seed `20261209`, N=4000,
+  `authority_identity` reports zero mismatches (previously 1,603):
+  both-accept spellings (host lowercasing incl. `İ` and final sigma,
+  IPv6 zone case, IPv4-mapped spelling, leading-zero/zero/empty ports)
+  and both-reject malformed bracketed and NFKC-dangerous hosts (the two
+  fixed rows above, still covered by
+  `authority_identity_rejects_what_urlsplit_raises`) all match.
 - Validation classes are fixed and no longer diverge (zero mismatches
   at N=4000 for `cwa_auth_url`, `reader_auth_url`,
   `public_origin_reader`, `public_origin_server`, `cors_origin`,
@@ -251,11 +264,13 @@ Notes on the classes:
   rule instead of rejecting tab/CR/LF; bracketed hosts accept vFuture
   names via `check_bracketed_host` in `authority_endpoint` and
   `clean_origin`; `auth::python_ip` accepts (and drops) an IPv6 scope
-  id like `ipaddress`, so scoped trusted-proxy networks and zoned
-  loopback origins match; `config::cors_origin` uses the `urlsplit`
+  id like `ipaddress` (and rejects one containing `/`), so scoped
+  trusted-proxy networks and zoned loopback origins match;
+  `config::cors_origin` uses the `urlsplit`
   view instead of WHATWG `Url::parse`, so out-of-range dotted quads
   (`999.1.1.1`) and empty query/fragment markers (`https://a.test?`)
-  match the reference. The 7 remaining `custom_endpoint` cases are
+  match the reference. The remaining `custom_endpoint` mismatches at
+  this seed (2 at N=4000) are
   parse-layer only: Python's `_resolve_custom_endpoint` rejects a
   non-public IP literal at validation time, while the candidate parses
   it syntactically and rejects it at startup in
@@ -263,6 +278,104 @@ Notes on the classes:
   same message, and again before every attempt in `vet_custom`; no
   configuration reaches the network either way. Hostname endpoints are
   vetted per attempt in Rust and at startup in Python by design.
+- Non-ASCII (IDNA) and zoned hosts sit outside this pure-function
+  comparison (custom-endpoint DNS is stubbed here and transport is not
+  exercised); the transport follows the reference stack step by step.
+  Configuration validation still uses the `urlsplit` view (the vetting
+  identity, including per-attempt custom-endpoint DNS vetting and
+  pinning), but `Endpoint` also carries the original configured URL and
+  the transport derives the wire authority from it exactly as the
+  reference does: `requests` `prepare_url` (leading-whitespace strip,
+  the non-HTTP early return, first `parse_url`, the IDNA and
+  `*`/`.`-label rules, netloc reconstruction with a zero port dropped,
+  `requote_uri`), `prepare_headers` (each value checked with
+  `requests`' validity rule — empty, or first character not Unicode
+  whitespace and no CR/LF anywhere — raising definitive
+  `InvalidHeader` between the URL and cookie stages),
+  `prepare_cookies` (a stdlib `urlparse` of the
+  prepared URL), `Session.send` adapter selection on the prepared
+  URL, `_urllib3_request_context` (the stdlib hostname/port of the
+  prepared URL) and pool host normalisation of that unbracketed
+  hostname. DNS lookups encode the host with CPython's
+  stdlib `idna` codec (IDNA2003 nameprep, as `socket.getaddrinfo`
+  does), while the DNS node, TLS SNI and `Host` header use the derived
+  pool host (urllib3 IDNA2008 strict per label), so `faß.example`
+  resolves as `fass.example` but goes on the wire as
+  `xn--fa-hia.example`. Spellings `urlsplit` accepts but the wire
+  stack rejects — a tab/CR/LF in the host, a bracketed vFuture name
+  (`[v1.fe80]`), a non-ASCII label the strict encoder rejects after
+  lowering (the Kelvin-sign case), a `*`- or `.`-led host — fail
+  definitively as `InvalidURL` before DNS; a leading C0 control (or
+  tab/CR/LF in the scheme) skips `requests` preparation and fails
+  adapter selection as `InvalidSchema` — definitive, with no
+  fallback, as in the reference; a prepared bracketed host the
+  stdlib check rejects (embedded-IPv4 range, second-`%` zone) fails
+  `prepare_cookies` as a plain `ValueError` (definitive, but
+  fallback-eligible); a port the stdlib read rejects on the prepared
+  URL is wrapped as `InvalidURL` by the adapter's pool-key
+  construction (definitive, no fallback). Accepted header values are
+  latin-1 encoded at the `putheader` stage — after the pool stages,
+  before DNS or connect — while any wider character fails as a
+  fallback-eligible `UnicodeEncodeError` before a socket opens. One
+  documented divergence sits at the same stage: header values holding
+  bytes hyper cannot represent (C0 controls other than tab, and DEL)
+  are refused before connecting as a definitive, non-retryable error
+  with no fallback, where the reference sends those bytes verbatim;
+  no raw second HTTP client is kept for bytes real API keys never
+  contain. A custom
+  endpoint with a non-ASCII host is vetted but then fails the
+  pinned-host check on both sides ("custom endpoint host differs from
+  pinned resolution"), because the reference compares the punycode
+  pool host with the raw `urlsplit` hostname. The pool host is the
+  normalised stdlib hostname of the prepared URL, so a custom
+  `%eth0`-zoned literal (vetted by `is_global` without DNS, as
+  `ipaddress` does) requotes to a `%25eth0` pool host that differs
+  from the pinned `%eth0` and never connects, while the `%25eth0`
+  spelling matches its pin; a bare-`%` zone that survives
+  preparation (`[fe80::1%25a]`) fails pool normalisation as
+  `InvalidURL`. Zoned hosts follow urllib3's IPv6 and zone-id
+  rules: the `Host` header drops the zone as `http.client` does, a
+  pinned scoped literal keeps its scope into the connect, and an
+  unpinned scoped literal drops it (`item[4][0]` in `deadline_http`),
+  so the connect fails as a connection error. An unresolvable
+  custom-endpoint hostname reports Python's distinct
+  `upstream DNS failed` (or the timeout/capacity variant) instead of
+  the non-public-address message; Python raises it as an import-time
+  traceback (exit 1) where the candidate exits 78 with the same
+  message, as for every other startup configuration failure. The
+  encoder tables are generated from the reference interpreter by
+  `tools/parity/gen_idna_tables.py` (stringprep and NFKC decompositions
+  from Unicode 3.2, `idna` 3.18 data and Unicode 14 properties from
+  CPython 3.11.15). A production-composition sweep (every scalar in
+  wire and IDNA2003 positions, context forms and 300,000 random hosts;
+  Rust fed the original URL, oracle `prepare_url` + `parse_url` + pool
+  normalisation) found 657 reachable wire-host mismatches before this
+  derivation and none after, on 4,665,353 cases with no IDNA2003
+  difference in either state; the only after-state accepts beyond the
+  oracle are 545 hosts `urlsplit` already rejects at configuration
+  time, which never reach the transport. A stage-order sweep
+  (127,638 cases: leading C0/whitespace, tab/CR/LF at every
+  position, every BMP scalar in host and zone positions,
+  scoped-literal forms, ports; oracle the full live `requests`
+  pipeline with the reference deadline adapter over stubbed
+  loopback DNS) found 402 error-class or wire mismatches before
+  this staging and none after. A header-stage sweep (842 cases:
+  every byte 0x00-0xFF in leading, middle and trailing value
+  positions, selected non-Latin-1 characters, and stage-failing URL
+  combinations; same live oracle) found no error-class or wire
+  mismatches apart from the C0/DEL cases above (85 cases, each
+  refused pre-connect as a definitive error where the reference
+  sends the bytes verbatim or fails later at DNS). The Rust regeneration test
+  fails when `BT_REQUIRE_DIFFERENTIAL=1` is set without a reference
+  interpreter, but no CI job currently runs it under that flag: the
+  `rust-candidate` job lacks the pinned interpreter and the
+  differential step runs only the Python unittest, so covering it
+  needs a CI change (run the built test binary's table test in the
+  pinned-interpreter container with `BT_IDNA_REF_PYTHON` pointing at
+  its venv, or run `gen_idna_tables.py --check` there directly).
+  One residue remains: rustls cannot send an IP-literal SNI, so a
+  scoped HTTPS host goes without SNI where OpenSSL sends
+  `fe80::1%eth0` verbatim.
 - Cookie payload classes are fixed and no longer diverge: the
   candidate parser accepts exactly what Python `json.loads` accepts
   on the bounded payload (the first run had 318
@@ -270,7 +383,10 @@ Notes on the classes:
   `1e400` overflow to `inf`, lone-surrogate escapes, and ints above
   u64, plus 57 `cwa_cookie_user` mismatches where such a payload hid
   a valid user id). The parser also matches Python on duplicate keys
-  (last value wins), nesting rejection at the recursion boundary
+  (last value wins; the generators emit duplicated `_user_id`/`user`
+  keys with differing values/types and `\uXXXX`-escaped spellings, the
+  only shape that separates last-wins from a first-wins lookup),
+  nesting rejection at the recursion boundary
   (990 containers, the differential harness's stack depth; Python's
   own boundary is stack-dependent), the 4300-digit int conversion
   limit, space/tab/LF/CR-only whitespace, and trailing-data
@@ -291,10 +407,12 @@ Notes on the classes:
   variants (`path`, `expires`, `max-age`, `secure`, ...), `$`-prefixed
   names (`$Version`, `$Path`, ...), duplicate names, the `expires`
   date shape, headers and names at the 8192/16384/128 bounds, and
-  non-ASCII (latin-1 and beyond) characters. Two helpers were made
+  non-ASCII (latin-1 and beyond) characters. Three helpers were made
   `pub` for the harness and are now the production paths:
   `cookies::selected_simple_cookies` (used by
-  `auth::selected_cookies`) and `cookies::ordered_cookie_header`
+  `auth::selected_cookies`), `cookies::selected_cookie_pair` (the
+  `("; ", "\0")` rendering shared by `auth` session verification and
+  the harness example) and `cookies::ordered_cookie_header`
   (used by `reader_session` credential ordering); their extraction
   changed no behaviour. Scope limits: `reader_selected_cookies`
   covers the CWA ordered list and the Kavita base name only — the
@@ -821,7 +939,8 @@ rustls with the bundled webpki root set.
   provider read sooner; IP-literal provider hosts connect without taking one
   of the eight provider resolver slots (the reference still passes them
   through bounded `getaddrinfo`, so they differ only under resolver
-  saturation).
+  saturation); scoped IPv6 literals are the exception and go through
+  bounded resolution as in the reference.
 - Logging and fault handling are not at parity. The candidate writes only the
   two reference startup provider warnings (reused fallback model; a local
   endpoint resolving only to public addresses) to stderr, without the

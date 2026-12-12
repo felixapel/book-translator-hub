@@ -33,3 +33,5 @@ webpki-roots.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 flate2.workspace = true
+# Already in Cargo.lock via idna_adapter (url); used directly for the
+# reference IDNA codecs' NFC/NFKC steps and Unicode property lookups.

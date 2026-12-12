@@ -10,9 +10,9 @@ use crate::{
         python_strip,
     },
     provider::{
-        CUSTOM_PROVIDER_ID, HeaderProblem, Protocol, Provider, Providers, ReasoningFilter,
-        ResponseError, StreamEvent, TranslatorSettings, completion_request, header_value_check,
-        literal_host, parse_completion, parse_stream_line, python_is_global, retry_after_seconds,
+        CUSTOM_PROVIDER_ID, Protocol, Provider, Providers, ReasoningFilter, ResponseError,
+        StreamEvent, TranslatorSettings, completion_request, literal_host, parse_completion,
+        parse_stream_line, python_is_global, retry_after_seconds,
     },
     transport::{
         self, PostRequest, ResolveError, TransportError, UpstreamResponse, bounded_resolve, dedupe,
@@ -279,7 +279,10 @@ pub fn http_failure_policy(
 enum Failure {
     Budget(BudgetExceeded),
     CustomConfig,
-    CustomDns,
+    /// `_CustomEndpointDNSFailure`, carrying the reference resolver message
+    /// (`upstream DNS failed` / `upstream DNS timed out` /
+    /// `upstream DNS capacity exhausted`).
+    CustomDns(&'static str),
     Tls,
     /// `requests.RequestException`: status (0 for transport) and transient transport flag.
     Request {
@@ -305,11 +308,15 @@ impl From<TransportError> for Failure {
                 transport: true,
                 retry_after: None,
             },
-            TransportError::Protocol => Self::Request {
+            TransportError::Protocol
+            | TransportError::InvalidUrl
+            | TransportError::InvalidHeader
+            | TransportError::UnrepresentableHeader => Self::Request {
                 status: 0,
                 transport: false,
                 retry_after: None,
             },
+            TransportError::LocationValue | TransportError::HeaderEncoding => Self::Value,
         }
     }
 }
@@ -364,9 +371,18 @@ impl Translator {
         .flatten()
         {
             if provider.name() == CUSTOM_PROVIDER_ID {
+                // The reference distinguishes resolver failure
+                // (`_CustomEndpointDNSFailure: upstream DNS failed`, raised
+                // by `_bounded_getaddrinfo` around `ResolutionError`) from a
+                // resolved-but-non-public endpoint (a configuration error).
+                // Both abort startup at module import in the reference.
                 self.vet_custom(provider, None)
                     .await
-                    .map_err(|_| "LLM custom endpoint must resolve only to public addresses")?;
+                    .map_err(|failure| match failure {
+                        Failure::CustomDns(message) => message,
+                        Failure::Budget(_) => "upstream DNS failed",
+                        _ => "LLM custom endpoint must resolve only to public addresses",
+                    })?;
             }
         }
         Ok(())
@@ -428,7 +444,9 @@ impl Translator {
             .await
             .map_err(|e| match e {
                 ResolveError::Budget(b) => Failure::Budget(b),
-                ResolveError::Failed => Failure::CustomDns,
+                ResolveError::Failed => Failure::CustomDns("upstream DNS failed"),
+                ResolveError::TimedOut => Failure::CustomDns("upstream DNS timed out"),
+                ResolveError::Capacity => Failure::CustomDns("upstream DNS capacity exhausted"),
             })?,
         };
         if addresses.is_empty() || addresses.iter().any(|a| !python_is_global(*a)) {
@@ -496,19 +514,9 @@ impl Translator {
         pinned: Option<&[IpAddr]>,
     ) -> Result<UpstreamResponse, Failure> {
         let wire = completion_request(p, user, system, max_tokens, stream);
-        for (_, value) in &wire.headers {
-            match header_value_check(value) {
-                Ok(()) => {}
-                Err(HeaderProblem::Invalid) => {
-                    return Err(Failure::Request {
-                        status: 0,
-                        transport: false,
-                        retry_after: None,
-                    });
-                }
-                Err(HeaderProblem::Encoding) => return Err(Failure::Value),
-            }
-        }
+        // The transport stages `prepare_url`, `prepare_headers`, the
+        // cookie/adapter/pool derivation and the `putheader` encode in
+        // reference order (see `transport::exchange`).
         let response = transport::post(PostRequest {
             endpoint: &p.spec.endpoint,
             headers: &wire.headers,
@@ -647,7 +655,7 @@ impl Translator {
                     return Err(Err(b));
                 }
                 Failure::CustomConfig => return Err(Ok(CallError::new(0, false, false))),
-                Failure::CustomDns => {
+                Failure::CustomDns(_) => {
                     last = Some(CallError::new(0, true, true));
                     Self::sleep_before_retry(budget, 0.5, attempt, max_retries)
                         .await
@@ -1607,6 +1615,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wire_url_failures_keep_the_reference_classes() {
+        // `InvalidURL`/`InvalidSchema`/`InvalidHeader` are definitive
+        // `RequestException`s, as is the candidate-only refusal of
+        // header bytes hyper cannot represent (`UnrepresentableHeader`:
+        // non-retryable and never fallback-eligible, so a local-only
+        // request cannot fall back to a cloud provider); a plain
+        // `ValueError` from the stdlib URL checks (`prepare_cookies`)
+        // or the `putheader` latin-1 encode is definitive but
+        // fallback-eligible.
+        for error in [
+            TransportError::InvalidUrl,
+            TransportError::InvalidHeader,
+            TransportError::UnrepresentableHeader,
+        ] {
+            assert!(matches!(
+                Failure::from(error),
+                Failure::Request {
+                    status: 0,
+                    transport: false,
+                    retry_after: None,
+                }
+            ));
+        }
+        for error in [
+            TransportError::LocationValue,
+            TransportError::HeaderEncoding,
+        ] {
+            assert!(matches!(Failure::from(error), Failure::Value));
+        }
+    }
+
+    #[test]
     fn segment_envelope_is_fail_closed() {
         let ids = vec!["a".to_owned(), "b".to_owned()];
         let good = r#"{"protocol":"cwa-translate-segments/v1","translations":[{"id":"a","text":" x "},{"id":"b","text":"y"}]}"#;
@@ -1738,6 +1778,44 @@ mod tests {
                 .vet_custom_endpoints()
                 .await
                 .is_ok()
+        );
+    }
+
+    /// Startup vetting surfaces the reference's two distinct failures:
+    /// a resolved non-public endpoint (configuration error) and a resolver
+    /// failure (`_CustomEndpointDNSFailure: upstream DNS failed`).
+    #[tokio::test]
+    async fn startup_vetting_distinguishes_dns_failure_from_non_public() {
+        let local = "http://127.0.0.1:1/v1/chat/completions";
+        assert_eq!(
+            custom_translator("https://10.0.0.1/v1/chat/completions", local)
+                .vet_custom_endpoints()
+                .await,
+            Err("LLM custom endpoint must resolve only to public addresses")
+        );
+        // A ZWJ-only label fails IDNA2003 encoding before any DNS traffic.
+        assert_eq!(
+            custom_translator("https://\u{200D}.example/v1/chat/completions", local)
+                .vet_custom_endpoints()
+                .await,
+            Err("upstream DNS failed")
+        );
+        // Scoped global literals vet by `is_global` without DNS: the scope
+        // (including the literal `25eth0` of the `%25` form) is ignored.
+        assert!(
+            custom_translator(
+                "https://[2001:4860:4860::8888%25eth0]/v1/chat/completions",
+                local
+            )
+            .vet_custom_endpoints()
+            .await
+            .is_ok()
+        );
+        assert_eq!(
+            custom_translator("https://[::1%25lo]/v1/chat/completions", local)
+                .vet_custom_endpoints()
+                .await,
+            Err("LLM custom endpoint must resolve only to public addresses")
         );
     }
 
