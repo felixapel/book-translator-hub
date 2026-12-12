@@ -612,85 +612,14 @@ fi
 # four runtime binaries, and any Python path in any layer.
 if [ -f "$WORK/image.oci.tar" ] && [ -f "$WORK/metadata.json" ]; then
     log "Inspecting OCI tarball ..."
-    python3 -I - "$WORK/image.oci.tar" "$WORK/metadata.json" \
-        > "$WORK/logs/inspect.txt" 2> "$WORK/logs/inspect.err" <<'PYEOF'
-import hashlib, io, json, sys, tarfile
-tar_path, meta_path = sys.argv[1], sys.argv[2]
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-print("sha256=" + sha256_file(tar_path))
-with open(meta_path) as f:
-    meta = json.load(f)
-digest = meta.get("containerimage.digest") or (meta.get("containerimage.descriptor") or {}).get("digest") or ""
-print("image_digest=" + digest)
-def norm(name):
-    while name.startswith("./"):
-        name = name[2:]
-    return name.lstrip("/")
-def blob_name(d):
-    algo, hexpart = d.split(":", 1)
-    return f"blobs/{algo}/{hexpart}"
-WANTED = ["app/bth-candidate", "app/bth-hub", "app/bt-admin", "app/bth-proxy-config"]
-found = {}
-python_paths = []
-with tarfile.open(tar_path, "r:*") as outer:
-    members = {norm(m.name): m for m in outer.getmembers() if m.isfile()}
-    def read_member(name):
-        return outer.extractfile(members[name]).read()
-    index = json.loads(read_member("index.json"))
-    manifest = json.loads(read_member(blob_name(index["manifests"][0]["digest"])))
-    if "manifests" in manifest:
-        pick = None
-        for entry in manifest["manifests"]:
-            if entry.get("platform", {}).get("architecture") == "amd64":
-                pick = entry
-                break
-        if pick is None:
-            pick = manifest["manifests"][0]
-        manifest = json.loads(read_member(blob_name(pick["digest"])))
-    cfg = json.loads(read_member(blob_name(manifest["config"]["digest"])))
-    conf = cfg.get("config") or {}
-    labels = conf.get("Labels") or {}
-    print("user=" + (conf.get("User") or ""))
-    print("revision=" + (labels.get("org.opencontainers.image.revision") or ""))
-    print("engine=" + (labels.get("io.book-translator.engine") or ""))
-    print("admin_abi=" + (labels.get("io.book-translator.admin-abi") or ""))
-    layers = manifest.get("layers") or []
-    print("compressed_layers_bytes=" + str(sum(l["size"] for l in layers)))
-    for layer in layers:
-        raw = read_member(blob_name(layer["digest"]))
-        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as lt:
-            for mem in lt.getmembers():
-                name = norm(mem.name)
-                lname = name.lower()
-                if "python" in lname or lname.endswith((".py", ".pyc")):
-                    python_paths.append(name)
-                if name in WANTED and mem.isfile():
-                    data = lt.extractfile(mem).read()
-                    found[name] = (mem.size, format(mem.mode & 0o7777, "04o"),
-                                   hashlib.sha256(data).hexdigest())
-                    if mem.size == 0 or not mem.mode & 0o100:
-                        print("binary_bad=" + name)
-for name in WANTED:
-    if name in found:
-        size, mode, sha = found[name]
-        print(f"binary={name} {size} {mode} {sha}")
-    else:
-        print(f"binary_missing={name}")
-print("python_path_count=" + str(len(python_paths)))
-for p in python_paths:
-    print("python_path=" + p)
-PYEOF
+    python3 -I "$SCRIPT_DIR/rust-offline-oci.py" inspect-cold \
+        "$WORK/image.oci.tar" "$WORK/metadata.json" \
+        > "$WORK/logs/inspect.txt" 2> "$WORK/logs/inspect.err"
     INSPECT_RC=$?
     if [ "$INSPECT_RC" -ne 0 ]; then
         set_fail "OCI inspection failed with exit $INSPECT_RC (see logs/inspect.err)"
     else
         BINARY_PARTS=""
-        MISSING_PARTS=""
         PY_COUNT=0
         PY_LIST=""
         PY_SEEN=0
@@ -715,14 +644,6 @@ PYEOF
                         BINARY_PARTS=$ival
                     fi
                     ;;
-                binary_missing)
-                    if [ -n "$MISSING_PARTS" ]; then
-                        MISSING_PARTS="$MISSING_PARTS, $ival"
-                    else
-                        MISSING_PARTS=$ival
-                    fi
-                    ;;
-                binary_bad) set_fail "empty or non-executable binary in image: $ival" ;;
                 python_path_count) PY_COUNT=$ival ;;
                 python_path)
                     PY_SEEN=$((PY_SEEN + 1))
@@ -738,9 +659,6 @@ PYEOF
         done < "$WORK/logs/inspect.txt"
         if [ -n "$BINARY_PARTS" ]; then
             BINARIES_LINE=$BINARY_PARTS
-        fi
-        if [ -n "$MISSING_PARTS" ]; then
-            set_fail "missing binaries in image: $MISSING_PARTS"
         fi
         if is_uint "$PY_COUNT"; then
             if [ "$PY_COUNT" -eq 0 ]; then

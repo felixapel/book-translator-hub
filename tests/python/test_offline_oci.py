@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,12 +18,13 @@ oci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(oci)
 
 
-def layer(entries):
+def layer(entries, *, mode=0o644):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
         for name, value in entries:
             member = tarfile.TarInfo(name)
             if isinstance(value, bytes):
+                member.mode = mode
                 member.size = len(value)
                 archive.addfile(member, io.BytesIO(value))
             else:
@@ -56,6 +59,96 @@ class OfflineImageTests(unittest.TestCase):
                 oci.main(["oci", "extract", str(path), str(self.output), *targets])
         self.assertEqual(stdout.getvalue(), "")
         self.assertFalse(any(self.output.glob("*")))
+
+    def cold_image(self, *upper, mode=0o755, user="appuser"):
+        binaries = [("app/" + name, b"example") for name in
+                    ("bth-candidate", "bth-hub", "bt-admin", "bth-proxy-config")]
+        runtime = {"User": user, "Labels": {
+            "org.opencontainers.image.revision": "e" * 40,
+            "io.book-translator.engine": "rust", "io.book-translator.admin-abi": "1"}}
+        result, _, _ = fake_layout(self.layout, [layer(binaries, mode=mode), *upper], runtime=runtime)
+        return result
+
+    def inspect(self, digest, *, reject=None):
+        metadata = self.root / "metadata.json"
+        write_json(metadata, {"containerimage.digest": digest})
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            args = ["oci", "inspect-cold", str(self.bundle()), str(metadata)]
+            if reject:
+                with self.assertRaises(SystemExit):
+                    oci.main(args)
+                self.assertIn(reject, stderr.getvalue())
+                self.assertEqual(stdout.getvalue(), "")
+            else:
+                self.assertEqual(oci.main(args), 0)
+        return stdout.getvalue().splitlines()
+
+    def test_cold_receipt_checks_metadata_and_all_layers_including_replaced_python_files(self):
+        manifest = self.cold_image(layer([("old.py", b"text")]), layer([(".wh.old.py", b"")]))
+        self.inspect("sha256:" + "0" * 64, reject="digest")
+        lines = self.inspect(manifest["digest"])
+        self.assertIn("image_digest=" + manifest["digest"], lines)
+        self.assertIn("user=appuser", lines)
+        self.assertIn("revision=" + "e" * 40, lines)
+        self.assertIn("engine=rust", lines)
+        self.assertIn("admin_abi=1", lines)
+        # The existing policy checks every layer path, including the marker.
+        self.assertIn("python_path_count=2", lines)
+        self.assertIn("python_path=.wh.old.py", lines)
+        self.assertIn("python_path=old.py", lines)
+        self.assertEqual(sum(row.startswith("binary=") for row in lines), 4)
+        self.assertIn("binary=app/bth-candidate 7 0755 " + hashlib.sha256(b"example").hexdigest(), lines)
+
+    def test_cold_receipt_rejects_removed_nonexecutable_or_empty_binary_and_line_breaks(self):
+        for i, (extra, options, reason) in enumerate((
+            ([layer([("app/.wh.bth-candidate", b"")])], {}, "whiteout"),
+            ([], {"mode": 0o644}, "non-executable"),
+            ([layer([("app/bth-hub", b"")], mode=0o755)], {}, "empty"),
+            ([], {"user": "appuser\nengine=rust"}, "field"),
+        )):
+            with self.subTest(reason=reason):
+                self.layout = self.root / str(i)
+                descriptor = self.cold_image(*extra, **options)
+                self.inspect(descriptor["digest"], reject=reason)
+
+    def test_cold_receipt_binds_direct_and_wrapped_buildkit_indexes(self):
+        manifest = self.cold_image()
+        runtime = {**manifest, "platform": {"os": "linux", "architecture": "amd64"}}
+        proof = {"platform": {"os": "unknown", "architecture": "unknown"}, "annotations": {
+            "vnd.docker.reference.type": "attestation-manifest",
+            "vnd.docker.reference.digest": runtime["digest"]}}
+        blobs = self.layout / "blobs/sha256"
+
+        def store(data):
+            digest = hashlib.sha256(data).hexdigest()
+            (blobs / digest).write_bytes(data)
+            return {"digest": "sha256:" + digest, "size": len(data)}
+
+        proof.update(store(b'{"schemaVersion": 2}'))
+        index = self.layout / "index.json"
+        write_json(index, {"schemaVersion": 2, "manifests": [runtime, proof]})
+        root = store(index.read_bytes())
+        direct = self.inspect(root["digest"])
+        write_json(index, {"schemaVersion": 2, "manifests": [root]})
+        wrapped = self.inspect(root["digest"])
+        self.assertEqual(direct[1:], wrapped[1:])
+        self.assertIn("image_digest=" + root["digest"], wrapped)
+        self.assertIn("python_path_count=0", wrapped)
+        self.inspect(runtime["digest"], reject="digest")
+        write_json(index, {"schemaVersion": 2, "manifests": [runtime, runtime]})
+        self.inspect(store(index.read_bytes())["digest"], reject="one")
+
+    def test_cold_launcher_uses_the_checked_inspector_in_isolated_python(self):
+        script = (ROOT / "scripts/rust-cold-build-qualify.sh").read_text()
+        self.assertIn('python3 -I "$SCRIPT_DIR/rust-offline-oci.py" inspect-cold', script)
+        descriptor = self.cold_image()
+        metadata = self.root / "metadata.json"
+        write_json(metadata, {"containerimage.descriptor": descriptor})
+        result = subprocess.run([sys.executable, "-I", ROOT / "scripts/rust-offline-oci.py",
+                                 "inspect-cold", self.bundle(), metadata], text=True,
+                                capture_output=True, check=True)
+        self.assertIn("image_digest=" + descriptor["digest"], result.stdout.splitlines())
 
     def test_validate_entire_image_before_comparing_either_export_format(self):
         manifest, config, layers = self.image(layer([(self.target, b"new")]))

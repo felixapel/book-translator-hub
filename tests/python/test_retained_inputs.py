@@ -22,7 +22,7 @@ def write_json(path, value):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
-def fake_layout(path, layers=None):
+def fake_layout(path, layers=None, *, runtime=None):
     def blob(data):
         content = data if isinstance(data, bytes) else json.dumps(data).encode()
         digest = hashlib.sha256(content).hexdigest()
@@ -31,7 +31,7 @@ def fake_layout(path, layers=None):
 
     (path / "blobs/sha256").mkdir(parents=True)
     write_json(path / "oci-layout", {"imageLayoutVersion": "1.0.0"})
-    config = blob({"os": "linux", "architecture": "amd64"})
+    config = blob({"os": "linux", "architecture": "amd64", "config": runtime or {}})
     layers = [blob(content) for content in (layers or [b"example layer"])]
     manifest = blob({"schemaVersion": 2, "config": config, "layers": layers})
     write_json(path / "index.json", {"schemaVersion": 2, "manifests": [manifest]})
