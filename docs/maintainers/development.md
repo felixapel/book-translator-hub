@@ -21,22 +21,35 @@ deadlines for individual requests even when worker heartbeats are healthy.
 
 ### Local Setup
 
-1. Create a virtual environment:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-2. Install dependencies:
-   ```bash
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements.txt
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements-audit.txt -r requirements/requirements-quality.txt
-   ```
-3. Run the development server:
-   ```bash
-   BT_AUTH_MODE=token BT_API_TOKEN=local-development-only python3 server.py
-   ```
+Use a fresh checkout with Git, Bash, GNU findutils, Python 3.11,
+`uv`, the Node version from `.node-version` and Chromium system libraries.
+Run the same local gates as the backend and frontend jobs with one command.
+
+```bash
+bash scripts/dev.sh
+```
+
+`bash scripts/dev.sh bootstrap` creates `.venv`, installs the three
+hash-locked Python dependency sets, runs `npm ci` and installs the pinned
+Chromium headless shell. Existing Node dependencies in this checkout are
+replaced by `npm ci`. Use `BTH_DEV_OFFLINE=1 bash scripts/dev.sh` with
+populated uv, npm and Playwright caches. Offline mode skips browser downloads.
+A missing cached browser fails the browser tests.
+
+`bash scripts/dev.sh verify` reuses the installed tools. It runs syntax
+checks, documentation, translation and hardening tests, the Gunicorn loopback
+test, quality checks, branch coverage, frontend checks and Chromium tests.
+For local changed-line coverage, set `BT_COVERAGE_BASE` to the exact base
+commit SHA. The full-suite floor is 80.5% and changed executable lines need
+80% coverage. CI also runs live dependency audits, secret scanning and
+independent Rust and container jobs. The local command does not start Docker.
+
+For individual backend commands activate the same environment.
+
+```bash
+source .venv/bin/activate
+BT_AUTH_MODE=token BT_API_TOKEN=local-development-only python3 server.py
+```
 
 ### Running Tests
 
@@ -215,11 +228,11 @@ required on protected branches. An unavailable worker must block the gate.
 
 `requirements/requirements.in` records runtime intent.
 `requirements/requirements.txt` is the reviewed production lock; every direct
-and transitive dependency is version-pinned and hashed. The auditor and lock
-compiler have independent locks in the same directory so CI does not resolve
+and transitive dependency is version-pinned and hashed. The auditor, quality tools and
+lock compiler have independent locks in the same directory so CI does not resolve
 mutable tooling at runtime.
 
-Regenerate all three locks with the currently approved compiler:
+Use the approved compiler to regenerate all four locks.
 
 ```bash
 python3.11 -m venv /tmp/cwa-lock-tools

@@ -1,6 +1,5 @@
 import os
 import unittest
-import json
 from unittest.mock import patch
 
 os.environ.setdefault("BT_AUTH_MODE", "disabled")

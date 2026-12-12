@@ -56,13 +56,6 @@
     "84f2a8f14a6cf55e4966714c",
     "e02ad076fd118234f37d4dc1"
   ],
-  "btctl_lifecycle.py:F401": [
-    "ce5d681d64b4310c10d243b3",
-    "d0fae94411342b449007c8cc"
-  ],
-  "btctl_reconfigure.py:F401": [
-    "bbc703f0c27a87da9e9ebcd4"
-  ],
   "btctl_unraid.py:BLE001": [
     "26909031ed14dfe123d94301",
     "26909031ed14dfe123d94301",
@@ -170,9 +163,6 @@
   "tests/python/test_cleanup_token.py:BLE001": [
     "23bdb19df4016fe0481dfdf6"
   ],
-  "tests/python/test_container_contract.py:F401": [
-    "f0faa03763b3f2763ccec3f6"
-  ],
   "tests/python/test_docs_contract.py:F841": [
     "13f2e518fee77a8704799b84",
     "13f2e518fee77a8704799b84"
@@ -185,14 +175,8 @@
   "tests/python/test_hardening.py:BLE001": [
     "46d1958df1b85886c631161d"
   ],
-  "tests/python/test_hardening.py:E401": [
-    "5cb2946296fe2450cc246874"
-  ],
   "tests/python/test_hardening.py:E402": [
     "4a1a30f74e5338ad86218781"
-  ],
-  "tests/python/test_hardening.py:F401": [
-    "fe3fbd118ea5cc47c17cc34a"
   ],
   "tests/python/test_private_artifacts.py:PLW1510": [
     "23ab04819d0c8e729d85afa2",
@@ -203,9 +187,6 @@
     "23bdb19df4016fe0481dfdf6",
     "23bdb19df4016fe0481dfdf6",
     "23bdb19df4016fe0481dfdf6"
-  ],
-  "tests/python/test_stream_endpoint.py:F401": [
-    "176544b2e9ccaabd385049e3"
   ],
   "tests/python/test_translation.py:E401": [
     "2b5b92f2f74853b227b9c678"
@@ -249,18 +230,8 @@
     "e02ad076fd118234f37d4dc1",
     "e02ad076fd118234f37d4dc1"
   ],
-  "tools/parity/lifecycle.py:F401": [
-    "bbc703f0c27a87da9e9ebcd4",
-    "e0b9ffabcb2f851ee84cb2de"
-  ],
   "tools/parity/m2_candidate.py:PLW1510": [
     "70ece5c07f0c2f1bfde21985"
-  ],
-  "tools/parity/m2_foundation.py:F401": [
-    "bbc703f0c27a87da9e9ebcd4"
-  ],
-  "tools/parity/m2_roundtrip.py:F401": [
-    "b7a709aa1cf71d5c75d006bf"
   ],
   "tools/parity/m3_scenarios.py:B023": [
     "7e8afebf4f6e1a4f84b8b6bd"
@@ -294,10 +265,6 @@
     "a6507d5e19f10427699a4716",
     "b95fb87dfe6a412fb990131c"
   ],
-  "tools/parity/vectors.py:F401": [
-    "b7a709aa1cf71d5c75d006bf",
-    "e0b9ffabcb2f851ee84cb2de"
-  ],
   "translator.py:BLE001": [
     "a4b6693ebfb57ba7708b341c",
     "a4b6693ebfb57ba7708b341c",
@@ -308,9 +275,5 @@
     "e02ad076fd118234f37d4dc1",
     "e02ad076fd118234f37d4dc1",
     "e02ad076fd118234f37d4dc1"
-  ],
-  "translator.py:F401": [
-    "1e1398c07b98c0f8ec3b4e6d",
-    "32d4c392e38487a31a30cc1b"
   ]
 }

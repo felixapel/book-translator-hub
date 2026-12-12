@@ -14,7 +14,9 @@ Covers:
 
 Run with: python3 -m tests.python.test_hardening
 """
-import os, sys, json, subprocess
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]

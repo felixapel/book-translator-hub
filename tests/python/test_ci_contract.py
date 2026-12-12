@@ -63,11 +63,50 @@ class CIContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = GITHUB_CI.read_text()
 
+    def test_shared_local_and_forge_gates_are_fail_fast_and_ordered(self):
+        required = {
+            "backend": [
+                PY_COMPILE_COMMAND, "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
+                "python3 -m tests.python.test_translation", "python3 -m tests.python.test_hardening",
+                "python3 tests/integration/gunicorn_maintenance.py", "python3 scripts/check_docs.py",
+                "python3 scripts/check_quality.py", "python3 -m coverage erase",
+                BACKEND_DISCOVERY_COMMAND, COVERAGE_COMMAND, "python3 scripts/check_coverage.py",
+            ],
+            "frontend": ["node -c static/translator.js", "node -c static/loader.js",
+                         "npm run lint", "npm run typecheck", "npm test"],
+        }
+        dev = (ROOT / "scripts/dev.sh").read_text()
+        self.assertIn("set -euo pipefail", dev)
+        self.assertIn("--require-hashes --only-binary=:all:", dev)
+        self.assertIn("npm ci", dev)
+        self.assertIn("npm run test:e2e", dev)
+        for job, commands in required.items():
+            shared = f"scripts/ci-{job}.sh"
+            lines = (ROOT / shared).read_text().splitlines()
+            self.assertEqual([line for line in lines if line and not line.startswith("#")],
+                             ["set -euo pipefail", *commands])
+            self.assertIn(f"bash {shared}", dev)
+            for workflow in BACKEND_WORKFLOWS:
+                block = _job_block(workflow.read_text(), job)
+                self.assertEqual(block.splitlines().count(f"      - run: bash {shared}"), 1)
+                self.assertNotRegex(block, CONDITIONAL_KEY_RE)
+                self.assertNotIn("continue-on-error", block)
+                if job == "backend":
+                    self.assertLess(block.index("requirements-quality.txt"), block.index(shared))
+                    self.assertIn("BT_COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}", block)
+                else:
+                    self.assertLess(block.index("npm audit --audit-level=high"), block.index(shared))
+                    self.assertLess(block.index(shared), block.index("npm run test:e2e"))
+
+    def test_no_unused_imports_grandfathered(self):
+        baseline = json.loads((ROOT / "scripts/quality-baseline.json").read_text())
+        self.assertFalse([key for key in baseline if key.endswith(":F401")])
+
     def test_quality_gates_cover_maintenance_and_release(self):
         for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
             source = workflow.read_text()
-            for step in ("python3 scripts/check_quality.py", "npm run lint", "npm run typecheck",
-                         "python3 scripts/check_coverage.py", "requirements/requirements-quality.txt"):
+            for step in ("bash scripts/ci-backend.sh", "bash scripts/ci-frontend.sh",
+                         "requirements/requirements-quality.txt"):
                 self.assertIn(step, source, f"{workflow.name} lacks {step}")
             self.assertNotIn("continue-on-error: true", source)
             self.assertRegex(source, r'BT_COVERAGE_FAIL_UNDER: "8[0-9](?:\.[0-9])?"')
@@ -80,43 +119,12 @@ class CIContractTests(unittest.TestCase):
         database = Path(cache.DB_PATH).resolve()
         self.assertFalse(database.is_relative_to(ROOT), database)
 
-    def test_all_backend_contract_suites_are_required(self):
+    def test_every_backend_job_enforces_the_coverage_floor(self):
         for workflow in BACKEND_WORKFLOWS:
             with self.subTest(workflow=workflow):
-                source = workflow.read_text()
-                for command in (
-                    "python3 -m tests.python.test_translation",
-                    "python3 -m tests.python.test_hardening",
-                    "python3 tests/integration/gunicorn_maintenance.py",
-                    "python3 -m coverage erase",
-                    BACKEND_DISCOVERY_COMMAND,
-                    COVERAGE_COMMAND,
-                    PY_COMPILE_COMMAND,
-                    "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
-                ):
-                    self.assertIn(command, source)
-                self.assertIn("BT_COVERAGE_FAIL_UNDER: \"80.5\"", source)
-
-    def test_release_repeats_the_install_and_lifecycle_gates(self):
-        workflow = RELEASE.read_text()
-        self.assertIn(PY_COMPILE_COMMAND, workflow)
-        self.assertIn(BACKEND_DISCOVERY_COMMAND, workflow)
-
-    def test_reader_session_boundary_is_required_everywhere(self):
-        for workflow in BACKEND_WORKFLOWS:
-            source = workflow.read_text()
-            with self.subTest(workflow=workflow):
-                self.assertIn(PY_COMPILE_COMMAND, source)
-                self.assertIn(BACKEND_DISCOVERY_COMMAND, source)
-
-    def test_docs_contract_is_an_explicit_gate_in_every_backend_workflow(self):
-        # The documentation contract otherwise runs only indirectly, buried
-        # in unittest discovery via tests.python.test_docs_contract. An
-        # explicit, clearly-attributed step fails fast on docs drift.
-        for workflow in BACKEND_WORKFLOWS:
-            source = workflow.read_text()
-            with self.subTest(workflow=workflow):
-                self.assertIn("python3 scripts/check_docs.py", source)
+                block = _job_block(workflow.read_text(), "backend")
+                self.assertIn('BT_COVERAGE_FAIL_UNDER: "80.5"', block)
+                self.assertIn("bash scripts/ci-backend.sh", block)
 
     def test_node_install_and_audit_include_locked_dev_tree(self):
         for workflow in FRONTEND_WORKFLOWS:

@@ -110,12 +110,11 @@ class SupplyChainContractTests(unittest.TestCase):
         )
 
     def test_supply_chain_contract_is_a_required_backend_gate(self):
+        backend = (ROOT / "scripts/ci-backend.sh").read_text()
+        self.assertIn("-m unittest discover -v -s tests/python -t .", backend)
         for workflow in WORKFLOWS:
-            self.assertIn(
-                "-m unittest discover -v -s tests/python -t .",
-                workflow.read_text(),
-                f"{workflow}: every discovered contract must run in CI",
-            )
+            self.assertRegex(workflow.read_text(), r"(?m)^      - run: bash scripts/ci-backend\.sh$",
+                             f"{workflow}: every discovered contract must run in CI")
 
     def test_container_base_and_operating_system_packages_are_immutable(self):
         dockerfile = (ROOT / "Dockerfile").read_text()

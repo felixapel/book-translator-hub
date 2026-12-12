@@ -62,19 +62,9 @@ jobs:
           set -e
           python3 -m pip install --break-system-packages --require-hashes --only-binary=:all: -r requirements/requirements-audit.txt
           python3 -m pip_audit -r requirements/requirements.txt --strict --disable-pip --no-deps
-      - run: git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-      - run: git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
-      - run: python3 -m tests.python.test_translation
-      - run: python3 -m tests.python.test_hardening
-      - run: python3 tests/integration/gunicorn_maintenance.py
-      - run: python3 scripts/check_docs.py
       - run: >-
           python3 -m pip install --break-system-packages --require-hashes --only-binary=:all: -r requirements/requirements-quality.txt
-      - run: python3 scripts/check_quality.py
-      - run: python3 -m coverage erase
-      - run: python3 -m coverage run --branch --source=. --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .
-      - run: python3 -m coverage report --precision=1 --show-missing --fail-under="$BT_COVERAGE_FAIL_UNDER"
-      - run: python3 scripts/check_coverage.py
+      - run: bash scripts/ci-backend.sh
         env:
           BT_COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}
 
@@ -179,13 +169,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".node-version"
-      - run: node -c static/translator.js
-      - run: node -c static/loader.js
       - run: npm ci
       - run: npm audit --audit-level=high
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      - run: bash scripts/ci-frontend.sh
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:e2e
 

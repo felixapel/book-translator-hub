@@ -1046,16 +1046,10 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_release_reuses_every_required_ci_contract(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
         for command in (
-            "git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile",
-            "python3 -m tests.python.test_translation",
-            "python3 -m tests.python.test_hardening",
-            "python3 -m coverage erase",
-            "python3 -m coverage run --branch --source=. --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .",
-            "python3 -m coverage report --precision=1 --show-missing --fail-under=\"$BT_COVERAGE_FAIL_UNDER\"",
-            "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
+            "bash scripts/ci-backend.sh",
+            "bash scripts/ci-frontend.sh",
             "npm ci",
             "npm audit --audit-level=high",
-            "npm test",
             "docker version",
             'docker build -t "$SMOKE_IMAGE" .',
             './scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"',

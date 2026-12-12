@@ -15,7 +15,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from btctl_auth import render_authentik_edge
 from btctl_engine import (
     cross_major_refusal,
     journal_records_v2_origin,
@@ -34,7 +33,6 @@ from btctl_compose import (
     _completed_uninstall_for_reinstall,
     _container_networks,
     _has_exact_reader_version,
-    _labels,
     _probe_runtime_dependencies,
     _verify_identity_edge_artifact,
     _verify_private_network,

@@ -103,7 +103,7 @@ class ProviderConfigurationTests(unittest.TestCase):
         expired_budget.ensure_active.side_effect = WorkBudgetExceeded("deadline")
         try:
             with (
-                mock.patch.object(translator._socket, "getaddrinfo") as resolve,
+                mock.patch.object(deadline_http._socket, "getaddrinfo") as resolve,
                 self.assertRaises(WorkBudgetExceeded),
             ):
                 translator._bounded_getaddrinfo(
@@ -131,7 +131,7 @@ class ProviderConfigurationTests(unittest.TestCase):
         translator._DNS_RESOLVER_SLOTS = threading.BoundedSemaphore(2)
         try:
             with mock.patch.object(
-                translator._socket, "getaddrinfo", side_effect=hung_resolution
+                deadline_http._socket, "getaddrinfo", side_effect=hung_resolution
             ):
                 for _ in range(2):
                     with self.assertRaises((
@@ -271,9 +271,9 @@ class ProviderConfigurationTests(unittest.TestCase):
 
     def test_openai_compatible_uses_dedicated_endpoint_key_and_cache_identity(self):
         public_dns = [
-            (translator._socket.AF_INET, translator._socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
         ]
-        with mock.patch.object(translator._socket, "getaddrinfo", return_value=public_dns):
+        with mock.patch.object(deadline_http._socket, "getaddrinfo", return_value=public_dns):
             first = translator._provider_from_config(
                 name="openai-compatible",
                 model="translation-model",
@@ -314,10 +314,10 @@ class ProviderConfigurationTests(unittest.TestCase):
                     )
 
         private_dns = [
-            (translator._socket.AF_INET, translator._socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
         ]
         with (
-            mock.patch.object(translator._socket, "getaddrinfo", return_value=private_dns),
+            mock.patch.object(deadline_http._socket, "getaddrinfo", return_value=private_dns),
             self.assertRaises(ValueError),
         ):
             translator._provider_from_config(
@@ -330,13 +330,13 @@ class ProviderConfigurationTests(unittest.TestCase):
 
     def test_custom_transport_connects_to_vetted_ip_not_second_dns_answer(self):
         public_dns = [
-            (translator._socket.AF_INET, translator._socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
         ]
         private_dns = [
-            (translator._socket.AF_INET, translator._socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
         ]
         with mock.patch.object(
-            translator._socket,
+            deadline_http._socket,
             "getaddrinfo",
             side_effect=[public_dns, private_dns],
         ) as resolver:
@@ -437,13 +437,13 @@ class ProviderConfigurationTests(unittest.TestCase):
         )
         fallback = translator._Provider("local", "gemma4-12b", "")
         private_dns = [
-            (translator._socket.AF_INET, translator._socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443))
         ]
         with (
             mock.patch.object(translator, "_get_primary", return_value=primary),
             mock.patch.object(translator, "_get_fallback", return_value=fallback),
             mock.patch.object(
-                translator._socket, "getaddrinfo", return_value=private_dns
+                deadline_http._socket, "getaddrinfo", return_value=private_dns
             ),
             mock.patch.object(translator, "_provider_post") as provider_post,
             self.assertRaises(translator.ProviderUnavailableError),
@@ -593,7 +593,7 @@ def _local(endpoint: str) -> translator._Provider:
 
 def _answers(*addresses: str) -> list[tuple]:
     return [
-        (0, translator._socket.SOCK_STREAM, 6, "", (address, 8000))
+        (0, socket.SOCK_STREAM, 6, "", (address, 8000))
         for address in addresses
     ]
 
@@ -604,7 +604,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
         with (
             mock.patch.object(translator, "_get_primary", return_value=primary),
             mock.patch.object(translator, "_get_fallback", return_value=fallback),
-            mock.patch.object(translator._socket, "getaddrinfo", resolve),
+            mock.patch.object(deadline_http._socket, "getaddrinfo", resolve),
         ):
             translator.initialize_provider_configuration()
         return resolve
@@ -619,7 +619,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
             with (self.subTest(answers=answers),
                   mock.patch.object(translator, "_get_primary", return_value=primary),
                   mock.patch.object(translator, "_get_fallback", return_value=cloud),
-                  mock.patch.object(translator._socket, "getaddrinfo", side_effect=[answers] * 3),
+                  mock.patch.object(deadline_http._socket, "getaddrinfo", side_effect=[answers] * 3),
                   mock.patch.object(translator, "_provider_post") as post):
                 with self.assertLogs("book-translator.translator", "WARNING") as logs:
                     translator.initialize_provider_configuration()
@@ -635,7 +635,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
         addresses = ("127.0.0.1", "10.0.0.1", "172.16.0.3", "192.168.0.2",
                      "::1", "fd12:3456::1", "::ffff:192.168.0.1", "2a01:4f8::1")
         with (mock.patch.object(translator, "LOCAL_ALLOWED_IPV6", "2a01:4f8::1"),
-              mock.patch.object(translator._socket, "getaddrinfo",
+              mock.patch.object(deadline_http._socket, "getaddrinfo",
                                 side_effect=[_answers(*addresses), _answers("2a01:4f8::2")]) as dns):
             name, pins = translator._resolve_local_endpoint(host, budget=_budget())
             self.assertEqual(name, "llm.lan")
@@ -652,7 +652,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
                          translator._HTTP_CALL_CONTEXT.pinned_addresses,
                          translator._HTTP_CALL_CONTEXT.reuse_connection))
             raise translator.requests.exceptions.ConnectionError("synthetic")
-        with (mock.patch.object(translator._socket, "getaddrinfo",
+        with (mock.patch.object(deadline_http._socket, "getaddrinfo",
                                 side_effect=[_answers("10.0.0.5"), _answers("1.1.1.1")]),
               mock.patch.object(translator, "_provider_post", side_effect=transport),
               mock.patch.object(translator.time, "sleep")):
@@ -665,7 +665,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
         remote = translator._Provider("gemini", "remote-model", "test")
         with (mock.patch.object(translator, "_get_primary", return_value=remote),
               mock.patch.object(translator, "_get_fallback", return_value=endpoint),
-              mock.patch.object(translator._socket, "getaddrinfo", return_value=_answers("1.1.1.1")),
+              mock.patch.object(deadline_http._socket, "getaddrinfo", return_value=_answers("1.1.1.1")),
               mock.patch.object(translator, "_provider_post",
                                 side_effect=translator.requests.exceptions.ConnectionError("synthetic")) as post):
             with self.assertRaises(translator.ProviderUnavailableError):
@@ -676,7 +676,7 @@ class LocalProviderLocalityTests(unittest.TestCase):
     def test_lan_stream_pins_the_validated_ip_at_connection_time(self):
         provider = _local("http://llm.lan:8000/v1/chat/completions")
         with (mock.patch.object(translator, "_provider_post", translator._deadline_provider_post),
-              mock.patch.object(translator._socket, "getaddrinfo",
+              mock.patch.object(deadline_http._socket, "getaddrinfo",
                                 side_effect=[_answers("10.0.0.5"), _answers("8.8.8.8")]) as dns,
               mock.patch.object(deadline_http._urllib3_connection, "create_connection",
                                 side_effect=OSError("test stop")) as connect):

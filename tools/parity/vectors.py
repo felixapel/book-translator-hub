@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
@@ -31,7 +30,6 @@ def extract():
     from datetime import datetime, timezone
     import hashlib
     import io
-    import sqlite3
     import zipfile
     import xml.etree.ElementTree as ET
     import unicodedata

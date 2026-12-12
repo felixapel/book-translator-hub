@@ -19,12 +19,11 @@ import math
 import os
 import re
 import secrets
-import socket as _socket
 import threading as _threading
 import time
 import logging
 import requests
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import dataclass
 from typing import Callable, Literal, Optional
 from urllib.parse import urlsplit

@@ -1,6 +1,5 @@
 """Security contracts for the built image and recommended topology."""
 import os
-import re
 import shutil
 import subprocess
 import tempfile
