@@ -122,7 +122,7 @@ class StreamProviderTests(unittest.TestCase):
         with primary, fallback, mock.patch.object(
             translator, "_provider_post", return_value=StreamResponse(chunks)
         ):
-            self.assertEqual(self.run_stream(), [("complete", "local")])
+            self.assertEqual(self.run_stream(), [("complete", translator.cache_identity_for("local", "m"))])
 
     def test_stop_chunk_without_delta_completes_stream(self):
         chunks = [*sse("complete", done=False),
@@ -131,7 +131,7 @@ class StreamProviderTests(unittest.TestCase):
         with primary, fallback, mock.patch.object(
             translator, "_provider_post", return_value=StreamResponse(chunks)
         ):
-            self.assertEqual(self.run_stream(), [("complete", "local")])
+            self.assertEqual(self.run_stream(), [("complete", translator.cache_identity_for("local", "m"))])
 
     def test_null_delta_stop_and_empty_output(self):
         stop = b'data: {"choices":[{"delta":null,"finish_reason":"stop"}]}\n\n'
@@ -139,7 +139,7 @@ class StreamProviderTests(unittest.TestCase):
         with primary, fallback, mock.patch.object(
             translator, "_provider_post", return_value=StreamResponse([*sse("complete", done=False), stop])
         ):
-            self.assertEqual(self.run_stream(), [("complete", "local")])
+            self.assertEqual(self.run_stream(), [("complete", translator.cache_identity_for("local", "m"))])
         primary, fallback = self.providers(translator._Provider("local", "m", ""))
         with primary, fallback, mock.patch.object(
             translator, "_provider_post", return_value=StreamResponse([stop])
@@ -162,7 +162,7 @@ class StreamProviderTests(unittest.TestCase):
             translator, "_provider_post", return_value=StreamResponse(sse(" ", "<think>literal</think>"))
         ):
             result = list(translator.translate_text_stream("Literal <think> text", budget=budget()))
-        self.assertEqual(result, [(" <think>literal</think>", "local")])
+        self.assertEqual(result, [(" <think>literal</think>", translator.cache_identity_for("local", "m"))])
 
     def test_metadata_only_preamble_does_not_end_stream(self):
         primary, fallback = self.providers(translator._Provider("local", "m", ""))
@@ -170,7 +170,7 @@ class StreamProviderTests(unittest.TestCase):
         with primary, fallback, mock.patch.object(
             translator, "_provider_post", return_value=StreamResponse(chunks)
         ):
-            self.assertEqual(self.run_stream(), [("complete", "local")])
+            self.assertEqual(self.run_stream(), [("complete", translator.cache_identity_for("local", "m"))])
 
     def test_partial_or_truncated_output_never_completes(self):
         partial = sse("partial", done=False)
@@ -245,7 +245,7 @@ class StreamProviderTests(unittest.TestCase):
             ),
         ):
             result = self.run_stream()
-        self.assertEqual(result, [("La casa es roja.", "anthropic")])
+        self.assertEqual(result, [("La casa es roja.", translator.cache_identity_for("anthropic", "claude-test"))])
 
     def test_failure_after_partial_output_never_appends_a_fallback(self):
         primary = translator._Provider("local", "local-model", "")
@@ -270,7 +270,7 @@ class StreamProviderTests(unittest.TestCase):
                 ):
                     received.append((delta, provider))
         self.assertEqual(raised.exception.error_code, "provider_stream_interrupted")
-        self.assertEqual(received, [("La casa ", "local"), ("es ", "local")])
+        self.assertEqual(received, [("La casa ", translator.cache_identity_for("local", "local-model")), ("es ", translator.cache_identity_for("local", "local-model"))])
         self.assertEqual(posted, [primary.url])
 
     def test_failure_before_output_still_uses_an_eligible_fallback(self):
@@ -293,7 +293,7 @@ class StreamProviderTests(unittest.TestCase):
             mock.patch.object(translator, "_provider_post", side_effect=post),
         ):
             result = self.run_stream(allow_cloud_fallback=True)
-        self.assertEqual(result, [("La casa es roja.", "openai")])
+        self.assertEqual(result, [("La casa es roja.", translator.cache_identity_for("openai", "gpt-test"))])
 
     def test_stream_response_is_closed_after_completion(self):
         primary = translator._Provider("local", "local-model", "")
@@ -304,7 +304,7 @@ class StreamProviderTests(unittest.TestCase):
             patch_fallback,
             mock.patch.object(translator, "_provider_post", return_value=response),
         ):
-            self.assertEqual(self.run_stream(), [("Hola", "local")])
+            self.assertEqual(self.run_stream(), [("Hola", translator.cache_identity_for("local", "local-model"))])
         self.assertTrue(response.closed)
 
     def test_oversized_sse_line_is_rejected_without_buffering_it(self):
@@ -348,7 +348,7 @@ class StreamProviderTests(unittest.TestCase):
             stream = translator.translate_text_stream(
                 "Hello world", "English", "Spanish", budget=request_budget
             )
-            self.assertEqual(next(stream), ("Hola", "local"))
+            self.assertEqual(next(stream), ("Hola", translator.cache_identity_for("local", "local-model")))
             request_budget.cancel("deadline")
             with self.assertRaises(WorkBudgetExceeded):
                 next(stream)
@@ -377,7 +377,7 @@ class StreamProviderTests(unittest.TestCase):
             mock.patch.object(translator, "_provider_post", side_effect=post),
         ):
             self.assertEqual(
-                self.run_stream(), [("Hola", "openai-compatible:test")]
+                self.run_stream(), [("Hola", translator.cache_identity_for("openai-compatible:test", "custom-model"))]
             )
         self.assertEqual(seen, {"host": "llm.example.test", "addresses": ("8.8.8.8",)})
         self.assertIsNone(
@@ -420,7 +420,7 @@ class StreamProviderTests(unittest.TestCase):
             stream = translator.translate_text_stream(
                 "Hello world", "English", "Spanish", budget=request_budget
             )
-            self.assertEqual(next(stream), ("Hola", "local"))
+            self.assertEqual(next(stream), ("Hola", translator.cache_identity_for("local", "local-model")))
             request_budget.cancel("deadline")
             with self.assertRaises(WorkBudgetExceeded):
                 next(stream)

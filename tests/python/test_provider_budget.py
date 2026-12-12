@@ -237,7 +237,8 @@ class ProviderBudgetTests(unittest.TestCase):
         self.assertEqual(calls, {"primary": 1, "fallback": 0})
         self.assertEqual(
             translator.cache_lookup_backends(),
-            [("local", "fake-model")],
+            [(translator.cache_identity_for("local", "fake-model"),
+              "fake-model")],
         )
 
         translated, provider = translator.translate_text(
@@ -246,11 +247,18 @@ class ProviderBudgetTests(unittest.TestCase):
             budget=self.budget(),
             allow_cloud_fallback=True,
         )
-        self.assertEqual((translated, provider), ("traducido", "minimax"))
+        self.assertEqual(translated, "traducido")
+        self.assertEqual(translator.model_for_provider(provider),
+                         "fake-fallback")
+        self.assertEqual(
+            translator.provider_name_for_identity(provider), "minimax")
         self.assertEqual(calls, {"primary": 2, "fallback": 1})
         self.assertEqual(
             translator.cache_lookup_backends(allow_cloud_fallback=True),
-            [("local", "fake-model"), ("minimax", "fake-fallback")],
+            [(translator.cache_identity_for("local", "fake-model"),
+              "fake-model"),
+             (translator.cache_identity_for("minimax", "fake-fallback"),
+              "fake-fallback")],
         )
 
     def test_local_fallback_remains_available_without_cloud_consent(self):
@@ -293,12 +301,337 @@ class ProviderBudgetTests(unittest.TestCase):
             "book text", max_retries=1, budget=self.budget()
         )
 
-        self.assertEqual(result, ("local result", "local"))
+        self.assertEqual(result[0], "local result")
+        self.assertEqual(
+            translator.model_for_provider(result[1]), "private-fallback")
+        self.assertEqual(
+            translator.provider_name_for_identity(result[1]), "local")
         self.assertEqual(calls, {"primary": 1, "fallback": 1})
         self.assertEqual(
             translator.cache_lookup_backends(),
-            [("openai", "remote-primary"), ("local", "private-fallback")],
+            [(translator.cache_identity_for("openai", "remote-primary"),
+              "remote-primary"),
+             (translator.cache_identity_for("local", "private-fallback"),
+              "private-fallback")],
         )
+
+    def _configure_same_provider_models(self):
+        translator.LLM_PROVIDER = "openai"
+        translator.LLM_API_KEY = "primary-key"
+        translator.LLM_MODEL = "model-a"
+        translator.LLM_FALLBACK_PROVIDER = "openai"
+        translator.LLM_FALLBACK_MODEL = "model-b"
+        translator.LLM_FALLBACK_API_KEY = "fallback-key"
+        translator._primary_provider = None
+        translator._fallback_provider = "unset"
+
+    def _same_provider_transport(self, state):
+        """Synthetic openai transport keyed by payload model (A2 H01)."""
+
+        class JsonResponse:
+            status_code = 200
+            headers = {}
+
+            def __init__(self, content):
+                self._body = {
+                    "choices": [{
+                        "finish_reason": "stop",
+                        "message": {"content": content},
+                    }]
+                }
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._body
+
+            def close(self):
+                return None
+
+        class StreamResponse:
+            status_code = 200
+            headers = {}
+
+            def __init__(self, content):
+                delta = translator.json.dumps({
+                    "choices": [{"delta": {"content": content}}]
+                })
+                self._chunks = [
+                    f"data: {delta}\n\n".encode(),
+                    b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+                    b"data: [DONE]\n\n",
+                ]
+
+            def raise_for_status(self):
+                return None
+
+            def iter_content(self, chunk_size=8192):
+                yield from self._chunks
+
+            def close(self):
+                return None
+
+        def post(_url, **kwargs):
+            payload = kwargs["json"]
+            model = payload.get("model")
+            state["calls"][model] = state["calls"].get(model, 0) + 1
+            if model == "model-a" and state["a_down"]:
+                raise translator.requests.exceptions.ConnectionError(
+                    "synthetic model-a outage")
+            content = payload["messages"][1]["content"]
+            if payload.get("stream"):
+                return StreamResponse(f"[model-b] {content}")
+            try:
+                envelope = translator.json.loads(content)
+            except (TypeError, ValueError):
+                envelope = None
+            if isinstance(envelope, dict) and "segments" in envelope:
+                output = translator.json.dumps({
+                    "protocol": translator.SEGMENT_PROTOCOL,
+                    "translations": [
+                        {
+                            "id": segment["id"],
+                            "text": f"[model-b] {segment['text']}",
+                        }
+                        for segment in envelope["segments"]
+                    ],
+                })
+                return JsonResponse(output)
+            return JsonResponse(f"[{model}] {content}")
+
+        return post
+
+    def test_same_provider_fallback_model_attribution_single_and_retry(self):
+        self._configure_same_provider_models()
+        state = {"a_down": True, "calls": {}}
+        translator._provider_post = self._same_provider_transport(state)
+        translator.time.sleep = lambda _seconds: None
+
+        translated, provider = translator.translate_text(
+            "private book text",
+            max_retries=1,
+            budget=self.budget(),
+            allow_cloud_fallback=True,
+        )
+
+        self.assertEqual(translated, "[model-b] private book text")
+        self.assertEqual(translator.model_for_provider(provider), "model-b")
+        self.assertEqual(
+            translator.provider_name_for_identity(provider), "openai")
+        backends = translator.cache_lookup_backends(
+            allow_cloud_fallback=True)
+        self.assertEqual([model for _, model in backends],
+                         ["model-a", "model-b"])
+        self.assertEqual(
+            [translator.provider_name_for_identity(identity)
+             for identity, _ in backends],
+            ["openai", "openai"],
+        )
+        self.assertNotEqual(backends[0][0], backends[1][0])
+        for identity, model in backends:
+            self.assertEqual(translator.model_for_provider(identity), model)
+
+    def test_same_provider_fallback_model_attribution_stream(self):
+        self._configure_same_provider_models()
+        state = {"a_down": True, "calls": {}}
+        translator._provider_post = self._same_provider_transport(state)
+        translator.time.sleep = lambda _seconds: None
+
+        deltas = list(translator.translate_text_stream(
+            "stream book text",
+            budget=self.budget(),
+            allow_cloud_fallback=True,
+        ))
+
+        self.assertEqual(
+            "".join(delta for delta, _ in deltas), "[model-b] stream book text")
+        self.assertTrue(deltas)
+        for _, provider in deltas:
+            self.assertEqual(translator.model_for_provider(provider), "model-b")
+            self.assertEqual(
+                translator.provider_name_for_identity(provider), "openai")
+
+    def test_same_provider_fallback_model_attribution_batch(self):
+        self._configure_same_provider_models()
+        state = {"a_down": True, "calls": {}}
+        translator._provider_post = self._same_provider_transport(state)
+        translator.time.sleep = lambda _seconds: None
+        translator.BT_BATCH_SIZE = 5
+
+        items = translator.translate_batch_detailed(
+            ["one para", "two para"],
+            budget=self.budget(),
+            allow_cloud_fallback=True,
+        )
+
+        self.assertEqual(
+            [item.text for item in items],
+            ["[model-b] one para", "[model-b] two para"],
+        )
+        for item in items:
+            self.assertTrue(item.server_cacheable)
+            self.assertEqual(
+                translator.model_for_provider(item.provider), "model-b")
+            self.assertEqual(
+                translator.provider_name_for_identity(item.provider), "openai")
+
+    def test_same_provider_cache_never_poisons_primary_model(self):
+        os.environ.setdefault("BT_AUTH_MODE", "disabled")
+        os.environ.setdefault("BT_ALLOW_INSECURE_AUTH", "true")
+        self._configure_same_provider_models()
+        state = {"a_down": True, "calls": {}}
+        translator._provider_post = self._same_provider_transport(state)
+        translator.time.sleep = lambda _seconds: None
+        translator.BT_BATCH_SIZE = 5
+
+        import tempfile
+        from pathlib import Path as _Path
+
+        import cache as cache_mod
+        import server
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = cache_mod.CacheStore(
+            _Path(tmp.name) / "translations.db",
+            ttl_days=30,
+            max_entries=1000,
+            hit_flush_threshold=100,
+        )
+        self.addCleanup(store.close)
+        original_store = cache_mod._default_store
+        cache_mod._default_store = store
+        self.addCleanup(
+            lambda: setattr(cache_mod, "_default_store", original_store))
+
+        client = server.app.test_client()
+        backends = translator.cache_lookup_backends(
+            allow_cloud_fallback=True)
+        (_identity_a, _model_a) = backends[0]
+        (identity_b, model_b) = backends[1]
+        self.assertEqual(model_b, "model-b")
+
+        def scoped_text(identity, model, text):
+            contract = translator.single_cache_contract(
+                "English", "Spanish")
+            return server._cache_scope(
+                tenant="legacy-anonymous", book_id="unscoped",
+                chapter_id="unscoped",
+                context_hash=contract.context_hash,
+                provider=identity, model=model,
+                prompt_hash=contract.prompt_hash,
+                protocol_version=contract.protocol_version,
+            ), text
+
+        # A legacy plain-namespace row (pre-versioning) holds poison laid
+        # under the primary model; it must be ignored, never served, and
+        # preserved on disk (invalidated, not destroyed).
+        text = "same provider poison check"
+        contract = translator.single_cache_contract("English", "Spanish")
+        legacy_scope = server._cache_scope(
+            tenant="legacy-anonymous", book_id="unscoped",
+            chapter_id="unscoped",
+            context_hash=contract.context_hash,
+            provider="openai", model="model-a",
+            prompt_hash=contract.prompt_hash,
+            protocol_version=contract.protocol_version,
+        )
+        store.put(text, "English", "Spanish", "[POISON]", legacy_scope)
+
+        response = client.post("/translate", json={
+            "text": text, "allow_cloud_fallback": True})
+        body = response.get_json()
+        self.assertEqual(body["translated"], f"[model-b] {text}")
+        self.assertEqual(body["backend"], "openai")
+        self.assertFalse(body["cached"])
+
+        scope_b, _ = scoped_text(identity_b, "model-b", text)
+        self.assertEqual(
+            store.get(text, "English", "Spanish", scope_b),
+            f"[model-b] {text}")
+        identity_a = backends[0][0]
+        scope_a, _ = scoped_text(identity_a, "model-a", text)
+        self.assertIsNone(store.get(text, "English", "Spanish", scope_a))
+        conn = store.connection()
+        self.assertEqual(
+            conn.execute(
+                "SELECT COUNT(*) FROM translations_v2 WHERE provider = ?",
+                ("openai",)).fetchone()[0],
+            1,
+            "legacy plain-namespace row is preserved but unreachable",
+        )
+
+        # The primary recovers: the model-b entry still wins from cache
+        # and neither model is called again.
+        state["a_down"] = False
+        calls_before = dict(state["calls"])
+        body = client.post("/translate", json={
+            "text": text, "allow_cloud_fallback": True}).get_json()
+        self.assertTrue(body["cached"])
+        self.assertEqual(body["translated"], f"[model-b] {text}")
+        self.assertEqual(state["calls"], calls_before)
+
+        # Batch: fresh paragraphs land under model-b only, then hit cache
+        # after the primary recovers with zero provider calls.
+        state["a_down"] = True
+        paragraphs = ["batch poison one", "batch poison two"]
+        body = client.post("/translate/batch", json={
+            "paragraphs": paragraphs,
+            "allow_cloud_fallback": True}).get_json()
+        self.assertEqual(body["backends"], ["openai", "openai"])
+        self.assertEqual(
+            body["translations"],
+            [f"[model-b] {paragraph}" for paragraph in paragraphs])
+        batch_contract = translator.batch_cache_contract(
+            paragraphs, [0, 1], "English", "Spanish")
+        for ordinal, paragraph in enumerate(paragraphs):
+            scope_b_batch = server._cache_scope(
+                tenant="legacy-anonymous", book_id="unscoped",
+                chapter_id="unscoped",
+                context_hash=batch_contract.segment_context(ordinal),
+                provider=identity_b, model="model-b",
+                prompt_hash=batch_contract.prompt_hash,
+                protocol_version=batch_contract.protocol_version)
+            self.assertEqual(
+                store.get(paragraph, "English", "Spanish", scope_b_batch),
+                f"[model-b] {paragraph}")
+            scope_a_batch = server._cache_scope(
+                tenant="legacy-anonymous", book_id="unscoped",
+                chapter_id="unscoped",
+                context_hash=batch_contract.segment_context(ordinal),
+                provider=identity_a, model="model-a",
+                prompt_hash=batch_contract.prompt_hash,
+                protocol_version=batch_contract.protocol_version)
+            self.assertIsNone(
+                store.get(paragraph, "English", "Spanish", scope_a_batch))
+        state["a_down"] = False
+        calls_before = dict(state["calls"])
+        body = client.post("/translate/batch", json={
+            "paragraphs": paragraphs,
+            "allow_cloud_fallback": True}).get_json()
+        self.assertEqual(body["cached_count"], 2)
+        self.assertEqual(state["calls"], calls_before)
+
+        # Stream: the completed stream caches under model-b only.
+        state["a_down"] = True
+        streamed = client.post("/translate/stream", json={
+            "text": "stream poison check",
+            "allow_cloud_fallback": True})
+        payload = streamed.get_data(as_text=True)
+        self.assertIn("[model-b] stream poison check", payload)
+        self.assertIn('"backend": "openai"', payload)
+        scope_b_stream, _ = scoped_text(
+            identity_b, "model-b", "stream poison check")
+        self.assertEqual(
+            store.get("stream poison check", "English", "Spanish",
+                      scope_b_stream),
+            "[model-b] stream poison check")
+        scope_a_stream, _ = scoped_text(
+            identity_a, "model-a", "stream poison check")
+        self.assertIsNone(
+            store.get("stream poison check", "English", "Spanish",
+                      scope_a_stream))
 
     def test_output_cap_never_exceeds_explicit_ceiling(self):
         original_floor = translator.BT_OUTPUT_TOKEN_FLOOR
@@ -860,7 +1193,10 @@ class ProviderBudgetTests(unittest.TestCase):
 
         self.assertEqual(len(results), 50)
         self.assertTrue(all(text == "translated" for text, _ in results))
-        self.assertTrue(all(provider == "minimax" for _, provider in results))
+        self.assertTrue(all(
+            translator.provider_name_for_identity(provider) == "minimax"
+            and translator.model_for_provider(provider) == "fake-fallback"
+            for _, provider in results))
         self.assertEqual(calls, {"primary": 10, "fallback": 10})
 
     def test_invalid_segment_retries_once_with_fresh_ids_and_shared_budget(self):
@@ -915,9 +1251,10 @@ class ProviderBudgetTests(unittest.TestCase):
             recovery_tracker=recovery,
         )
 
+        identity = translator.cache_identity_for("local", "fake-model")
         self.assertEqual(
             [(item.text, item.provider) for item in results[1:3]],
-            [("translated:one", "local"), ("translated:two", "local")],
+            [("translated:one", identity), ("translated:two", identity)],
         )
         self.assertEqual(
             [item.recovery_path for item in results[1:3]],
@@ -983,12 +1320,13 @@ class ProviderBudgetTests(unittest.TestCase):
             recovery_tracker=recovery,
         )
 
+        identity = translator.cache_identity_for("local", "fake-model")
         self.assertEqual(
             [(item.text, item.provider) for item in results],
             [
-                ("translated:one", "local"),
-                ("translated:two", "local"),
-                ("translated:three", "local"),
+                ("translated:one", identity),
+                ("translated:two", identity),
+                ("translated:three", identity),
             ],
         )
         self.assertTrue(all(not item.server_cacheable for item in results))
@@ -1150,9 +1488,11 @@ class ProviderBudgetTests(unittest.TestCase):
             allow_cloud_fallback=True,
         )
 
+        identity = translator.cache_identity_for(
+            "minimax", "fake-fallback")
         self.assertEqual(
             [(item.text, item.provider) for item in allowed],
-            [("cloud:one", "minimax"), ("cloud:two", "minimax")],
+            [("cloud:one", identity), ("cloud:two", identity)],
         )
         self.assertTrue(all(not item.server_cacheable for item in allowed))
         self.assertEqual(calls, {"primary": 4, "fallback": 2})

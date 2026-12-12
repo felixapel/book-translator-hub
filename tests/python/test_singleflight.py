@@ -418,9 +418,10 @@ class TranslatorSingleFlightTests(unittest.TestCase):
         self.assertEqual(calls.count("batch"), 4)
         self.assertEqual(calls.count("single:one"), 2)
         self.assertEqual(calls.count("single:two"), 2)
+        identity = translator.cache_identity_for("local", "fake-model")
         self.assertEqual(results, [
-            [("translated:one", "local"), ("translated:two", "local")],
-            [("translated:one", "local"), ("translated:two", "local")],
+            [("translated:one", identity), ("translated:two", identity)],
+            [("translated:one", identity), ("translated:two", identity)],
         ])
         self.assertEqual(
             [item.snapshot()["attempts"] for item in budgets], [4, 4]

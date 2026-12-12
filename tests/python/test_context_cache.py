@@ -171,7 +171,8 @@ class ServerGroupCacheTests(unittest.TestCase):
         def write(entries):
             for text, src, dst, value, scope in entries:
                 stored[(text, src, dst, scope)] = value
-        fresh = [translator.BatchTranslationItem(value, "local", True, "direct")
+        identity = translator.cache_lookup_backends()[0][0]
+        fresh = [translator.BatchTranslationItem(value, identity, True, "direct")
                  for value in ("De acuerdo.", "Vale.")]
         with (mock.patch.object(server, "get_cached_many", side_effect=read),
               mock.patch.object(server, "put_cache_many", side_effect=write),
