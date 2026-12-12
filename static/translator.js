@@ -156,6 +156,8 @@
     let isPrefetching = false;
     let visibleQueue = [];
     let prefetchQueue = [];
+    // An explicit chapter request outlives viewport-based queue rebuilds.
+    let exportWork = null;
     let isPumpRunning = false;
     // Offline-first: while true the pump issues no network work. Queues and
     // persisted translations stay intact, so already-translated content
@@ -515,6 +517,7 @@
         paragraphTextCache = new WeakMap();
         visibleQueue = [];
         prefetchQueue = [];
+        exportWork = null;
         chapterDone = 0;
         inflightCount = 0;
         isTranslating = false;
@@ -2241,7 +2244,7 @@
     // counts and must confirm, and missing paragraphs are translated only
     // after explicit consent in the dialog. The request carries the same
     // auth transport and chapter scope as translation traffic.
-    let exportPromptOpen = false;
+    let exportInProgress = false;
 
     function exportFill(template, values) {
         return Object.entries(values).reduce(
@@ -2282,23 +2285,33 @@
             token: {
                 generation, readerScopeGeneration,
                 book_id: scope.book_id, chapter_id: scope.chapter_id, root,
-                texts: entries.map(entry => entry.text),
+                source: SOURCE_LANG, target: TARGET_LANG,
             },
         };
     }
 
-    function exportSnapshotIsCurrent(snap) {
+    function exportScopeIsCurrent(snap) {
         const token = snap && snap.token;
         if (!token || !readerBookIsCurrent() || destinationContentPending()) return false;
         if (generation !== token.generation
                 || readerScopeGeneration !== token.readerScopeGeneration) return false;
         const scope = translationScope();
         if (scope.book_id !== token.book_id || scope.chapter_id !== token.chapter_id) return false;
-        if (getReaderRoot() !== token.root) return false;
-        const now = getTranslatableElements(token.root);
+        return getReaderRoot() === token.root && SOURCE_LANG === token.source
+            && TARGET_LANG === token.target;
+    }
+
+    function exportEntryIsCurrent(entry) {
+        paragraphTextCache.delete(entry.el);
+        return isCurrentReaderElement(entry.el) && getParagraphText(entry.el) === entry.text;
+    }
+
+    function exportSnapshotIsCurrent(snap) {
+        if (!exportScopeIsCurrent(snap)) return false;
+        const now = getTranslatableElements(snap.token.root);
         if (now.length !== snap.entries.length) return false;
         return snap.entries.every((entry, index) => now[index] === entry.el
-            && entry.el.isConnected && getParagraphText(entry.el) === entry.text);
+            && exportEntryIsCurrent(entry));
     }
 
     function exportTextsUnchanged(snap) {
@@ -2339,12 +2352,10 @@
                 `<button type="button" class="bt-export-btn" data-export-action="cancel">${escText(t.exportCancel)}</button>` +
                 `</div>`;
             document.body.appendChild(dialog);
-            exportPromptOpen = true;
             let settled = false;
             const finish = (action) => {
                 if (settled) return;
                 settled = true;
-                exportPromptOpen = false;
                 document.removeEventListener('keydown', onKeydown, true);
                 dialog.remove();
                 const restore = gear && document.contains(gear) ? gear : previousFocus;
@@ -2399,12 +2410,12 @@
         }), {
             userAction: true,
             isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id
-                && exportSnapshotIsCurrent(snap),
+                && exportSnapshotIsCurrent(snap) && exportTextsUnchanged(snap),
         }).then((resp) => {
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.blob();
         }).then((blob) => {
-            if (!exportSnapshotIsCurrent(snap)) {
+            if (!exportSnapshotIsCurrent(snap) || !exportTextsUnchanged(snap)) {
                 showToast(t.exportStale);
                 return false;
             }
@@ -2443,50 +2454,23 @@
                 delete translatedParagraphs[entry.hash];
             }
         });
-        const previousPrefetch = prefetchEnabled;
-        if (translationMode === 'off') {
-            setMode('bilingual', { silent: true });
-        } else {
-            await translateCurrentPage();
-        }
-        const restorePrefetch = () => {
-            if (!previousPrefetch) {
-                prefetchEnabled = false;
-                refreshStatus();
+        const work = { snap, pending: eligible.reverse() };
+        exportWork = work;
+        try {
+            if (translationMode === 'off') setMode('bilingual', { silent: true });
+            else await translateCurrentPage();
+            // The pump pops an item only after visible work settles, so a
+            // concurrent visible request cannot cause duplicate submissions.
+            const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+            while (exportWork === work && isPumpRunning && Date.now() < deadline) {
+                if (!exportScopeIsCurrent(snap)) return null;
+                await new Promise(resolve => setTimeout(resolve, 50));
             }
-        };
-        if (!exportSnapshotIsCurrent(snap)) {
-            restorePrefetch();
-            return null;
+            if (exportWork !== work || !exportSnapshotIsCurrent(snap)) return null;
+            return buildExportSnapshot();
+        } finally {
+            if (exportWork === work) exportWork = null;
         }
-        const queued = new Set();
-        [...visibleQueue, ...prefetchQueue].forEach(item => queued.add(item.hash));
-        const extra = [];
-        eligible.forEach(entry => {
-            if (queued.has(entry.hash) || translatedParagraphs[entry.hash]) return;
-            queued.add(entry.hash);
-            extra.push({ el: entry.el, text: entry.text, hash: entry.hash, gen: generation });
-        });
-        if (extra.length) {
-            prefetchEnabled = true;
-            prefetchQueue.push(...extra);
-            pumpQueue();
-        }
-        const deadline = Date.now() + 90000;
-        while (Date.now() < deadline) {
-            if (!exportSnapshotIsCurrent(snap)) {
-                restorePrefetch();
-                return null;
-            }
-            const pending = eligible.filter(entry => !translatedParagraphs[entry.hash]
-                && !failedParagraphs.has(entry.hash));
-            if (!pending.length) break;
-            if (!isPumpRunning && visibleQueue.length === 0 && prefetchQueue.length === 0) break;
-            await new Promise(resolve => setTimeout(resolve, 25));
-        }
-        restorePrefetch();
-        if (!exportSnapshotIsCurrent(snap)) return null;
-        return buildExportSnapshot();
     }
 
     async function runExportFlow(snap) {
@@ -2513,7 +2497,7 @@
     }
 
     function exportTranslatedEpub() {
-        if (exportPromptOpen) return Promise.resolve(false);
+        if (exportInProgress) return Promise.resolve(false);
         const snap = buildExportSnapshot();
         if (snap.total === 0) {
             showToast(t.exportEmpty);
@@ -2523,7 +2507,12 @@
             showToast(snap.translated ? t.exportFailed : t.exportEmpty);
             return Promise.resolve(false);
         }
-        return runExportFlow(snap);
+        if (!availableLangCodes.has(SOURCE_LANG)) {
+            showToast(t.sourceUnknown);
+            return Promise.resolve(false);
+        }
+        exportInProgress = true;
+        return runExportFlow(snap).finally(() => { exportInProgress = false; });
     }
 
     function elementContextIds(elements) {
@@ -2686,7 +2675,7 @@
     }
 
     function requestStillCurrent(expectedGeneration) {
-        return expectedGeneration === generation
+        return expectedGeneration === generation && availableLangCodes.has(SOURCE_LANG)
             && translationMode !== 'off' && readerBookIsCurrent() && !isOffline;
     }
 
@@ -2710,7 +2699,7 @@
         return out;
     }
 
-    async function postBatch(texts, expectedGeneration = generation) {
+    async function postBatch(texts, expectedGeneration = generation, stillAllowed = () => true) {
         if (!TRANSLATOR_URL) {
             console.error('[BookTranslator] HTTPS requires a same-origin or TLS apiUrl');
             return { error: 'configuration' };
@@ -2718,6 +2707,7 @@
         if (!await loadProviderPolicy() || !requestStillCurrent(expectedGeneration)) {
             return { error: 'configuration' };
         }
+        if (!stillAllowed()) return { error: 'aborted' };
         const controller = new AbortController();
         activeControllers.add(controller);
         // Distinguish OUR safety-net timeout from a deliberate abort
@@ -2747,7 +2737,7 @@
                 signal: controller.signal,
             });
             const resp = await fetchWithSessionRefresh(send, {
-                isCurrent: () => !controller.signal.aborted
+                isCurrent: () => !controller.signal.aborted && stillAllowed()
                     && requestStillCurrent(expectedGeneration),
                 beforeRetry: () => loadProviderPolicy({ force: true, preserveConsent: true }),
             });
@@ -2821,11 +2811,13 @@
                     return true;
                 });
                 
-                if (visibleQueue.length === 0 && prefetchQueue.length === 0) {
+                const work = exportWork;
+                const completing = work && work.pending.length && visibleQueue.length === 0;
+                if (!completing && visibleQueue.length === 0 && prefetchQueue.length === 0) {
                     break; // Nothing to do
                 }
 
-                if (visibleQueue.length === 0 && prefetchQueue.length > 0
+                if (visibleQueue.length === 0 && (completing || prefetchQueue.length > 0)
                         && nextPrefetchAt > now) {
                     isPrefetching = false;
                     refreshStatus();
@@ -2841,6 +2833,18 @@
                     batch = visibleQueue.slice(0, chunkSize);
                     visibleQueue = visibleQueue.slice(chunkSize);
                     isVisible = true;
+                } else if (completing) {
+                    if (!exportScopeIsCurrent(work.snap)) {
+                        exportWork = null;
+                        continue;
+                    }
+                    while (batch.length < PREFETCH_CHUNK && work.pending.length) {
+                        const entry = work.pending.pop();
+                        if (!translatedParagraphs[entry.hash] && !failedParagraphs.has(entry.hash)) {
+                            batch.push({ ...entry, gen: generation });
+                        }
+                    }
+                    if (!batch.length) continue;
                 } else {
                     batch = prefetchQueue.slice(0, PREFETCH_CHUNK);
                     prefetchQueue = prefetchQueue.slice(PREFETCH_CHUNK);
@@ -2888,6 +2892,7 @@
                     });
                     if (dropped.length) markBatchFailed(dropped);
                     if (isVisible) visibleQueue.unshift(...keep);
+                    else if (completing) work.pending.push(...keep.reverse());
                     else prefetchQueue.unshift(...keep);
                     return keep.length;
                 };
@@ -2895,7 +2900,9 @@
                 let data = null;
                 nextPrefetchAt = Date.now() + PREFETCH_GAP_MS;
                 try {
-                    data = await postBatch(batch.map(b => b.text), batch[0].gen);
+                    data = await postBatch(batch.map(b => b.text), batch[0].gen,
+                        () => !completing || (exportWork === work && exportScopeIsCurrent(work.snap)
+                            && batch.every(exportEntryIsCurrent)));
                 } catch (e) {
                     console.error("Translation request failed:", e);
                     markBatchFailed(batch);
