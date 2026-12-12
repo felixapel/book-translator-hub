@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -327,6 +328,11 @@ class ContainerContractTests(unittest.TestCase):
                 '#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8"
             )
             gunicorn.chmod(0o755)
+            # The image provides "python", but Debian runners may only have
+            # "python3". Run the real timeout parser with the test interpreter.
+            python = Path(raw_dir) / "python"
+            python.write_text('#!/bin/sh\nexec "$TEST_PYTHON" "$@"\n', encoding="utf-8")
+            python.chmod(0o755)
             for deadline, expected in (
                 (None, "120"),
                 ("90", "120"),
@@ -349,11 +355,7 @@ class ContainerContractTests(unittest.TestCase):
                         overrides["BT_REQUEST_DEADLINE_SECONDS"] = deadline
                     completed = run_entrypoint_snippet(
                         block + "\nstart_api",
-                        _snippet_environment(
-                            PATH=str(gunicorn.parent) + os.pathsep
-                                 + os.environ.get("PATH", ""),
-                            **overrides,
-                        ),
+                        _snippet_environment(PATH=raw_dir, TEST_PYTHON=sys.executable, **overrides),
                     )
                     self.assertEqual(completed.returncode, 0, completed.stderr)
                     arguments = completed.stdout.splitlines()
