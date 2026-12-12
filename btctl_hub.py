@@ -58,7 +58,7 @@ from btctl_lifecycle import (
     _tree_manifest,
     _retained_database_identity,
 )
-from hub_runtime import HubConfig, HubConfigError, _PROCESS_KEYS
+from hub_runtime import HubConfig, HubConfigError, _PROCESS_KEYS, docker_stop_seconds
 
 
 HUB_STATE_SCHEMA_VERSION = 3
@@ -617,6 +617,13 @@ def _verify_completed_hub_state(config: HubInstallConfig, prior: HubState) -> No
             raise InstallError("completed hub state has incomplete removal evidence")
 
 
+def _hub_docker_stop_seconds(config: HubInstallConfig) -> int:
+    """Outer docker stop grace nesting above every reader's supervisor."""
+    return max(
+        docker_stop_seconds(reader.environment) for reader in config.runtime.readers
+    )
+
+
 class HubInstaller:
     """Install one owned hub while treating both stock readers as external."""
 
@@ -1012,8 +1019,17 @@ class HubInstaller:
             if started:
                 try:
                     if config.install_profile == "compose-existing" and compose_path.exists():
-                        self.docker.compose_down(compose_path, config.install_name)
+                        self.docker.compose_down(
+                            compose_path,
+                            config.install_name,
+                            _hub_docker_stop_seconds(config),
+                        )
                     elif self.docker.inspect_container(config.install_name) is not None:
+                        # Stop gracefully within the nested budget before
+                        # the forced removal; never SIGKILL-first.
+                        self.docker.stop_container(
+                            config.install_name, _hub_docker_stop_seconds(config)
+                        )
                         self.docker.remove_container(config.install_name)
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(_bounded_error("compose" if config.install_profile == "compose-existing" else "hub container", cleanup_exc))
@@ -1305,8 +1321,15 @@ class HubUninstaller:
             store.save(current)
         compose_path = Path(config.state_dir) / "deployment.hub.compose.json"
         if config.install_profile == "compose-existing" and compose_path.exists():
-            self.docker.compose_down(compose_path, config.install_name)
+            self.docker.compose_down(
+                compose_path, config.install_name, _hub_docker_stop_seconds(config)
+            )
         elif self.docker.inspect_container(config.install_name) is not None:
+            # Stop gracefully within the nested budget before the forced
+            # removal; never SIGKILL-first.
+            self.docker.stop_container(
+                config.install_name, _hub_docker_stop_seconds(config)
+            )
             self.docker.remove_container(config.install_name)
         if self.docker.inspect_container(config.install_name) is not None:
             raise InstallError("hub container removal did not complete")

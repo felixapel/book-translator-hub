@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import http.client
+import io
 import signal
 import stat
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
 from hub_runtime import (
     HubConfig,
     HubConfigError,
+    _stop_processes,
     _validate_provider_environment,
     healthcheck,
     healthcheck_providers,
@@ -453,6 +456,139 @@ class HubConfigTests(unittest.TestCase):
                 ("nginx", signal.SIGQUIT),
             ],
         )
+
+    def test_shutdown_budgets_nest_strictly(self):
+        # H12: request deadline < gunicorn worker timeout < graceful
+        # timeout < supervisor stop budget < docker stop budget.
+        from hub_runtime import (
+            _worker_timeout,
+            docker_stop_seconds,
+            graceful_timeout_seconds,
+            supervisor_stop_seconds,
+        )
+
+        for deadline in ("90", "600"):
+            env = {"BT_REQUEST_DEADLINE_SECONDS": deadline}
+            worker = _worker_timeout(env)
+            graceful = graceful_timeout_seconds(env)
+            supervisor = supervisor_stop_seconds(env)
+            docker = docker_stop_seconds(env)
+            self.assertLess(worker, graceful)
+            self.assertLess(graceful, supervisor)
+            self.assertLess(supervisor, docker)
+        default = {}
+        self.assertEqual(graceful_timeout_seconds(default), 180)
+        self.assertEqual(supervisor_stop_seconds(default), 210)
+        self.assertEqual(docker_stop_seconds(default), 240)
+
+    def test_process_specs_carry_the_graceful_timeout(self):
+        specs = process_specs(HubConfig.from_environment(dual_reader_environment()))
+        api = next(spec for spec in specs if spec.name == "api-cwa")
+        argv = list(api.argv)
+        self.assertIn("--graceful-timeout", argv)
+        graceful = int(argv[argv.index("--graceful-timeout") + 1])
+        worker = int(argv[argv.index("--timeout") + 1])
+        self.assertEqual(worker, 120)
+        self.assertEqual(graceful, 180)
+        self.assertGreater(graceful, worker)
+
+    def test_stop_processes_forces_after_budget_and_logs_it(self):
+        class StubbornProcess:
+            def __init__(self):
+                self.killed = False
+                self.signals = []
+
+            def send_signal(self, signum):
+                self.signals.append(signum)
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self, timeout=None):
+                if not self.killed:
+                    raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout)
+                return -9
+
+        process = StubbornProcess()
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            _stop_processes([process], [signal.SIGTERM])
+        self.assertEqual(process.signals, [signal.SIGTERM])
+        self.assertTrue(process.killed)
+        self.assertIn("event=forced_kill", stderr.getvalue())
+
+    def test_supervise_busy_child_is_forced_after_budget_and_logged(self):
+        processes = []
+
+        class StubbornProcess:
+            name = "api-kavita"
+
+            def __init__(self):
+                self.killed = False
+
+            def poll(self):
+                return None
+
+            def send_signal(self, _signum):
+                pass
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self, timeout=None):
+                if not self.killed:
+                    raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout)
+                return -9
+
+        class ExitingProcess:
+            name = "api-cwa"
+
+            def poll(self):
+                return 7
+
+            def send_signal(self, _signum):
+                pass
+
+            def kill(self):
+                raise AssertionError("exited child must not be killed")
+
+            def wait(self, timeout=None):
+                return 7
+
+        class DrainingProcess:
+            name = "nginx"
+
+            def poll(self):
+                return None
+
+            def send_signal(self, _signum):
+                pass
+
+            def kill(self):
+                raise AssertionError("drained child must not be killed")
+
+            def wait(self, timeout=None):
+                return 0
+
+        def popen(argv, *, env):
+            process = (ExitingProcess(), StubbornProcess(), DrainingProcess())[
+                len(processes)
+            ]
+            processes.append(process)
+            return process
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            result = supervise(
+                HubConfig.from_environment(dual_reader_environment()),
+                popen_factory=popen,
+                sleep=lambda _: None,
+                install_signal_handlers=False,
+            )
+        self.assertEqual(result, 7)
+        self.assertTrue(processes[1].killed)
+        self.assertIn("event=forced_kill", stderr.getvalue())
+        self.assertIn("name=api-kavita", stderr.getvalue())
 
     def test_process_specs_rejects_a_malformed_request_deadline(self):
         for value in ("abc", "-5", "nan", "inf", ""):

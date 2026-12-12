@@ -36,6 +36,10 @@ services:
     mem_limit: 2g
     cpus: 2.5
     restart: unless-stopped
+    # Outermost nested stop budget: above btctl's docker stop (240s at
+    # the default 90s request deadline) > hub supervisor (210s) >
+    # gunicorn graceful drain (180s). Raise together with it.
+    stop_grace_period: 300s
     networks:
       - cwa-reader
       - kavita-reader

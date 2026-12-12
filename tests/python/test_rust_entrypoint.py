@@ -30,13 +30,15 @@ SUBSTITUTIONS = (
     (
         "    gunicorn --bind \"127.0.0.1:${PORT}\" --workers 1 --threads 8 \\\n"
         "        --worker-tmp-dir /dev/shm \\\n"
-        "        --timeout \"$worker_timeout\" server:app\n",
+        "        --timeout \"$worker_timeout\" \\\n"
+        "        --graceful-timeout \"$((worker_timeout + 60))\" server:app\n",
         "    /app/bth-candidate serve --timeout \"$worker_timeout\"\n",
     ),
     (
         "        exec gunicorn --bind \"0.0.0.0:${PORT}\" --workers 1 --threads 8 \\\n"
         "            --worker-tmp-dir /dev/shm \\\n"
-        "            --timeout \"$worker_timeout\" server:app\n",
+        "            --timeout \"$worker_timeout\" \\\n"
+        "            --graceful-timeout \"$((worker_timeout + 60))\" server:app\n",
         "        exec /app/bth-candidate serve --timeout \"$worker_timeout\"\n",
     ),
     (

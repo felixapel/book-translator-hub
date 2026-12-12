@@ -1276,6 +1276,35 @@ pub const PRODUCTION_TIMING: Timing = Timing {
     stop_grace: Duration::from_secs(10),
 };
 
+/// Bounded reap allowance after a forced kill (SIGKILL) before giving
+/// up on the handle and reporting it.
+const REAP_GRACE: Duration = Duration::from_secs(10);
+
+/// Production supervision timing with the nested stop budget: the
+/// overall stop grace sits above each reader API child's worker drain
+/// (`max(120, ceil(deadline + 30)) + 60`, mirroring `runtime.rs`) plus
+/// a reap margin, so busy children drain instead of being cut at a
+/// fixed 10 s while the outer docker stop budget is still running.
+fn production_timing(config: &HubConfig) -> Timing {
+    let stop_grace = config
+        .readers
+        .iter()
+        .map(|reader| {
+            let deadline = reader
+                .environment
+                .get("BT_REQUEST_DEADLINE_SECONDS")
+                .map_or(90.0, |raw| python_float(raw).unwrap_or(90.0));
+            let watchdog = Duration::from_secs_f64((deadline + 30.0).ceil().max(120.0));
+            watchdog + Duration::from_secs(90)
+        })
+        .max()
+        .unwrap_or(PRODUCTION_TIMING.stop_grace);
+    Timing {
+        poll: PRODUCTION_TIMING.poll,
+        stop_grace,
+    }
+}
+
 fn log(message: &str) {
     let _ = writeln!(io::stderr().lock(), "{message}");
 }
@@ -1312,8 +1341,11 @@ fn spawn(spec: &ProcessSpec) -> io::Result<Child> {
         .spawn()
 }
 
-/// `_stop_processes`: send each child its signal, then reap them in order with
-/// SIGKILL escalation. nginx drains on SIGQUIT, the APIs on SIGTERM.
+/// `_stop_processes`: send each child its signal, then reap them within
+/// one overall grace budget shared by all children (they were signalled
+/// together, so the budget must not stack per child past the outer
+/// docker stop budget). Expiry is an explicit, logged forced kill with
+/// a bounded reap. nginx drains on SIGQUIT, the APIs on SIGTERM.
 async fn stop_processes(running: &mut [Running], grace: Duration) {
     for entry in running.iter() {
         if let Some(pid) = entry
@@ -1325,10 +1357,22 @@ async fn stop_processes(running: &mut [Running], grace: Duration) {
             let _ = kill_process(pid, entry.stop_signal);
         }
     }
+    let deadline = std::time::Instant::now() + grace;
     for entry in running.iter_mut() {
-        if timeout(grace, entry.child.wait()).await.is_err() {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if timeout(remaining, entry.child.wait()).await.is_err() {
+            log(&format!(
+                "[hub] event=forced_kill name={} budget_secs={}",
+                entry.name,
+                grace.as_secs()
+            ));
             let _ = entry.child.start_kill();
-            let _ = entry.child.wait().await;
+            if timeout(REAP_GRACE, entry.child.wait()).await.is_err() {
+                log(&format!(
+                    "[hub] event=forced_kill_timeout name={}",
+                    entry.name
+                ));
+            }
         }
     }
 }
@@ -1526,7 +1570,7 @@ fn dispatch(args: &[OsString], env: &Environ, paths: &HubPaths) -> Result<u8, Hu
     let runtime = runtime()?;
     runtime.block_on(async {
         let shutdown = termination_signal().map_err(|error| os_error(&error))?;
-        let returncode = supervise(&specs, PRODUCTION_TIMING, shutdown).await?;
+        let returncode = supervise(&specs, production_timing(&config), shutdown).await?;
         Ok(exit_status(returncode))
     })
 }

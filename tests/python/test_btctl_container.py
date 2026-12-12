@@ -624,5 +624,33 @@ class ContainerPathPolicyTests(unittest.TestCase):
             self.assertEqual(self._effective_mode(plan, data), "ro")
 
 
+class DockerStopBudgetTests(unittest.TestCase):
+    def test_stop_and_compose_down_carry_explicit_budgets(self):
+        from btctl_docker import DockerCLI
+
+        docker = DockerCLI()
+        calls = []
+        docker._run = lambda arguments, **kwargs: calls.append((arguments, kwargs))
+
+        docker.stop_container("hub", 240)
+        docker.compose_down(Path("compose.yml"), "proj", 240)
+        docker.stop_container("plain")
+        docker.compose_down(Path("compose.yml"), "proj")
+
+        self.assertEqual(calls[0][0], ["stop", "--time", "240", "hub"])
+        self.assertEqual(calls[0][1]["timeout"], 270)
+        self.assertEqual(
+            calls[1][0],
+            ["compose", "--project-name", "proj", "--file", "compose.yml",
+             "down", "--timeout", "240"],
+        )
+        self.assertEqual(calls[1][1]["timeout"], 270)
+        # Defaults keep the previous generic budgets.
+        self.assertEqual(calls[2][0], ["stop", "--time", "30", "plain"])
+        self.assertEqual(calls[2][1]["timeout"], 60)
+        self.assertIn("20", calls[3][0])
+        self.assertEqual(calls[3][1]["timeout"], 120)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

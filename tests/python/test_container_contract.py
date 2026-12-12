@@ -375,9 +375,12 @@ class ContainerContractTests(unittest.TestCase):
         # a reader passthrough could hold a QUIT drain open indefinitely
         # and no docker SIGKILL is pending for that path.
         self.assertIn('*) kill -TERM "$NGINX_PID"', stop_children)
-        # Both paths still reap both children before exiting.
-        self.assertIn('wait "$API_PID"', stop_children)
-        self.assertIn('wait "$NGINX_PID"', stop_children)
+        # Both paths still reap both children before exiting, within
+        # one shared bounded budget with a logged forced kill.
+        self.assertIn('wait_bounded "$API_PID" api', stop_children)
+        self.assertIn('wait_bounded "$NGINX_PID" nginx', stop_children)
+        self.assertIn("event=forced_kill", entrypoint)
+        self.assertIn('--graceful-timeout "$((worker_timeout + 60))"', entrypoint)
         self.assertIn("stop_children drain", shutdown)
         self.assertEqual(watchdog.count("stop_children fast"), 2)
 
