@@ -56,12 +56,20 @@ V2_REQUIRED_SCHEMA = {
 DB_PATH = Path(os.getenv("DB_PATH", "translations.db"))
 
 
+def _check_schema_version(conn: sqlite3.Connection) -> None:
+    # 0 is an unversioned/draft file. Layout validation still runs below.
+    version, = conn.execute("PRAGMA user_version").fetchone()
+    if version not in (0, 1, CACHE_SCHEMA_VERSION):
+        raise RuntimeError("unsupported cache schema version")
+
+
 def connect_metadata_table(
     path: Path, table: str, initialize: Callable[[sqlite3.Connection], None],
 ) -> sqlite3.Connection:
     """Open one operation-scoped connection to a table in the managed cache DB."""
     conn = sqlite3.connect(path, timeout=5.0)
     try:
+        _check_schema_version(conn)
         # Journal mode is persistent and owned by CacheStore initialization.
         # Inspect the open database itself so replacing it also resets the schema.
         present = conn.execute(
@@ -246,6 +254,7 @@ class CacheStore:
             str(self.db_path), timeout=5.0, check_same_thread=False
         )
         try:
+            _check_schema_version(conn)
             self._secure_files()
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
@@ -280,6 +289,7 @@ class CacheStore:
                 # initialization either commit together or leave the original
                 # rollback-compatible layout untouched.
                 conn.execute("BEGIN IMMEDIATE")
+                _check_schema_version(conn)  # Recheck under the migration write lock.
                 self._normalize_cache_tables(conn)
                 conn.execute(
                     """CREATE TABLE IF NOT EXISTS translations_v2 (

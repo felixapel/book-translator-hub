@@ -95,6 +95,36 @@ class CacheV2Tests(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
+    def test_reject_unsupported_version_before_ddl_or_wal(self):
+        for version in (-1, 3, 2147483647):
+            path = self.cache_dir / f"future-{version}.db"
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE newer(payload TEXT)")
+            conn.execute(f"PRAGMA user_version={version}")
+            conn.close()
+            before = path.read_bytes()
+            with self.subTest(version=version):
+                with self.assertRaisesRegex(RuntimeError, "unsupported cache schema version"):
+                    CacheStore(path, ttl_days=30, max_entries=3)
+                with self.assertRaisesRegex(RuntimeError, "unsupported cache schema version"):
+                    cache.connect_metadata_table(path, "feedback", lambda c: c.execute("CREATE TABLE feedback(x)"))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertFalse(Path(str(path) + "-wal").exists())
+
+    def test_recognized_markers_upgrade_idempotently(self):
+        self.store.close()
+        for version in (0, 1, 2):
+            with self.subTest(version=version):
+                conn = sqlite3.connect(self.db_path)
+                conn.execute(f"PRAGMA user_version={version}")
+                conn.close()
+                store = CacheStore(self.db_path, ttl_days=30, max_entries=3)
+                try:
+                    self.assertEqual(store.connection().execute("PRAGMA user_version").fetchone(), (2,))
+                    self.assertEqual(store.connection().execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                finally:
+                    store.close()
+
     def test_scope_dimensions_and_content_are_all_part_of_key(self) -> None:
         baseline = self.store.compute_key("same text", "English", "Spanish", scope())
         variants = [

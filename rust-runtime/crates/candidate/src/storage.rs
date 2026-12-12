@@ -152,6 +152,13 @@ fn matches_shape(actual: &BTreeMap<String, (String, bool, i64)>, expected: &[Col
                 .is_some_and(|(a, b, c)| a == kind && b == notnull && c == pk)
         })
 }
+fn check_schema_version(conn: &Connection) -> Result<()> {
+    match conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? {
+        0..=2 => Ok(()), // Unversioned, legacy v1 and current v2.
+        _ => Err(StoreError::Schema("unsupported cache schema version")),
+    }
+}
+
 fn normalize_layout(conn: &Connection) -> Result<()> {
     let primary = table_shape(conn, "translations")?;
     let v2 = table_shape(conn, "translations_v2")?;
@@ -355,14 +362,16 @@ impl Store {
             }
             Err(e) => return Err(e.into()),
         }
-        secure_files(root, options.operator_group)?;
         let mut conn = Connection::open(&db)?;
+        check_schema_version(&conn)?;
+        secure_files(root, options.operator_group)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA busy_timeout=5000;
             PRAGMA wal_autocheckpoint=1000;PRAGMA mmap_size=268435456;PRAGMA cache_size=-64000;PRAGMA temp_store=MEMORY;")?;
         secure_files(root, options.operator_group)?;
         {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            check_schema_version(&tx)?;
             normalize_layout(&tx)?;
             tx.execute_batch(V2_SQL)?;
             tx.pragma_update(None, "user_version", 2)?;

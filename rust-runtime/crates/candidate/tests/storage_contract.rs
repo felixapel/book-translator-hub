@@ -460,6 +460,26 @@ fn populated_draft_cache_normalizes_and_serves_only_v2() {
 }
 
 #[test]
+fn refusal_leaves_future_database_and_journal_mode_untouched() {
+    for version in [-1, 3, i32::MAX] {
+        let root = Scratch::new();
+        let db = root.0.join("translations.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch("CREATE TABLE newer(payload TEXT)")
+            .unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        drop(conn);
+        let before = fs::read(&db).unwrap();
+        assert!(matches!(
+            Store::open(&root.0, options(), stamp()),
+            Err(StoreError::Schema("unsupported cache schema version"))
+        ));
+        assert_eq!(fs::read(&db).unwrap(), before);
+        assert!(!root.0.join("translations.db-wal").exists());
+    }
+}
+
+#[test]
 fn invalid_storage_limits_do_not_create_database() {
     // Negative capacity is rejected before conversion to u64 in config.
     // The store must reject an unrepresentable SQLite OFFSET before any write.

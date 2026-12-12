@@ -247,13 +247,13 @@ def check_database(path: Path, allowed_tables: frozenset[str] | None) -> list[st
     try:
         connection = sqlite3.connect(path, timeout=10)
         try:
+            if connection.execute("PRAGMA user_version").fetchone() != (2,):
+                raise RetentionRefused("cache database is not schema version 2")
             result = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
             if not result or result[0] != 0 or result[1] != result[2]:
                 raise RetentionRefused("SQLite WAL checkpoint did not complete")
             if connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                 raise RetentionRefused("SQLite integrity check failed")
-            if connection.execute("PRAGMA user_version").fetchone() != (2,):
-                raise RetentionRefused("cache database is not schema version 2")
             tables = sorted(
                 row[0]
                 for row in connection.execute(
