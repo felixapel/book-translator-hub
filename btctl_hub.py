@@ -17,7 +17,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
-from btctl_engine import switch_in_progress
+from btctl_engine import (
+    archive_stale_engine_journal,
+    cross_major_refusal,
+    journal_records_v2_origin,
+    journal_records_v2_origin_for_install,
+    recorded_state,
+    switch_in_progress,
+)
 
 from btctl_compose import (
     InstallError,
@@ -42,6 +49,9 @@ from btctl_core import (
     OperationLock,
     operation_lock_targets,
     ReleaseIdentity,
+    is_lower_release_version,
+    is_v3_fix_forward_path,
+    stable_engine_for_version,
     StateStore,
     _absolute_dir,
     _require_disjoint_directories,
@@ -227,6 +237,7 @@ class HubInstallConfig:
             reader_networks=networks,
             reader_image_ids=image_ids,
             environment=_runtime_environment(values, runtime),
+            engine=stable_engine_for_version(identity.version),
         )
 
 
@@ -602,6 +613,33 @@ def _verify_completed_hub_state(config: HubInstallConfig, prior: HubState) -> No
         or prior.resources["data"].get("path") != config.data_dir
     ):
         raise InstallError("completed hub state belongs to different resources")
+    if is_v3_fix_forward_path(config.identity.version, prior.version):
+        try:
+            lower = is_lower_release_version(config.identity.version, prior.version)
+        except ConfigError as exc:
+            raise InstallError(
+                "completed hub state recorded version is invalid; refusing reinstall"
+            ) from exc
+        if lower:
+            raise InstallError(
+                f"checkout version {config.identity.version} is lower than the "
+                f"completed hub version {prior.version}; refusing reinstall"
+            )
+        history_dir = Path(config.state_dir) / "history"
+        history_name = f"{prior.install_id}-{prior.status}.json"
+        if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+            try:
+                archived = json.loads(
+                    read_private_text(history_dir, history_name, label="hub state history")
+                )
+            except (ConfigError, json.JSONDecodeError) as exc:
+                raise InstallError(
+                    "completed hub state does not match its archived state history"
+                ) from exc
+            if archived != prior.to_dict():
+                raise InstallError(
+                    "completed hub state does not match its archived state history"
+                )
     # Include readers the replacement configuration might no longer enable.
     if prior.resources["hub"].get("removed") is not True or not set(prior.readers) <= {"cwa", "kavita"}:
         raise InstallError("completed hub state has incomplete removal evidence")
@@ -926,7 +964,13 @@ class HubInstaller:
                 LABEL_SOURCE_KEY: "local-checkout",
                 LABEL_TOPOLOGY_KEY: "hub",
             }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(config)
             ensure_directory_durable(data_dir, enforce_existing_mode=False)
             reader_names = tuple(
@@ -977,6 +1021,10 @@ class HubInstaller:
             state_store = HubStateStore(state_dir)
             if prior_state is not None:
                 state_store.archive(prior_state)
+            try:
+                archive_stale_engine_journal(config, install_id)
+            except ConfigError as exc:
+                raise InstallError(str(exc)) from exc
             state_store.save(state)
             state_committed = True
             attempt_store.remove()
@@ -1430,6 +1478,38 @@ class HubTopologyMigration:
         self.docker = docker
         self.health_timeout_seconds = health_timeout_seconds
 
+    def _refuse_cross_major(
+        self, config: HubInstallConfig, source_paths: list[Path] = ()
+    ) -> None:
+        """Refuse managing another major's install before any mutation.
+
+        A recorded hub state is checked against this checkout, as is every
+        migration source state. A source counts as journaled only when a
+        journal under the hub backup directory records its install ID with
+        a v2 prior runtime; otherwise the guard fails closed.
+        """
+        checkout_major = config.identity.major_version
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                checkout_major,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+            if refusal:
+                raise InstallError(refusal)
+        for path in source_paths:
+            state = StateStore(self._state_directory(Path(path))).load()
+            refusal = cross_major_refusal(
+                checkout_major,
+                state.version,
+                v2_origin=journal_records_v2_origin_for_install(
+                    config.backup_dir, state.install_id
+                ),
+            )
+            if refusal:
+                raise InstallError(refusal)
+
     @staticmethod
     def _state_directory(path: Path) -> Path:
         candidate = Path(path)
@@ -1696,7 +1776,9 @@ class HubTopologyMigration:
                 "topology migration must run as root to preserve private source credentials"
             )
         normalized = [self._state_directory(path) for path in source_paths]
+        self._refuse_cross_major(config, normalized)
         with self._source_locks(config, normalized):
+            self._refuse_cross_major(config, normalized)
             if switch_in_progress(config):
                 raise InstallError("topology migration is refused while an engine switch is recorded; run rollback-engine first")
             ensure_directory_durable(Path(config.state_dir))
@@ -1834,6 +1916,7 @@ class HubTopologyMigration:
     def rollback(
         self, config: HubInstallConfig, plan: HubPlan
     ) -> HubState:
+        self._refuse_cross_major(config)
         preview = self._load_journal(config)
         preview_sources = preview.get("sources", {})
         if not isinstance(preview_sources, dict):

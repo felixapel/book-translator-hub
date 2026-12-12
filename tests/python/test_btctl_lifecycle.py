@@ -1712,6 +1712,85 @@ class LifecycleTests(unittest.TestCase):
                 docker.calls[before:],
             )
 
+    def test_v3_legacy_upgrade_and_rollback_refuse_recorded_v2_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = (
+                self.migration_fixture(root)
+            )
+            LegacyUpgrade(docker).upgrade(
+                config, plan, repository, migration_values
+            )
+            v3 = InstallConfig.from_mapping(
+                values(root),
+                ReleaseIdentity(version="3.0.0", sha="3" * 40),
+            )
+            plan_v3 = DeploymentPlan.from_config(v3)
+            state_path = Path(config.state_dir) / "state.json"
+            journal_path = MigrationJournalStore(Path(config.state_dir)).path
+            state_bytes = state_path.read_bytes()
+            journal_bytes = journal_path.read_bytes()
+            legacy_status = docker.containers["book-translator-v214-rollback"][
+                "State"
+            ]["Status"]
+            before = len(docker.calls)
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).upgrade(
+                    v3, plan_v3, repository, migration_values
+                )
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).rollback(v3, plan_v3)
+            self.assertEqual(state_path.read_bytes(), state_bytes)
+            self.assertEqual(journal_path.read_bytes(), journal_bytes)
+            self.assertFalse(
+                {"stop_container", "start_container", "build_image"}
+                & {call[0] for call in docker.calls[before:]}
+            )
+            self.assertEqual(
+                docker.containers["book-translator-v214-rollback"]["State"][
+                    "Status"
+                ],
+                legacy_status,
+            )
+
+    def test_v3_fresh_legacy_upgrade_refuses_v2_source_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = (
+                self.migration_fixture(root)
+            )
+            v3 = InstallConfig.from_mapping(
+                values(root),
+                ReleaseIdentity(version="3.0.0", sha="3" * 40),
+            )
+            before = len(docker.calls)
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).upgrade(
+                    v3,
+                    DeploymentPlan.from_config(v3),
+                    repository,
+                    migration_values,
+                )
+            self.assertFalse(
+                MigrationJournalStore(Path(config.state_dir)).path.exists()
+            )
+            self.assertFalse(
+                {"stop_container", "start_container", "build_image"}
+                & {call[0] for call in docker.calls[before:]}
+            )
+            self.assertEqual(
+                docker.containers["book-translator-v214-rollback"]["State"][
+                    "Status"
+                ],
+                "running",
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

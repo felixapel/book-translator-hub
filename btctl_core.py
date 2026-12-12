@@ -78,6 +78,7 @@ LABEL_REVISION_SUFFIX = "revision"
 LABEL_TOPOLOGY_SUFFIX = "topology"
 LABEL_SOURCE_SUFFIX = "source"
 LABEL_READER_SUFFIX = "reader"
+LABEL_ENGINE_SUFFIX = "engine"
 
 
 def label_key(suffix: str, *, legacy: bool = False) -> str:
@@ -93,6 +94,7 @@ LABEL_REVISION_KEY = label_key(LABEL_REVISION_SUFFIX)
 LABEL_TOPOLOGY_KEY = label_key(LABEL_TOPOLOGY_SUFFIX)
 LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX)
 LABEL_READER_KEY = label_key(LABEL_READER_SUFFIX)
+LABEL_ENGINE_KEY = label_key(LABEL_ENGINE_SUFFIX)
 
 LEGACY_LABEL_MANAGED_BY_KEY = label_key(LABEL_MANAGED_BY_SUFFIX, legacy=True)
 LEGACY_LABEL_INSTALL_ID_KEY = label_key(LABEL_INSTALL_ID_SUFFIX, legacy=True)
@@ -632,8 +634,60 @@ class ReleaseIdentity:
         return cls(version=version, sha=sha)
 
     @property
+    def major_version(self) -> int:
+        if not isinstance(self.version, str) or not _SEMVER_RE.fullmatch(self.version):
+            raise ConfigError("VERSION must contain an exact semantic version")
+        return int(self.version.split(".", 1)[0])
+
+    @property
     def image(self) -> str:
         return f"local/cwa-translate:{self.version}-{self.sha[:12]}"
+
+
+def is_lower_release_version(candidate: str, archived: str) -> bool:
+    """True when ``candidate`` sorts below ``archived`` as a semantic version."""
+    def key(version: str):
+        if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+            raise ConfigError("release version must be an exact semantic version")
+        core, _, prerelease = version.partition("-")
+        core_key = tuple(int(part) for part in core.split("."))
+        if not prerelease:
+            return (core_key, 1, ())
+        identifiers = tuple(
+            (0, int(part), "") if part.isdigit() else (1, 0, part)
+            for part in prerelease.split(".")
+        )
+        return (core_key, 0, identifiers)
+
+    return key(candidate) < key(archived)
+
+
+def _release_major(version: object) -> int | None:
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        return None
+    return int(version.split(".", 1)[0])
+
+
+def is_v3_fix_forward_path(candidate: str, recorded: str) -> bool:
+    """True when the checkout or the recorded version is major 3.
+
+    The ADR-026 fix-forward reinstall guards (lower checkout version,
+    completed-state history equality) apply only on this path; a major-2
+    reinstall keeps its pre-existing behavior byte-for-byte.
+    """
+    return _release_major(candidate) == 3 or _release_major(recorded) == 3
+
+
+def stable_engine_for_version(version: str) -> str:
+    """The ADR-026 stable engine for one validated release major version."""
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        raise ConfigError("VERSION must contain an exact semantic version")
+    major = int(version.split(".", 1)[0])
+    if major == 3:
+        return "rust"
+    if major == 2:
+        return "python"
+    raise ConfigError("unsupported release major version for stable engine selection")
 
 
 def release_identity_from_checkout(repository: Path) -> ReleaseIdentity:
@@ -748,8 +802,10 @@ class InstallConfig:
     llm_fallback_custom_endpoint: str
     llm_fallback_custom_api_key: str = field(repr=False)
     edge_trusted_proxies: tuple[str, ...] = ()
-    # Operator-side runtime engine (ADR-025). It is never read from the
-    # environment file: only a journaled engine switch selects "rust".
+    # Operator-side runtime engine. Never read from the environment file:
+    # ADR-026 stable selection derives it from the validated release
+    # identity in from_mapping; only a journaled ADR-025 switch (or the
+    # engine-label reader for an existing install) may override it.
     engine: str = "python"
 
     @classmethod
@@ -1197,6 +1253,7 @@ class InstallConfig:
             llm_fallback_api_key=llm_fallback_api_key,
             llm_fallback_custom_endpoint=llm_fallback_custom_endpoint,
             llm_fallback_custom_api_key=llm_fallback_custom_api_key,
+            engine=stable_engine_for_version(identity.version),
         )
 
     @property

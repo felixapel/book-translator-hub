@@ -180,6 +180,62 @@ upgrade/rollback or topology migration/rollback. Managed Rust split sources
 must return to their original Python runtime before a topology migration;
 the ordinary topology workflow does not perform an engine ownership handoff.
 
+A fresh v3 Rust install moves forward only by the uninstall-plus-reinstall
+sequence above: `uninstall` from the recording checkout (data and backups
+are retained), then `install` from the newer exact v3 checkout on the same
+state and data paths. On the v3 fix-forward path only (checkout major 3
+or archived completed-state major 3), `install` refuses, before any
+container, state or data change, a checkout version lower than the
+archived completed state's version, a completed state that does not
+exactly equal its `history/<install-id>-<status>.json` archive entry
+when present (full state equality, in addition to the resource and
+data-path identity checks), or a data path that differs from the
+archived completed state. A major-2 reinstall skips the lower-version
+and history-equality preflight checks and keeps its previous behavior.
+There is no v3 update command, and `upgrade` remains the v2.1.4-only
+migration. On a fresh v3 install (recorded major 3 with no
+v2-origin ADR-025 journal) both `switch-engine` and `rollback-engine`
+refuse. If a v2-origin journaled install is uninstalled and reinstalled
+from a v3 checkout, it becomes a fresh v3 install: at reinstall commit,
+just before the new state is saved, the installer moves the old journal
+directory to `<BT_BACKUP_DIR>/engine-switch/<install name>.<old install
+id>/` beside the new install's journal path (kept, never deleted, and a
+pre-existing archive there aborts the install before the new state is
+saved). Stale-journal detection in `switch-engine`/`rollback-engine`
+is read-only from then on: a journal whose install ID is not the
+recorded install's never counts as a v2 origin, both pair commands
+refuse, and every such refusal leaves the state, the archived journal
+and any primary journal byte-for-byte unchanged, because the
+pre-switch snapshot predates the reinstall and rolling back would lose
+newer data. Before that uninstall-plus-reinstall, the journaled pair
+keeps working exactly as recorded in ADR-025. A missing recorded
+runtime image never changes uninstall's owned-runtime removal,
+is reported by `doctor` as a failed `image` check, and refuses
+`reconfigure` before mutation; see [engine selection](../install/btctl.md#runtime-engine-selection).
+
+A v3 checkout converts an unjournaled v2 install only through
+`switch-engine --engine rust --accept-candidate-engine`. Without
+`--accept-candidate-engine` the CLI refuses, writes no journal and
+changes no state; with it, the switch journals the exact v2 prior
+(version, engine, revision and image ID), so `rollback-engine` returns
+to that prior runtime and a further flagged `switch-engine` works
+again. Until that journal exists, a v3 checkout refuses to manage the
+v2 install in the other lifecycle paths, before any mutation:
+`migrate-topology` checks the recorded hub state and every source
+state (a source journal counts only when a journal under the hub
+backup directory records that source install ID with a v2 prior),
+`rollback-topology` checks the recorded hub state, legacy
+`upgrade`/`rollback` check the recorded target state — a fresh
+`upgrade` from a v3 checkout also refuses the exact v2.1.4 legacy
+source, with no migration journal written — and `reconfigure` refuses
+through both the recorded-image reader and its own recorded-state
+check. `adopt` has no recorded install to check; it stays Python-only,
+so a Rust-selected v3 config refuses before any Docker or state work.
+A Docker daemon outage during engine resolution is a reported failed
+check for `doctor` (its JSON report is still emitted); `uninstall`
+and `reconfigure` keep their previous deployment-failure behavior for
+that error and mutate nothing before it.
+
 ## Failure behavior
 
 - Invalid source identity stops before an operator receives the Docker socket.

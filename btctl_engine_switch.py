@@ -58,7 +58,7 @@ from btctl_core import (
     _fsync_directory,
 )
 from btctl_docker import runtime_image_contract
-from btctl_engine import EngineJournalStore, TARGET_ACTIVE
+from btctl_engine import EngineJournalStore, TARGET_ACTIVE, is_fresh_v3_install
 from btctl_hub import (
     HubInstallConfig,
     HubInstaller,
@@ -768,14 +768,22 @@ class EngineSwitch:
         store = EngineJournalStore.for_config(config)
         previous = store.load_optional()
         if previous is not None and previous["install_id"] != state.install_id:
-            # A journal from an earlier install of the same name: keep it as
-            # evidence beside the new install's journal.
-            archive = store.root / f"{config.install_name}.{previous['install_id']}"
-            if archive.exists() or archive.is_symlink():
-                raise InstallError("an archived engine journal already exists for that install")
-            os.replace(store.directory, archive)
-            _fsync_directory(store.root)
+            # Stale-journal detection is read-only: a journal from an
+            # earlier install of the same name never applies to this one.
+            # Physical archiving happens at reinstall commit (see
+            # btctl_engine.archive_stale_engine_journal), never here, so
+            # every refusal below mutates nothing.
             previous = None
+        if is_fresh_v3_install(config):
+            raise InstallError(
+                "engine switches refuse a fresh v3 install without a v2-origin "
+                "journal; move to a later v3 patch by uninstall plus reinstall"
+            )
+        if engine == "python" and config.identity.major_version == 3:
+            raise InstallError(
+                "the stable v3 line selects the Rust engine; refusing a Python "
+                "engine switch target from this checkout"
+            )
         if previous is not None and previous["status"] not in {"rolled-back", "switch-failed"}:
             raise InstallError(
                 "an engine switch is active or interrupted; run rollback-engine first"
@@ -925,6 +933,16 @@ class EngineSwitch:
         runtime = self._runtime(config)
         self._require_mountable(config)
         self.docker.require_available()
+        # Stale-journal detection is read-only here too: after uninstall
+        # plus a v3 reinstall the old journal was archived at reinstall
+        # commit, and any journal still at the primary path for another
+        # install never counts as this install's v2 origin (see
+        # is_fresh_v3_install), so the refusal below mutates nothing.
+        if is_fresh_v3_install(config):
+            raise InstallError(
+                "rollback-engine refuses a fresh v3 install without a v2-origin "
+                "journal; move to a later v3 patch by uninstall plus reinstall"
+            )
         store = EngineJournalStore.for_config(config)
         journal = store.load()
         status = journal["status"]

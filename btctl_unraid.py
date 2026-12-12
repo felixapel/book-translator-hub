@@ -33,6 +33,7 @@ from btctl_compose import (
     _verify_private_network,
 )
 from btctl_auth import render_authentik_edge
+from btctl_engine import archive_stale_engine_journal
 from btctl_core import (
     ConfigError,
     DeploymentPlan,
@@ -76,7 +77,10 @@ class ContainerSpec:
 
 
 class UnraidDocker(DockerProbeBase, Protocol):
-    def build_image(self, repository: Path, image: str, labels: dict[str, str]) -> None: ...
+    def build_image(
+        self, repository: Path, image: str, labels: dict[str, str],
+        *, dockerfile: str = "Dockerfile",
+    ) -> None: ...
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None: ...
     def create_network(self, name: str, labels: dict[str, str], *, internal: bool) -> None: ...
     def create_container(self, spec: ContainerSpec) -> None: ...
@@ -430,7 +434,13 @@ class UnraidInstaller:
                     for key, value in image_labels.items()
                     if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             verifier = ComposeInstaller(self.docker)
             image_id = verifier._verify_image(
                 config, self.docker.inspect_image(config.image)
@@ -539,6 +549,10 @@ class UnraidInstaller:
             state_store = StateStore(state_dir)
             if previous_state is not None:
                 state_store.archive(previous_state)
+            try:
+                archive_stale_engine_journal(config, install_id)
+            except ConfigError as exc:
+                raise InstallError(str(exc)) from exc
             state_store.save(state)
             state_committed = True
             attempt_store.remove()
@@ -641,6 +655,11 @@ class UnraidAdopter:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.adopt(config, plan, _operation_locked=True)
+        if config.engine != "python":
+            raise InstallError(
+                "adoption supports only the Python runtime engine; "
+                "a Rust install is managed by install, doctor, and uninstall"
+            )
         if config.install_profile != "unraid":
             raise InstallError("Unraid adoption requires the unraid profile")
         self.docker.require_available()
