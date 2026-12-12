@@ -550,6 +550,25 @@ pub struct Providers {
     pub fallback: Option<Provider>,
     /// Reference startup warnings raised while resolving the roles.
     pub startup_warnings: Vec<String>,
+    pub local_allowed_ipv6: Option<Ipv6Addr>,
+}
+
+pub(crate) fn parse_local_ipv6(raw: &str) -> Result<Option<Ipv6Addr>, ConfigError> {
+    Ok(match raw {
+        "" => None,
+        raw => Some(
+            raw.parse::<Ipv6Addr>()
+                .ok()
+                .filter(|ip| {
+                    (0x2000..=0x3fff).contains(&ip.segments()[0])
+                        && ip.segments()[0] != 0x2002
+                        && ip.octets()[..4] != [0x20, 0x01, 0, 0]
+                })
+                .ok_or_else(|| {
+                    ConfigError::named("BT_LOCAL_ALLOWED_IPV6 must be one global IPv6 LAN address")
+                })?,
+        ),
+    })
 }
 
 impl Providers {
@@ -617,9 +636,11 @@ impl Providers {
             }
             Some(fallback)
         };
+        let local_allowed_ipv6 = parse_local_ipv6(get("BT_LOCAL_ALLOWED_IPV6"))?;
         Ok(Self {
             primary,
             fallback,
+            local_allowed_ipv6,
             startup_warnings,
         })
     }
