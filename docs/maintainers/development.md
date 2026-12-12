@@ -155,10 +155,14 @@ binding.
 The synthetic reader matrix covers the page-turn and three-mode scenarios tracked
 in [Gitea #13](http://192.168.0.122:3010/felix/book-translator-hub/issues/13).
 Run `npm run test:e2e -- reader-matrix.spec.js` for both CWA and Kavita.
-Each reader starts in original mode. Keyboard navigation, bilingual and
-translated pages, one session renewal, cache reuse, restoration of originals,
-offline chapter replacement with storage denied, and canceling or confirming
-a partial export have separate assertions. The storage test revokes access
+The fixture uses two CSS scroll snap points. Chromium's PageDown and
+PageUp keys move the viewport in original, bilingual and translated mode.
+After each turn and mode change, the suite checks both paragraphs for
+the expected text, translation and feedback node counts, including the
+offscreen page. A second mode cycle checks cache reuse without another
+provider request. The suite also exercises one session renewal, offline
+chapter replacement with storage denied, and canceling or confirming a
+partial export. The storage test revokes access
 after authentication. Kavita still needs a working identity exchange.
 
 The [layout tests](../../tests/e2e/visibility.spec.js) count full scans on

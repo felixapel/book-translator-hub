@@ -35,48 +35,104 @@ async function scenario(page, reader, { expire = false } = {}) {
     const doc = cwa ? page.frameLocator('#viewer iframe') : page;
     const root = doc.locator(cwa ? 'body' : '.book-content');
     await root.evaluate(el => {
-        el.innerHTML = '<p id="one">First page content</p><p id="two" style="margin-top:1100px">Second page content</p>';
-        // Simulate the host reader paging without changing the route.
-        el.ownerDocument.addEventListener('keydown', event => {
-            if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
-            event.preventDefault();
-            el.ownerDocument.getElementById(event.key === 'PageDown' ? 'two' : 'one').scrollIntoView();
-        });
+        // Chromium handles native PageUp/PageDown scrolling. Two snap points
+        // put the book's paragraphs in separate, deterministic viewports.
+        const doc = el.ownerDocument;
+        doc.documentElement.style.scrollSnapType = 'y mandatory';
+        doc.body.style.margin = '0';
+        el.tabIndex = -1;
+        el.innerHTML = '<section><p id="one">First page content</p></section>' +
+            '<section><p id="two">Second page content</p></section>';
+        for (const section of el.children) {
+            section.style.cssText = 'height:100vh;scroll-snap-align:start;display:grid;align-items:center';
+        }
     });
     async function turn(key) {
-        await root.evaluate((el, key) => {
-            el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-        }, key);
-        await expect(doc.locator(key === 'PageDown' ? '#two' : '#one')).toBeInViewport();
+        await root.evaluate(el => el.focus({ preventScroll: true }));
+        await page.keyboard.press(key);
+        const down = key === 'PageDown';
+        await expect(doc.locator(down ? '#two' : '#one')).toBeInViewport();
+        await expect(doc.locator(down ? '#one' : '#two')).not.toBeInViewport();
     }
     return { calls, exports, sessions: () => sessions, root, doc, turn };
 }
 
 for (const reader of ['CWA', 'Kavita']) {
     test(reader + ' page turns in original, bilingual and translated mode preserve order across renewal', async ({ page }) => {
-        const { calls, sessions, doc, turn } = await scenario(page, reader, { expire: true });
+        const { calls, sessions, doc, root, turn } = await scenario(page, reader, { expire: true });
         const toggle = page.locator('#bt-toggle');
+        const original = ['First page content', 'Second page content'];
+
+        // Check the whole chapter after each turn. The paragraph we just
+        // left can still retain duplicate nodes, even when the new page is fine.
+        async function check(mode, visible, bilingualPages = []) {
+            await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', mode);
+            const active = doc.locator('#' + visible);
+            await expect(active).toBeVisible();
+            await expect(active).toBeInViewport();
+            const expected = original.map((text, index) => {
+                const paired = bilingualPages.includes(index);
+                const translation = 'ES ' + text;
+                return {
+                    text: mode === 'translated' ? translation : text,
+                    saved: mode === 'translated' ? text : null,
+                    translations: paired ? [translation] : [],
+                    feedback: paired ? 1 : 0,
+                    ratings: paired ? ['1', '-1'] : [],
+                };
+            });
+            await expect.poll(() => root.locator('p').evaluateAll(paragraphs => paragraphs.map(p => {
+                const copy = p.cloneNode(true);
+                copy.querySelectorAll('.bt-translation, .bt-feedback').forEach(node => node.remove());
+                return {
+                    text: copy.textContent,
+                    saved: p.getAttribute('data-original-text'),
+                    translations: Array.from(p.querySelectorAll('.bt-translation'), el => el.textContent),
+                    feedback: p.querySelectorAll('.bt-feedback').length,
+                    ratings: Array.from(p.querySelectorAll('.bt-fb-btn'), el => el.dataset.rating),
+                };
+            })), { message: reader + ' ' + mode + ' on page ' + visible }).toEqual(expected);
+            await expect(root.locator('.bt-translation, .bt-feedback')).toHaveCount(2 * bilingualPages.length);
+            await expect(root.locator('.bt-loading, .bt-original-links')).toHaveCount(0);
+            if (mode === 'bilingual') {
+                await expect(active.locator('.bt-translation')).toBeVisible();
+                await expect(active.locator('.bt-translation')).toBeInViewport();
+            }
+        }
+
+        await check('off', 'one');
         await turn('PageDown');
+        await check('off', 'two');
         await turn('PageUp');
+        await check('off', 'one');
         expect(calls).toHaveLength(0);
         await toggle.press('Enter');
-        await expect(doc.locator('#one .bt-translation')).toHaveText('ES First page content');
-        await expect(doc.locator('#two .bt-translation')).toHaveCount(0);
+        await check('bilingual', 'one', [0]);
         expect(sessions()).toBe(2);
         expect(calls).toHaveLength(2);
         expect(calls[0].paragraphs).toEqual(['First page content']);
         expect(calls[1]).toEqual(calls[0]);
         await turn('PageDown');
-        await expect(doc.locator('#two .bt-translation')).toHaveText('ES Second page content');
-        await toggle.press('Enter');
-        await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', 'translated');
-        await expect(doc.locator('#two')).toHaveText('ES Second page content');
+        await check('bilingual', 'two', [0, 1]);
         await turn('PageUp');
-        await expect(doc.locator('#one')).toHaveText('ES First page content');
+        await check('bilingual', 'one', [0, 1]);
         await toggle.press('Enter');
-        await expect(page.locator('#bt-bar')).toHaveAttribute('data-mode', 'off');
-        await expect(doc.locator('#one')).toHaveText('First page content');
-        await expect(doc.locator('#two')).toHaveText('Second page content');
+        await check('translated', 'one');
+        await turn('PageDown');
+        await check('translated', 'two');
+        await turn('PageUp');
+        await check('translated', 'one');
+        await toggle.press('Enter');
+        await check('off', 'one');
+        // A warm revisit after restoring the original must render from cache.
+        await toggle.press('Enter');
+        await check('bilingual', 'one', [0]);
+        await turn('PageDown');
+        await check('bilingual', 'two', [0, 1]);
+        await toggle.press('Enter');
+        await check('translated', 'two');
+        await toggle.press('Enter');
+        await check('off', 'two');
         expect(calls.map(c => c.paragraphs[0])).toEqual(['First page content', 'First page content', 'Second page content']);
     });
 
