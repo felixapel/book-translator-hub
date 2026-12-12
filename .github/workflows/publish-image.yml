@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.repository == 'felixapel/book-translator-hub' && github.ref == 'refs/heads/main' && github.ref_protected
     outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
       version: ${{ steps.identity.outputs.version }}
       release_sha: ${{ steps.identity.outputs.release_sha }}
     steps:
@@ -87,28 +88,57 @@ jobs:
           printf 'VERSION=%s\nRELEASE_SHA=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_ENV"
           printf 'version=%s\nrelease_sha=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Build the exact amd64 candidate
-        working-directory: candidate
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Install verified OCI transport
+        run: sh trusted/scripts/install-release-crane.sh
+
+      - name: Build the exact amd64 candidate once
         run: |
-          docker build --platform linux/amd64 \
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 \
             --build-arg "BUILD_VERSION=$VERSION" \
             --build-arg "BUILD_REVISION=$RELEASE_SHA" \
-            -t "$IMAGE:scan-$RELEASE_SHA" .
+            --sbom=true --provenance=mode=max \
+            --metadata-file "$RUNNER_TEMP/buildx-metadata.json" \
+            --output "type=oci,tar=false,dest=$RUNNER_TEMP/oci" candidate
 
-      - name: Smoke the local candidate
+      - name: Bind the OCI index and attestations to the BuildKit digest
+        id: artifact
+        run: |
+          set -euo pipefail
+          DIGEST="$(python3 trusted/scripts/oci_release.py "$RUNNER_TEMP/oci" \
+            "$VERSION" "$RELEASE_SHA" --metadata "$RUNNER_TEMP/buildx-metadata.json")"
+          printf 'digest=%s\n' "$DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'DIGEST=%s\n' "$DIGEST" >> "$GITHUB_ENV"
+
+      - name: Smoke the local candidate and scan its exact digest
         working-directory: candidate
         run: |
-          ./scripts/container-smoke.sh "$IMAGE:scan-$RELEASE_SHA" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          ./scripts/ca-container-smoke.sh "$IMAGE:scan-$RELEASE_SHA" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-ca"
-          ./scripts/hub-container-smoke.sh "$IMAGE:scan-$RELEASE_SHA" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-hub"
-
-      - name: Reject high and critical image vulnerabilities
-        run: |
+          set -euo pipefail
+          crane registry serve --address 127.0.0.1:5182 > "$RUNNER_TEMP/registry.log" 2>&1 &
+          registry_pid=$!
+          trap 'kill "$registry_pid" || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5182/v2/ >/dev/null
+          LOCAL=127.0.0.1:5182/release
+          crane push --index "$RUNNER_TEMP/oci" "$LOCAL:build"
+          test "$(crane digest "$LOCAL:build")" = "$DIGEST"
+          docker pull "$LOCAL@$DIGEST"
+          ./scripts/container-smoke.sh "$LOCAL@$DIGEST" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ./scripts/ca-container-smoke.sh "$LOCAL@$DIGEST" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-ca"
+          ./scripts/hub-container-smoke.sh "$LOCAL@$DIGEST" "ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-hub"
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
-            image --exit-code 1 --severity HIGH,CRITICAL --no-progress \
-            "$IMAGE:scan-$RELEASE_SHA"
+            image --image-src docker --exit-code 1 --severity HIGH,CRITICAL --no-progress \
+            "$LOCAL@$DIGEST"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-oci-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oci
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
   publish:
     needs: validate
@@ -147,6 +177,21 @@ jobs:
           test "$RELEASE_SHA" = "$(git -C candidate rev-parse 'HEAD^{commit}')"
           printf 'VERSION=%s\nRELEASE_SHA=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_ENV"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-oci-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oci
+          digest-mismatch: error
+
+      - name: Recheck every blob before authenticating to GHCR
+        env:
+          DIGEST: ${{ needs.validate.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sh trusted/scripts/install-release-crane.sh
+          python3 trusted/scripts/oci_release.py "$RUNNER_TEMP/oci" "$VERSION" "$RELEASE_SHA" --digest "$DIGEST"
+          printf 'DIGEST=%s\nGHCR_DIGEST=%s@%s\n' "$DIGEST" "$IMAGE" "$DIGEST" >> "$GITHUB_ENV"
+
       - name: Refuse an existing immutable version tag anonymously
         run: |
           set -euo pipefail
@@ -163,8 +208,6 @@ jobs:
               exit 1
               ;;
           esac
-
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Revalidate release authority after environment approval
         env:
@@ -186,37 +229,25 @@ jobs:
             --main-ref refs/remotes/origin/main \
             --mirror-url "https://github.com/${GITHUB_REPOSITORY}.git"
 
-      - name: Log in only for the immutable push
+      - name: Log in only for the immutable push and preserve the verified index
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Publish the immutable version with attestations
-        run: |
-          docker buildx build --platform linux/amd64 \
-            --build-arg "BUILD_VERSION=$VERSION" \
-            --build-arg "BUILD_REVISION=$RELEASE_SHA" \
-            --sbom=true \
-            --provenance=mode=max \
-            -t "$IMAGE:$VERSION" \
-            --metadata-file "$RUNNER_TEMP/buildx-metadata.json" \
-            --push candidate
-
-      - name: Capture the exact emitted digest
         run: |
           set -euo pipefail
-          DIGEST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["containerimage.digest"])' "$RUNNER_TEMP/buildx-metadata.json")"
-          python3 -c 'import re,sys; raise SystemExit(0 if re.fullmatch(r"sha256:[0-9a-f]{64}", sys.argv[1]) else 1)' "$DIGEST"
-          GHCR_DIGEST="$IMAGE@$DIGEST"
-          printf 'GHCR_DIGEST=%s\n' "$GHCR_DIGEST" >> "$GITHUB_ENV"
-          printf 'Published %s\n' "$GHCR_DIGEST" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove registry credentials before verification
-        run: docker logout ghcr.io
+          # Remove registry credentials before verification, including on failure.
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GITHUB_TOKEN
+          crane push --index "$RUNNER_TEMP/oci" "$GHCR_DIGEST"
+          test "$(crane digest "$GHCR_DIGEST")" = "$DIGEST"
+          crane copy --no-clobber "$GHCR_DIGEST" "$IMAGE:$VERSION"
+          test "$(crane digest "$IMAGE:$VERSION")" = "$DIGEST"
 
       - name: Validate the published index and attestations anonymously
         run: |
           set -euo pipefail
+          test "$(crane digest "$IMAGE:$VERSION")" = "$DIGEST"
+          printf 'Published %s\n' "$GHCR_DIGEST" >> "$GITHUB_STEP_SUMMARY"
           docker buildx imagetools inspect "$GHCR_DIGEST" --raw \
             > "$RUNNER_TEMP/published-index.json"
           python3 - "$RUNNER_TEMP/published-index.json" \

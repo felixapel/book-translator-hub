@@ -16,6 +16,12 @@ ACTION_WORKFLOWS = WORKFLOWS + (
 )
 
 PINNED_ACTIONS = {
+    "actions/upload-artifact": (
+        "cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v7.0.2",
+    ),
+    "actions/download-artifact": (
+        "9000827ccba6bdab643e8b6fd33ac0654aef8333", "v8.0.2",
+    ),
     "actions/checkout": (
         "34e114876b0b11c390a56381ad16ebd13914f8d5",
         "v4.3.1",

@@ -286,7 +286,7 @@ class CIContractTests(unittest.TestCase):
             "path: candidate",
             "trusted/scripts/release_preflight.py",
             "--metadata-file",
-            "containerimage.digest",
+            "trusted/scripts/oci_release.py",
             "attestation-manifest",
             "docker logout ghcr.io",
             "GHCR_DIGEST=",

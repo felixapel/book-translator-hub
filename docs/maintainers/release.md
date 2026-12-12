@@ -187,6 +187,18 @@ Any main or policy change requires a fresh review and signature. Do not
 publish a project image from Gitea. Verify the emitted GHCR digest anonymously
 and confirm image labels report the same version and revision.
 
+## Image verification and promotion
+
+BuildKit exports a single linux/amd64 OCI layout with SPDX and SLSA statements.
+The read-only job verifies the index, platform, labels, statement subjects and
+blob digests. It stages the exact index in a disposable loopback registry and
+uses its digest for all three smokes and the high/critical Trivy gate. Only a
+passing job hands off that layout. The protected job checks the bytes again,
+uploads by digest, promotes the same index to the absent version and verifies
+anonymous pull, attestations, scan and smoke. Restrict package writers to this
+workflow. Treat concurrent writes, missing evidence or a digest mismatch as a
+release failure. Never overwrite or recycle a published version.
+
 ## Community Applications promotion
 
 Treat publication as a second, reversible gate after the source release:
