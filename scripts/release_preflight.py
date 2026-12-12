@@ -695,6 +695,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--sha", required=True)
     parser.add_argument("--main-ref", default="refs/remotes/origin/main")
     parser.add_argument("--mirror-url", required=True)
+    approval = parser.add_mutually_exclusive_group()
+    approval.add_argument("--approval-source", metavar="GITEA", help="emit bytes for offline signing")
+    approval.add_argument("--require-approval", action="store_true", help="verify signed Gitea approval")
     return parser
 
 
@@ -704,6 +707,16 @@ def main(argv: list[str] | None = None) -> int:
         result = verify_release(
             args.repository, args.tag, args.sha, args.main_ref, args.mirror_url
         )
+        if args.approval_source is not None or args.require_approval:
+            from mirror_authority import approve
+
+            try:
+                data = approve(result, args.repository, args.approval_source)
+            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+                raise PreflightError("Gitea approval or mirror protection could not be verified") from exc
+            if data is not None:
+                sys.stdout.buffer.write(data)
+                return 0
     except PreflightError as exc:
         print(f"release preflight rejected: {exc}", file=sys.stderr)
         return 2
