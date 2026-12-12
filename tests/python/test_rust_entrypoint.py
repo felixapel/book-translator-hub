@@ -112,7 +112,7 @@ class RustEntrypointTests(unittest.TestCase):
             'busybox=1.37.0-r32', 'busybox-binsh=1.37.0-r32',
             'ca-certificates=20261020-r0', 'ca-certificates-bundle=20261020-r0',
             'libcrypto3=3.5.10-r0', 'libssl3=3.5.10-r0', 'musl=1.2.6-r3',
-            'musl-utils=1.2.6-r3', 'nginx=1.30.8-r2', 'pcre2=10.49-r0',
+            'musl-utils=1.2.6-r3', 'nginx=1.30.9-r0', 'pcre2=10.49-r0',
             'ssl_client=1.37.0-r32', 'tzdata=2026f-r0', 'zlib=1.4-r0',
         })
 
