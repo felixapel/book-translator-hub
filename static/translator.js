@@ -590,6 +590,17 @@
             exportEmpty: 'Nothing translated yet — nothing to export.',
             exportFailed: 'EPUB export failed.',
             exportDone: 'EPUB downloaded.',
+            exportPartialTitle: 'Partial chapter export',
+            exportPartialBody: '{done} of {total} paragraphs are translated. {missing} missing paragraphs will be left out of the EPUB.',
+            exportOversizedNote: 'Oversized paragraphs that cannot be translated: {n}',
+            exportFailedNote: 'Previously failed paragraphs that will be retried: {n}',
+            exportDownloadPartial: 'Download partial EPUB',
+            exportTranslateMissing: 'Translate missing paragraphs',
+            exportCancel: 'Cancel',
+            exportDoneComplete: 'Complete EPUB downloaded. ({done} of {total} paragraphs)',
+            exportDonePartial: 'Partial EPUB downloaded. ({done} of {total} paragraphs; {missing} missing)',
+            exportStale: 'Chapter changed — export cancelled. Export again to see current counts.',
+            exportCancelled: 'Export cancelled.',
             exportTitleFallback: 'Translated chapter', originalLinks: 'Original references', originalLink: 'Original link',
             fbUp: 'Good translation',
             fbDown: 'Bad translation',
@@ -622,6 +633,17 @@
             exportEmpty: 'Nada traducido todavía — nada que exportar.',
             exportFailed: 'La exportación del EPUB falló.',
             exportDone: 'EPUB descargado.',
+            exportPartialTitle: 'Exportación parcial del capítulo',
+            exportPartialBody: '{done} de {total} párrafos están traducidos. {missing} párrafos sin traducir quedarán fuera del EPUB.',
+            exportOversizedNote: 'Párrafos demasiado grandes que no se pueden traducir: {n}',
+            exportFailedNote: 'Párrafos que fallaron antes y se reintentarán: {n}',
+            exportDownloadPartial: 'Descargar EPUB parcial',
+            exportTranslateMissing: 'Traducir párrafos faltantes',
+            exportCancel: 'Cancelar',
+            exportDoneComplete: 'EPUB completo descargado. ({done} de {total} párrafos)',
+            exportDonePartial: 'EPUB parcial descargado. ({done} de {total} párrafos; {missing} sin traducir)',
+            exportStale: 'El capítulo cambió — exportación cancelada. Exporta de nuevo para ver los conteos actuales.',
+            exportCancelled: 'Exportación cancelada.',
             exportTitleFallback: 'Capítulo traducido', originalLinks: 'Referencias originales', originalLink: 'Enlace original',
             fbUp: 'Buena traducción',
             fbDown: 'Mala traducción',
@@ -654,6 +676,17 @@
             exportEmpty: 'Rien de traduit pour le moment — rien à exporter.',
             exportFailed: 'L’export EPUB a échoué.',
             exportDone: 'EPUB téléchargé.',
+            exportPartialTitle: 'Exportation partielle du chapitre',
+            exportPartialBody: '{done} paragraphes sur {total} sont traduits. {missing} paragraphes manquants seront exclus de l’EPUB.',
+            exportOversizedNote: 'Paragraphes trop longs non traduisibles : {n}',
+            exportFailedNote: 'Paragraphes en échec précédemment, réessayés : {n}',
+            exportDownloadPartial: 'Télécharger l’EPUB partiel',
+            exportTranslateMissing: 'Traduire les paragraphes manquants',
+            exportCancel: 'Annuler',
+            exportDoneComplete: 'EPUB complet téléchargé. ({done} sur {total} paragraphes)',
+            exportDonePartial: 'EPUB partiel téléchargé. ({done} sur {total} paragraphes ; {missing} manquants)',
+            exportStale: 'Le chapitre a changé — export annulé. Exportez à nouveau pour voir les totaux actuels.',
+            exportCancelled: 'Export annulé.',
             exportTitleFallback: 'Chapitre traduit', originalLinks: 'Références originales', originalLink: 'Lien original',
             fbUp: 'Bonne traduction',
             fbDown: 'Mauvaise traduction',
@@ -686,6 +719,17 @@
             exportEmpty: 'Noch nichts übersetzt — nichts zu exportieren.',
             exportFailed: 'EPUB-Export fehlgeschlagen.',
             exportDone: 'EPUB heruntergeladen.',
+            exportPartialTitle: 'Teilweiser Kapitelexport',
+            exportPartialBody: '{done} von {total} Absätzen sind übersetzt. {missing} fehlende Absätze werden im EPUB ausgelassen.',
+            exportOversizedNote: 'Zu große Absätze, die nicht übersetzt werden können: {n}',
+            exportFailedNote: 'Zuvor fehlgeschlagene Absätze, die erneut versucht werden: {n}',
+            exportDownloadPartial: 'Teilweises EPUB herunterladen',
+            exportTranslateMissing: 'Fehlende Absätze übersetzen',
+            exportCancel: 'Abbrechen',
+            exportDoneComplete: 'Vollständiges EPUB heruntergeladen. ({done} von {total} Absätzen)',
+            exportDonePartial: 'Teilweises EPUB heruntergeladen. ({done} von {total} Absätzen; {missing} fehlend)',
+            exportStale: 'Kapitel geändert — Export abgebrochen. Exportieren Sie erneut, um aktuelle Zahlen zu sehen.',
+            exportCancelled: 'Export abgebrochen.',
             exportTitleFallback: 'Übersetztes Kapitel', originalLinks: 'Originalverweise', originalLink: 'Originaler Link',
             fbUp: 'Gute Übersetzung',
             fbDown: 'Schlechte Übersetzung',
@@ -718,6 +762,17 @@
             exportEmpty: 'Nada traduzido ainda — nada a exportar.',
             exportFailed: 'A exportação do EPUB falhou.',
             exportDone: 'EPUB baixado.',
+            exportPartialTitle: 'Exportação parcial do capítulo',
+            exportPartialBody: '{done} de {total} parágrafos estão traduzidos. {missing} parágrafos faltantes ficarão fora do EPUB.',
+            exportOversizedNote: 'Parágrafos grandes demais que não podem ser traduzidos: {n}',
+            exportFailedNote: 'Parágrafos que falharam antes e serão tentados novamente: {n}',
+            exportDownloadPartial: 'Baixar EPUB parcial',
+            exportTranslateMissing: 'Traduzir parágrafos faltantes',
+            exportCancel: 'Cancelar',
+            exportDoneComplete: 'EPUB completo baixado. ({done} de {total} parágrafos)',
+            exportDonePartial: 'EPUB parcial baixado. ({done} de {total} parágrafos; {missing} faltantes)',
+            exportStale: 'O capítulo mudou — exportação cancelada. Exporte novamente para ver os números atuais.',
+            exportCancelled: 'Exportação cancelada.',
             exportTitleFallback: 'Capítulo traduzido', originalLinks: 'Referências originais', originalLink: 'Link original',
             fbUp: 'Boa tradução',
             fbDown: 'Má tradução',
@@ -2179,55 +2234,296 @@
 
     // ── EPUB export (translated chapter keepsake, server-rebuilt) ──
     // Packages the current chapter's cached paragraphs in document order
-    // into a minimal EPUB via POST
-    // /export/epub, then downloads the rebuilt file. The request carries
-    // the same auth transport and chapter scope as translation traffic.
-    function exportTranslatedEpub() {
+    // into a minimal EPUB via POST /export/epub, then downloads the rebuilt
+    // file. The whole chapter is counted first — including failed,
+    // unvisited, invalid and oversized paragraphs — so a partial export is
+    // never downloaded silently. The reader sees the translated/missing
+    // counts and must confirm, and missing paragraphs are translated only
+    // after explicit consent in the dialog. The request carries the same
+    // auth transport and chapter scope as translation traffic.
+    let exportPromptOpen = false;
+
+    function exportFill(template, values) {
+        return Object.entries(values).reduce(
+            (text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
+    }
+
+    function buildExportSnapshot() {
         // The observer is disconnected in original-only mode, so export
         // must read the current original text rather than a cached DOM memo.
         paragraphTextCache = new WeakMap();
-        const elements = readerBookIsCurrent() && !destinationContentPending()
-            ? getTranslatableElements(getReaderRoot()) : [];
+        const root = readerBookIsCurrent() && !destinationContentPending() ? getReaderRoot() : null;
+        const elements = root ? getTranslatableElements(root) : [];
         const contexts = elementContextIds(elements);
         const scope = translationScope();
-        const texts = elements.map(el => translatedParagraphs[
-            cacheKeyForText(getParagraphText(el), contexts.get(el), scope)])
-            .filter((tr) => !isBadTranslation(tr));
-        if (!texts.length || !TRANSLATOR_URL) {
-            showToast(!texts.length ? t.exportEmpty : t.exportFailed);
+        const entries = elements.map(el => {
+            const text = getParagraphText(el);
+            const hash = cacheKeyForText(text, contexts.get(el), scope);
+            const cached = translatedParagraphs[hash];
+            return {
+                el, text, hash,
+                translation: isBadTranslation(cached) ? null : cached,
+                oversized: text.length > CLIENT_MAX_PARAGRAPH_CHARS,
+                failed: failedParagraphs.has(hash),
+            };
+        });
+        const translated = entries.filter(entry => entry.translation !== null);
+        const missing = entries.filter(entry => entry.translation === null);
+        return {
+            entries,
+            texts: translated.map(entry => entry.translation),
+            total: entries.length,
+            translated: translated.length,
+            missing: missing.length,
+            oversized: missing.filter(entry => entry.oversized).length,
+            failed: missing.filter(entry => entry.failed).length,
+            eligible: missing.filter(entry => !entry.oversized).length,
+            complete: entries.length > 0 && missing.length === 0,
+            token: {
+                generation, readerScopeGeneration,
+                book_id: scope.book_id, chapter_id: scope.chapter_id, root,
+                texts: entries.map(entry => entry.text),
+            },
+        };
+    }
+
+    function exportSnapshotIsCurrent(snap) {
+        const token = snap && snap.token;
+        if (!token || !readerBookIsCurrent() || destinationContentPending()) return false;
+        if (generation !== token.generation
+                || readerScopeGeneration !== token.readerScopeGeneration) return false;
+        const scope = translationScope();
+        if (scope.book_id !== token.book_id || scope.chapter_id !== token.chapter_id) return false;
+        if (getReaderRoot() !== token.root) return false;
+        const now = getTranslatableElements(token.root);
+        if (now.length !== snap.entries.length) return false;
+        return snap.entries.every((entry, index) => now[index] === entry.el
+            && entry.el.isConnected && getParagraphText(entry.el) === entry.text);
+    }
+
+    function exportTextsUnchanged(snap) {
+        const texts = snap.entries.map(entry => {
+            const cached = translatedParagraphs[entry.hash];
+            return isBadTranslation(cached) ? null : cached;
+        }).filter(text => text !== null);
+        return texts.length === snap.texts.length
+            && texts.every((text, index) => text === snap.texts[index]);
+    }
+
+    function promptExportAction(snap) {
+        return new Promise(resolve => {
+            const gear = document.getElementById('bt-gear');
+            const previousFocus = document.activeElement;
+            const dialog = document.createElement('div');
+            dialog.id = 'bt-export-dialog';
+            dialog.setAttribute('role', 'dialog');
+            dialog.setAttribute('aria-modal', 'true');
+            dialog.setAttribute('aria-labelledby', 'bt-export-title');
+            dialog.setAttribute('aria-describedby', 'bt-export-body');
+            dialog.setAttribute('dir', 'auto');
+            const escText = (value) => String(value).replace(/[&<>"]/g,
+                c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const notes = [];
+            if (snap.oversized) notes.push(exportFill(t.exportOversizedNote, { n: snap.oversized }));
+            if (snap.failed) notes.push(exportFill(t.exportFailedNote, { n: snap.failed }));
+            dialog.innerHTML =
+                `<div class="bt-export-title" id="bt-export-title">${escText(t.exportPartialTitle)}</div>` +
+                `<p class="bt-export-body" id="bt-export-body">${escText(exportFill(t.exportPartialBody, {
+                    done: snap.translated, total: snap.total, missing: snap.missing }))}</p>` +
+                notes.map(note => `<p class="bt-export-note">${escText(note)}</p>`).join('') +
+                `<div class="bt-export-actions">` +
+                (snap.translated > 0
+                    ? `<button type="button" class="bt-export-btn bt-export-primary" data-export-action="download-partial">${escText(t.exportDownloadPartial)}</button>` : '') +
+                (snap.eligible > 0
+                    ? `<button type="button" class="bt-export-btn" data-export-action="translate-missing">${escText(t.exportTranslateMissing)} (${snap.eligible})</button>` : '') +
+                `<button type="button" class="bt-export-btn" data-export-action="cancel">${escText(t.exportCancel)}</button>` +
+                `</div>`;
+            document.body.appendChild(dialog);
+            exportPromptOpen = true;
+            let settled = false;
+            const finish = (action) => {
+                if (settled) return;
+                settled = true;
+                exportPromptOpen = false;
+                document.removeEventListener('keydown', onKeydown, true);
+                dialog.remove();
+                const restore = gear && document.contains(gear) ? gear : previousFocus;
+                if (restore && typeof restore.focus === 'function') restore.focus();
+                resolve(action);
+            };
+            const onKeydown = (event) => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    finish('cancel');
+                } else if (event.key === 'Tab') {
+                    const buttons = Array.from(dialog.querySelectorAll('button'));
+                    if (!buttons.length) return;
+                    if (event.shiftKey && document.activeElement === buttons[0]) {
+                        event.preventDefault();
+                        buttons[buttons.length - 1].focus();
+                    } else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) {
+                        event.preventDefault();
+                        buttons[0].focus();
+                    }
+                }
+            };
+            document.addEventListener('keydown', onKeydown, true);
+            dialog.querySelectorAll('[data-export-action]').forEach(button => {
+                button.onclick = () => finish(button.dataset.exportAction);
+            });
+            const firstButton = dialog.querySelector('[data-export-action="download-partial"]')
+                || dialog.querySelector('[data-export-action="translate-missing"]')
+                || dialog.querySelector('[data-export-action="cancel"]');
+            if (firstButton) window.requestAnimationFrame(() => firstButton.focus());
+        });
+    }
+
+    function downloadExportedEpub(snap) {
+        if (!exportSnapshotIsCurrent(snap) || !exportTextsUnchanged(snap)) {
+            showToast(t.exportStale);
             return Promise.resolve(false);
         }
+        const scope = { book_id: snap.token.book_id, chapter_id: snap.token.chapter_id };
         return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/epub`, {
             method: 'POST',
             headers: apiRequestHeaders({ json: true }),
             credentials: apiRequestCredentials(),
             body: JSON.stringify({
-                paragraphs: texts,
+                paragraphs: snap.texts,
                 title: (document.title || t.exportTitleFallback).slice(0, 200),
                 source_lang: SOURCE_LANG,
                 target_lang: TARGET_LANG,
                 book_id: scope.book_id,
                 chapter_id: scope.chapter_id,
             }),
-        }), { userAction: true, isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id })
-            .then((resp) => {
+        }), {
+            userAction: true,
+            isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id
+                && exportSnapshotIsCurrent(snap),
+        }).then((resp) => {
             if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
             return resp.blob();
         }).then((blob) => {
+            if (!exportSnapshotIsCurrent(snap)) {
+                showToast(t.exportStale);
+                return false;
+            }
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
             anchor.href = url;
-            anchor.download = 'translation.epub';
+            anchor.download = snap.complete ? 'translation-complete.epub' : 'translation-partial.epub';
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
             setTimeout(() => URL.revokeObjectURL(url), 5000);
-            showToast(t.exportDone);
+            showToast(snap.complete
+                ? exportFill(t.exportDoneComplete, { done: snap.translated, total: snap.total })
+                : exportFill(t.exportDonePartial, {
+                    done: snap.translated, total: snap.total, missing: snap.missing }));
             return true;
         }).catch(() => {
             showToast(t.exportFailed);
             return false;
         });
+    }
+
+    async function completeMissingForExport(snap) {
+        // Explicit consent was given in the dialog. Retry failed entries
+        // and queue the unvisited ones through the normal pump so policy,
+        // rate limiting and failure marking stay identical to reading.
+        // Oversized entries are never sent: one such paragraph would fail
+        // the whole batch server-side.
+        if (!exportSnapshotIsCurrent(snap)) return null;
+        const eligible = snap.entries.filter(
+            entry => entry.translation === null && !entry.oversized);
+        if (!eligible.length) return buildExportSnapshot();
+        eligible.forEach(entry => {
+            failedParagraphs.delete(entry.hash);
+            if (isBadTranslation(translatedParagraphs[entry.hash])) {
+                delete translatedParagraphs[entry.hash];
+            }
+        });
+        const previousPrefetch = prefetchEnabled;
+        if (translationMode === 'off') {
+            setMode('bilingual', { silent: true });
+        } else {
+            await translateCurrentPage();
+        }
+        const restorePrefetch = () => {
+            if (!previousPrefetch) {
+                prefetchEnabled = false;
+                refreshStatus();
+            }
+        };
+        if (!exportSnapshotIsCurrent(snap)) {
+            restorePrefetch();
+            return null;
+        }
+        const queued = new Set();
+        [...visibleQueue, ...prefetchQueue].forEach(item => queued.add(item.hash));
+        const extra = [];
+        eligible.forEach(entry => {
+            if (queued.has(entry.hash) || translatedParagraphs[entry.hash]) return;
+            queued.add(entry.hash);
+            extra.push({ el: entry.el, text: entry.text, hash: entry.hash, gen: generation });
+        });
+        if (extra.length) {
+            prefetchEnabled = true;
+            prefetchQueue.push(...extra);
+            pumpQueue();
+        }
+        const deadline = Date.now() + 90000;
+        while (Date.now() < deadline) {
+            if (!exportSnapshotIsCurrent(snap)) {
+                restorePrefetch();
+                return null;
+            }
+            const pending = eligible.filter(entry => !translatedParagraphs[entry.hash]
+                && !failedParagraphs.has(entry.hash));
+            if (!pending.length) break;
+            if (!isPumpRunning && visibleQueue.length === 0 && prefetchQueue.length === 0) break;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        restorePrefetch();
+        if (!exportSnapshotIsCurrent(snap)) return null;
+        return buildExportSnapshot();
+    }
+
+    async function runExportFlow(snap) {
+        let current = snap;
+        for (;;) {
+            if (current.complete) return downloadExportedEpub(current);
+            const action = await promptExportAction(current);
+            if (action === 'cancel') {
+                showToast(t.exportCancelled);
+                return false;
+            }
+            if (action === 'download-partial') return downloadExportedEpub(current);
+            const after = await completeMissingForExport(current);
+            if (!after) {
+                showToast(t.exportStale);
+                return false;
+            }
+            if (after.total === 0) {
+                showToast(t.exportEmpty);
+                return false;
+            }
+            current = after;
+        }
+    }
+
+    function exportTranslatedEpub() {
+        if (exportPromptOpen) return Promise.resolve(false);
+        const snap = buildExportSnapshot();
+        if (snap.total === 0) {
+            showToast(t.exportEmpty);
+            return Promise.resolve(false);
+        }
+        if (!TRANSLATOR_URL) {
+            showToast(snap.translated ? t.exportFailed : t.exportEmpty);
+            return Promise.resolve(false);
+        }
+        return runExportFlow(snap);
     }
 
     function elementContextIds(elements) {

@@ -365,7 +365,38 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
 }
 #bt-toast.bt-toast-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-@media print { #bt-bar, #bt-toast { display: none !important; } }
+/* ── EPUB export confirmation dialog ──────────────────────────────── */
+#bt-export-dialog {
+    position: fixed;
+    left: 50%; bottom: 128px;
+    transform: translateX(-50%);
+    z-index: 2147483003;
+    width: min(92vw, 400px);
+    background: var(--bt-bar-bg);
+    color: #fff;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+    padding: 16px;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+    backdrop-filter: blur(14px) saturate(160%);
+}
+.bt-export-title { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.bt-export-body { margin: 0 0 6px; line-height: 1.45; }
+.bt-export-note { margin: 0 0 6px; opacity: 0.75; font-size: 12px; line-height: 1.4; }
+.bt-export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bt-export-btn {
+    appearance: none; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 16px;
+    background: rgba(255, 255, 255, 0.10); color: inherit; font: inherit; cursor: pointer;
+    padding: 8px 14px;
+}
+.bt-export-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.bt-export-btn:focus-visible { outline: 2px solid var(--bt-bilingual); outline-offset: 2px; }
+.bt-export-primary { background: var(--bt-accent-2); border-color: transparent; font-weight: 600; }
+.bt-export-primary:hover { background: var(--bt-accent); }
+
+@media print { #bt-bar, #bt-toast, #bt-export-dialog { display: none !important; } }
 
 /* ── Compact layout for narrow viewports ──────────────────────────── */
 @media (max-width: 420px) {
