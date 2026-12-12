@@ -1183,7 +1183,9 @@ mod tests {
             ("BT_CACHE_MAX_ENTRIES", 100_000),
             ("BT_CACHE_HIT_FLUSH_THRESHOLD", 100),
         ];
-        let rejected = ["\u{1c}90", "\u{1f}90", "90\u{1c}", "", "0", "-0", "-5"];
+        let rejected = [
+            "\u{1c}90", "\u{1f}90", "90\u{1c}", "", "0", "-0", "-1", "-5",
+        ];
         let accepted = [" 90 ", "\u{a0}90", "\u{85}90", "9_0", "+90", "  +9_0  "];
         for (name, default) in fields {
             assert_eq!(

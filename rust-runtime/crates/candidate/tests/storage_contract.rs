@@ -461,9 +461,15 @@ fn populated_draft_cache_normalizes_and_serves_only_v2() {
 
 #[test]
 fn invalid_storage_limits_do_not_create_database() {
-    for (ttl_days, max_entries, hit_flush_threshold) in
-        [(0, 1, 1), (-1, 1, 1), (1, 0, 1), (1, -1, 1), (1, 1, 0)]
-    {
+    // Negative capacity is rejected before conversion to u64 in config.
+    // The store must reject an unrepresentable SQLite OFFSET before any write.
+    for (ttl_days, max_entries, hit_flush_threshold) in [
+        (0, 1, 1),
+        (-1, 1, 1),
+        (1, 0, 1),
+        (1, u64::MAX, 1),
+        (1, 1, 0),
+    ] {
         let root = Scratch::new();
         assert!(
             Store::open(
