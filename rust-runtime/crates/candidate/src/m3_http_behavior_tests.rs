@@ -285,8 +285,15 @@ impl Fixture {
             id: Uuid::nil(),
             tenant: tenant.as_str(),
         };
+        let providers = &self.m3.translator.providers;
+        let identity = [Some(&providers.primary), providers.fallback.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|p| p.spec.cache_namespace == provider && p.model == model)
+            .map(|p| p.cache_identity())
+            .unwrap_or_else(|| provider.to_owned());
         let scope = scope(
-            &ctx, "unscoped", "unscoped", contract, context, provider, model,
+            &ctx, "unscoped", "unscoped", contract, context, &identity, model,
         )
         .expect("valid scope");
         let text = text.to_owned();

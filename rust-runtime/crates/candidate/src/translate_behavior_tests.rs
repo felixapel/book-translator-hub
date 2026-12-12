@@ -270,18 +270,32 @@ async fn remote_fallback_needs_consent_and_reports_its_own_namespace() {
             .providers
             .eligible(allow)
             .iter()
-            .map(|p| (p.spec.cache_namespace.clone(), p.model.clone()))
+            .map(|p| (p.cache_identity(), p.model.clone()))
             .collect::<Vec<_>>()
     };
     assert_eq!(
         names(false),
-        [("local".to_owned(), "primary-model".to_owned())]
+        [(
+            translator.providers.primary.cache_identity(),
+            "primary-model".to_owned()
+        )]
     );
     assert_eq!(
         names(true),
         [
-            ("local".to_owned(), "primary-model".to_owned()),
-            ("openai".to_owned(), "fallback-model".to_owned())
+            (
+                translator.providers.primary.cache_identity(),
+                "primary-model".to_owned()
+            ),
+            (
+                translator
+                    .providers
+                    .fallback
+                    .as_ref()
+                    .unwrap()
+                    .cache_identity(),
+                "fallback-model".to_owned()
+            )
         ]
     );
 
@@ -293,7 +307,8 @@ async fn remote_fallback_needs_consent_and_reports_its_own_namespace() {
         .complete("private book text", "system", 1, 64, &budget, true)
         .await
         .unwrap();
-    assert_eq!((text.as_str(), namespace.as_str()), ("traducido", "openai"));
+    assert_eq!(text, "traducido");
+    assert_eq!(translator.providers.public_name(&namespace), "openai");
     assert_eq!(budget.snapshot().0, 2);
     assert_eq!(translator.providers.model_for("openai"), "fallback-model");
     assert_eq!(translator.providers.model_for("local"), "primary-model");
@@ -331,14 +346,129 @@ async fn batch_items_are_attributed_to_the_serving_fallback() {
         .unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].text, "[FB] attribution_test_para");
-    assert_eq!(results[0].provider, "openai");
+    assert_eq!(
+        translator.providers.public_name(&results[0].provider),
+        "openai"
+    );
+    assert_eq!(
+        translator.providers.model_for(&results[0].provider),
+        "fallback-model"
+    );
     assert!(results[0].cacheable);
+}
+
+/// Primary and fallback on the SAME provider (`openai`) with distinct
+/// models: the namespace alone cannot name the serving model (A2 H01).
+fn same_provider_translator(primary: u16, fallback: u16, extra: &[(&str, &str)]) -> Translator {
+    let mut pairs = vec![
+        ("LLM_PROVIDER", "openai"),
+        ("LLM_MODEL", "model-a"),
+        ("LLM_API_KEY", "synthetic-primary-key"),
+        ("LLM_FALLBACK_PROVIDER", "openai"),
+        ("LLM_FALLBACK_MODEL", "model-b"),
+        ("LLM_FALLBACK_API_KEY", "synthetic-fallback-key"),
+    ];
+    pairs.extend_from_slice(extra);
+    let env = environment(&pairs);
+    let mut providers = Providers::parse(&env).unwrap();
+    loopback(&mut providers.primary, primary);
+    loopback(providers.fallback.as_mut().unwrap(), fallback);
+    Translator::new(TranslatorSettings::parse(&env).unwrap(), providers)
+}
+
+#[tokio::test]
+async fn same_provider_fallback_model_is_exact_on_complete() {
+    let fallback = serve(|_| async { openai("[model-b] texto") }).await;
+    let translator = same_provider_translator(closed_port().await, fallback.port, &[]);
+    let eligible = translator.providers.eligible(true);
+    assert_eq!(eligible.len(), 2);
+    assert_eq!(eligible[0].spec.cache_namespace, "openai");
+    assert_eq!(eligible[1].spec.cache_namespace, "openai");
+    assert_eq!(eligible[0].model, "model-a");
+    assert_eq!(eligible[1].model, "model-b");
+
+    let (text, provider) = translator
+        .complete(
+            "private book text",
+            "system",
+            1,
+            64,
+            &translator.budget(),
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(text, "[model-b] texto");
+    assert_eq!(translator.providers.model_for(&provider), "model-b");
+    assert_eq!(fallback.bodies()[0]["model"], "model-b");
+}
+
+#[tokio::test]
+async fn same_provider_fallback_model_is_exact_on_batch() {
+    let fallback =
+        serve(|body| async move { openai(&format!("[FB] {}", user_content(&body))) }).await;
+    let translator = Arc::new(same_provider_translator(
+        closed_port().await,
+        fallback.port,
+        &[],
+    ));
+    let texts = Arc::new(vec!["attribution_test_para".to_owned()]);
+    let results = translator
+        .translate_batch(
+            texts.clone(),
+            translator.groups(&texts),
+            Arc::from("English"),
+            Arc::from("Spanish"),
+            &translator.budget(),
+            true,
+            Arc::new(RecoveryTracker::default()),
+            Arc::new(Vec::new()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(results[0].text, "[FB] attribution_test_para");
+    assert!(results[0].cacheable);
+    assert_eq!(
+        translator.providers.model_for(&results[0].provider),
+        "model-b"
+    );
+}
+
+#[tokio::test]
+async fn same_provider_fallback_model_is_exact_on_stream() {
+    let fallback = serve(|_| async {
+        let mut body = sse_head();
+        body.extend(sse_event("[model-b] stream text"));
+        body.extend(sse_finish());
+        Reply::Steps(vec![(Duration::ZERO, body)])
+    })
+    .await;
+    let translator = same_provider_translator(closed_port().await, fallback.port, &[]);
+    let mut sink = Collect(Vec::new());
+    translator
+        .translate_stream(
+            "stream book text",
+            "English",
+            "Spanish",
+            &translator.budget(),
+            true,
+            &Vec::new(),
+            &mut sink,
+        )
+        .await
+        .unwrap();
+    assert_eq!(sink.0.len(), 1);
+    assert_eq!(sink.0[0].0, "[model-b] stream text");
+    assert_eq!(translator.providers.model_for(&sink.0[0].1), "model-b");
 }
 
 /// test_provider_budget.py::test_individual_recovery_preserves_remote_fallback_consent
 #[tokio::test]
 async fn paragraph_recovery_honours_remote_fallback_consent() {
-    async fn run(allow: bool, attempts: &str) -> (Vec<BatchItem>, (u64, u64, u64), usize, usize) {
+    async fn run(
+        allow: bool,
+        attempts: &str,
+    ) -> (Vec<BatchItem>, (u64, u64, u64), usize, usize, Vec<String>) {
         let primary = serve(|body| async move {
             if is_batch(&body) {
                 openai("not-json")
@@ -373,10 +503,20 @@ async fn paragraph_recovery_honours_remote_fallback_consent() {
             .await
             .unwrap();
         let (primary_calls, fallback_calls) = (primary.requests().len(), fallback.requests().len());
-        (results, budget.snapshot(), primary_calls, fallback_calls)
+        let models = results
+            .iter()
+            .map(|i| translator.providers.model_for(&i.provider).to_owned())
+            .collect::<Vec<_>>();
+        (
+            results,
+            budget.snapshot(),
+            primary_calls,
+            fallback_calls,
+            models,
+        )
     }
 
-    let (denied, snapshot, primary, fallback) = run(false, "4").await;
+    let (denied, snapshot, primary, fallback, _) = run(false, "4").await;
     assert_eq!(
         denied.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(),
         [
@@ -387,17 +527,15 @@ async fn paragraph_recovery_honours_remote_fallback_consent() {
     assert_eq!((primary, fallback), (4, 0));
     assert_eq!(snapshot.0, 4);
 
-    let (allowed, snapshot, primary, fallback) = run(true, "6").await;
+    let (allowed, snapshot, primary, fallback, models) = run(true, "6").await;
     assert_eq!(
         allowed
             .iter()
-            .map(|i| (i.text.as_str(), i.provider.as_str(), i.cacheable))
+            .map(|i| (i.text.as_str(), i.cacheable))
             .collect::<Vec<_>>(),
-        [
-            ("cloud:one", "openai", false),
-            ("cloud:two", "openai", false)
-        ]
+        [("cloud:one", false), ("cloud:two", false)]
     );
+    assert_eq!(models, ["fallback-model", "fallback-model"]);
     assert_eq!((primary, fallback), (4, 2));
     assert_eq!(snapshot.0, 6);
 }
@@ -682,7 +820,12 @@ async fn cancelling_the_budget_on_the_first_delivery_stops_buffered_events() {
         result,
         Err(TranslateError::Budget(BudgetExceeded("deadline")))
     );
-    assert_eq!(sink.delivered, [("Hola".to_owned(), "local".to_owned())]);
+    assert_eq!(sink.delivered.len(), 1);
+    assert_eq!(sink.delivered[0].0, "Hola");
+    assert_eq!(
+        translator.providers.public_name(&sink.delivered[0].1),
+        "local"
+    );
     assert_eq!(translator.upstream.available_permits(), 2);
     // Control: without the cancellation both deltas are delivered.
     let mut all = Collect(Vec::new());
@@ -739,7 +882,9 @@ async fn deadline_after_partial_output_stays_request_fatal() {
         result,
         Err(TranslateError::Budget(BudgetExceeded("deadline")))
     );
-    assert_eq!(sink.0, [("Hola".to_owned(), "local".to_owned())]);
+    assert_eq!(sink.0.len(), 1);
+    assert_eq!(sink.0[0].0, "Hola");
+    assert_eq!(translator.providers.public_name(&sink.0[0].1), "local");
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(translator.upstream.available_permits(), 2);
 
@@ -899,7 +1044,7 @@ async fn anthropic_whole_completion_needs_only_one_upstream_slot() {
     .await
     .expect("no deadlock")
     .unwrap();
-    let namespace = translator.providers.primary.spec.cache_namespace.clone();
+    let namespace = translator.providers.primary.cache_identity();
     assert_eq!(sink.0, [("La casa es roja.".to_owned(), namespace)]);
     assert_eq!(translator.upstream.available_permits(), 1);
 }
@@ -956,15 +1101,16 @@ async fn two_invalid_segments_fall_back_sequentially_within_budget() {
     )
     .await
     .unwrap();
+    let identity = translator.providers.primary.cache_identity();
     assert_eq!(
         results
             .iter()
             .map(|i| (i.text.as_str(), i.provider.as_str(), i.cacheable))
             .collect::<Vec<_>>(),
         [
-            ("translated:one", "local", false),
-            ("translated:two", "local", false),
-            ("translated:three", "local", false)
+            ("translated:one", identity.as_str(), false),
+            ("translated:two", identity.as_str(), false),
+            ("translated:three", identity.as_str(), false)
         ]
     );
     let order: Vec<String> = server
@@ -1199,11 +1345,9 @@ async fn default_budget_serves_max_batch_via_consented_healthy_fallback() {
         .await
         .unwrap();
     assert_eq!(results.len(), 50);
-    assert!(
-        results
-            .iter()
-            .all(|i| i.text == "translated" && i.provider == "openai")
-    );
+    assert!(results.iter().all(|i| i.text == "translated"
+        && translator.providers.public_name(&i.provider) == "openai"
+        && translator.providers.model_for(&i.provider) == "fallback-model"));
     assert_eq!(fallback.requests().len(), 10);
     // Ten primary attempts (refused) plus ten fallback attempts.
     assert_eq!(budget.snapshot().0, 20);
@@ -1243,14 +1387,15 @@ async fn invalid_segment_retries_once_with_fresh_ids_and_shared_budget() {
     )
     .await
     .unwrap();
+    let identity = translator.providers.primary.cache_identity();
     assert_eq!(
         results[1..3]
             .iter()
             .map(|i| (i.text.as_str(), i.provider.as_str(), i.cacheable))
             .collect::<Vec<_>>(),
         [
-            ("translated:one", "local", true),
-            ("translated:two", "local", true)
+            ("translated:one", identity.as_str(), true),
+            ("translated:two", identity.as_str(), true)
         ]
     );
     let envelopes: Vec<Value> = server
@@ -1332,10 +1477,9 @@ async fn literal_think_source_streams_without_the_reasoning_filter() {
     let (result, delivered, _) =
         run("Literal <think> text", &[" ", "<think>literal</think>"]).await;
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(
-        delivered,
-        [(" <think>literal</think>".to_owned(), "local".to_owned())]
-    );
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].0, " <think>literal</think>");
+    assert!(delivered[0].1.starts_with("local#"), "{delivered:?}");
     let (result, delivered, _) = run(
         "<think>Remember me.</think> She closed the notebook.",
         &["<think>Recuérdame.</think>", " Cerró el cuaderno."],
@@ -1390,7 +1534,7 @@ async fn transient_custom_dns_failure_uses_local_fallback() {
         )
         .await;
     assert!(
-        matches!(&result, Ok((text, backend)) if text == "desde el respaldo" && backend == "local"),
+        matches!(&result, Ok((text, backend)) if text == "desde el respaldo" && translator.providers.public_name(backend) == "local"),
         "{result:?}"
     );
     assert_eq!(fallback.requests().len(), 1);

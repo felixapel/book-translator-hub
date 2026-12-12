@@ -17,6 +17,38 @@ class CorpusTests(unittest.TestCase):
                         if key != 'observations'} for scenario in fixture['scenarios']]
         self.assertEqual(definitions, _scenarios())
 
+    def test_candidate_rows_are_model_bound_and_all_other_fields_stay_exact(self):
+        from tools.parity.m3_scenarios import MODEL_KEYS, model_bound_observations
+
+        keys = json.loads(MODEL_KEYS.read_text())
+        frozen = json.loads(FIXTURE.read_text())
+        seen, corrected = set(), []
+        for scenario in frozen['scenarios']:
+            expected = model_bound_observations(scenario, keys)
+            for before, after in zip(scenario['observations'], expected, strict=True):
+                if 'rows' not in before:
+                    self.assertEqual(before, after)
+                    continue
+                rows = {r[0]: r for r in after['rows']}
+                self.assertEqual(len(rows), len(before['rows']))
+                for old in before['rows']:
+                    seen.add(old[0])
+                    key, model = keys[old[0]]
+                    new = rows[key]
+                    self.assertRegex(key, r'^[0-9a-f]{64}$')
+                    self.assertNotEqual(old[0], key)
+                    self.assertEqual(new[1:8] + new[10:], old[1:8] + old[10:])
+                    self.assertEqual(new[9], model)
+                    self.assertRegex(new[8], r'^local#[0-9a-f]{20}$')
+                    if model != old[9]:
+                        self.assertEqual(model, 'synthetic-fallback')
+                        corrected.append(new[7])
+        self.assertEqual(set(keys), seen)
+        self.assertCountEqual(corrected, [
+            'ES:Please fail over.', 'ES:Fail before output.', 'ES:Only blank output.',
+            'ES:Group fails over a', 'ES:Group fails over b',
+        ])
+
     def test_raw_eof_does_not_cache_partial_translation(self):
         fixture = json.loads(FIXTURE.read_text())
         scenario = next(s for s in fixture['scenarios']

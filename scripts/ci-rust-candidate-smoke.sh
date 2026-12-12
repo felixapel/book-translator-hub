@@ -25,6 +25,7 @@ install -m 0644 tools/parity/__init__.py tools/parity/candidate_smoke.py tools/p
     tools/parity/m3_scenarios.py tools/parity/m4_scenarios.py tools/parity/m4_proxy.py tools/parity/m45_admin.py tools/parity/reference.py tools/parity/source.py "$work/tools/parity/"
 install -m 0644 tests/parity/fixtures/reference-http.json tests/parity/fixtures/reference-m1-shell.json \
     tests/parity/fixtures/reference-configuration.json tests/parity/fixtures/reference-validation.json \
+    tests/parity/fixtures/model-bound-m3-keys.json \
     tests/parity/fixtures/reference-m2-export.json tests/parity/fixtures/reference-m3-scenarios.json \
     tests/parity/fixtures/reference-m4-scenarios.json tests/parity/fixtures/reference-m4-proxy.json \
     tests/parity/fixtures/reference-m45-admin.json tests/parity/fixtures/reference-source.json "$work/tests/parity/fixtures/"
