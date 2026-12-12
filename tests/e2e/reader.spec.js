@@ -937,6 +937,87 @@ test('Kavita manga routes never load the overlay', async ({ page }) => {
     expect(failures).toEqual([]);
 });
 
+for (const reader of ['CWA', 'Kavita']) {
+    test(`${reader} unknown EPUB language prompts for a source before sending text`, async ({ page }) => {
+        const failures = observeBrowserFailures(page);
+        const requests = [];
+        page.on('request', request => {
+            if (new URL(request.url()).pathname.startsWith('/bt-api/translate')) {
+                requests.push(request.postDataJSON());
+            }
+        });
+        await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+            translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+        } }));
+
+        let paragraph;
+        if (reader === 'CWA') {
+            await page.setViewportSize({ width: 320, height: 568 });
+            await page.goto('/read/42');
+            const chapter = page.frameLocator('#viewer iframe');
+            paragraph = chapter.locator('#paragraph-one');
+            await paragraph.waitFor();
+            await chapter.locator('html').evaluate(html => html.removeAttribute('lang'));
+        } else {
+            await page.addInitScript(() => {
+                localStorage.setItem('kavita-user', JSON.stringify({ token: 'e2e-kavita-access' }));
+            });
+            await page.route('**/bt-config.json', route => route.fulfill({ json: {
+                apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+                readerType: 'kavita', readerVersion: '0.9.1.4',
+                readerContractVersion: 'kavita-0.9.1.4-epub-v1',
+            } }));
+            await page.route('**/bt-api/session', route => route.fulfill({
+                headers: { 'Set-Cookie': 'bt-session=e2eopaque012345678901234567890123; Path=/; HttpOnly; SameSite=Strict' },
+                json: { status: 'ok', expires_in: 300, reader_type: 'kavita', reader_version: '0.9.1.4' },
+            }));
+            await page.goto('/library/7/series/42/book/99');
+            paragraph = page.locator('#kavita-paragraph');
+            await page.locator('.book-content').evaluate(root => root.removeAttribute('data-bt-book-language'));
+        }
+        const original = reader === 'CWA' ? 'A quiet production test paragraph.' : 'A Kavita EPUB paragraph.';
+        const action = page.getByRole('button', { name: 'Selecciona el idioma de origen', exact: true });
+        await expect(action).toBeHidden();
+        await page.locator('#bt-toggle').click();
+        await expect(page.locator('#bt-bar')).toHaveAttribute('data-state', 'source-unknown');
+        await expect(page.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+        await expect(page.getByRole('status')).toContainText('Selecciona el idioma de origen');
+        await expect(page.locator('#bt-spinner')).toBeHidden();
+        await expect(action).toBeVisible();
+        await expect(action).toHaveAttribute('aria-expanded', 'false');
+        await expect(action).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('#bt-gear')).toBeInViewport({ ratio: 1 });
+        expect(await action.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+        const scrollBefore = await page.evaluate(() => window.scrollY);
+        await action.press(reader === 'CWA' ? 'Enter' : 'Space');
+        await expect(action).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.locator('#bt-menu')).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+        const picker = page.locator('#bt-source-lang');
+        await expect(picker).toBeFocused();
+        await expect(picker).toBeInViewport({ ratio: 1 });
+        expect(requests).toEqual([]);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#bt-menu')).toBeHidden();
+        await expect(action).toBeFocused();
+        await expect(action).toHaveAttribute('aria-expanded', 'false');
+        await action.click();
+        await expect(picker).toBeFocused();
+        expect(requests).toEqual([]);
+        await picker.selectOption('English');
+        await expect(paragraph.locator('.bt-translation')).toHaveText(`ES: ${original}`);
+        await expect(action).toBeHidden();
+        await expect(picker).toBeFocused();
+        const expected = reader === 'CWA'
+            ? [original, 'A second paragraph checks queue order.'] : [original];
+        await expect.poll(() => requests.flatMap(request => request.paragraphs)).toEqual(expected);
+        for (const request of requests) expect(request.source_lang).toBe('English');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#bt-gear')).toBeFocused();
+        expect(failures).toEqual([]);
+    });
+}
+
 test('the real overlay translates, reports state, and keeps cloud consent explicit', async ({ page }) => {
     const failures = observeBrowserFailures(page);
     const payloads = [];
