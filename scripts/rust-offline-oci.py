@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 
@@ -50,7 +51,7 @@ def check_layout(layout):
 
     def blob_path(digest):
         algo, _, hexpart = digest.partition(":")
-        if algo != "sha256" or not hexpart:
+        if algo != "sha256" or not re.fullmatch(r"[a-f0-9]{64}", hexpart):
             fail(f"unsupported digest in {layout}: {digest}")
         return os.path.join(layout, "blobs", "sha256", hexpart)
 

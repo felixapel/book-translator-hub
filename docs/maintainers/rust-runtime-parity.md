@@ -900,19 +900,53 @@ cgroup CPU/RAM limits and peak use, Docker storage (including Unraid's
 vDisk), and artifact identity. Never use the shared production builder
 cache as proof of a cold source build or remove unrelated resources.
 
+### Retaining cold-build inputs
+
 [`scripts/rust-offline-rebuild.sh`](../../scripts/rust-offline-rebuild.sh)
-retains these inputs (vendor bundle, both base images as OCI layouts and the
-pinned apk packages, with `SHA256SUMS`) and goes further than a compiler
-reconstruction: it rebuilds the whole `Dockerfile.rust` image twice on a
-network-disabled builder with the builder image's Cargo home, which holds no
-pre-seeded registry, and once online. All four binaries must be byte-identical.
-It pins `RUSTUP_TOOLCHAIN`, because `rust-toolchain.toml` otherwise makes
-rustup fetch lint components; apk packages rest on `SHA256SUMS`, not apk
-signatures. Image identity beyond the binaries is not compared. The
-manifest certifies itself unless `BTH_RETAINED_SHA256SUMS_SHA256` is set to
-the `sha256sums_sha256` value recorded when the bundle was retained; base
-layouts are only checked for linux/amd64, so that external anchor is what
-ties a reused bundle to the pinned images.
+covers the Linux amd64 Rust, Python and btctl operator targets. Use an
+approved disposable host with Git, Python 3.11, GNU tar, Docker and Buildx.
+The capture host needs the package registries. Its initial package resolution
+can still fail if a pin has already disappeared. Prepare a new bundle while
+the pins are available, before approving each exact release revision.
+
+1. Check out the exact reviewed commit. Set `BTH_RETAINED_DIR` to an unused
+   absolute directory outside the checkout. Set `BTH_BUILDKIT_IMAGE` to the
+   approved BuildKit repository and full `@sha256` digest. Run
+   `bash scripts/rust-offline-rebuild.sh prepare` on the capture host.
+   This pulls BuildKit, exports its saved image, saves all three base layouts,
+   fetches each recursive Alpine package group including the dispatcher
+   fixture, downloads locked binary wheels in the pinned Python image,
+   and vendors the locked crates. Only this mode runs the online reference
+   builds. Failed or partial captures require a new directory.
+2. Require a successful comparison and independent review of the capture
+   log, source revision, image references, `inventory.json` and reference
+   hashes. Retain the complete directory in approved immutable storage.
+   Record the successful run's `sha256sums_sha256` and BuildKit pin
+   separately in the release evidence. A hash copied from an untrusted
+   bundle cannot establish provenance. Keep previous bundles for every
+   supported rollback revision.
+3. On an independent host, mount the approved bundle read-only. Set the
+   same image pin, the local bundle directory and
+   `BTH_RETAINED_SHA256SUMS_SHA256` from the external record.
+   Run `bash scripts/rust-offline-rebuild.sh verify`. Verification uses
+   no daemon. It binds the file set, sizes, digests, lockfiles, recipes,
+   platform and base layouts to this commit. Any contract change requires
+   a fresh capture. Bundles from the old Rust-only format are incompatible.
+4. Only after verification, provision the saved `buildkit.tar` in the
+   isolated daemon and check its ID against `buildkit.id`. Disconnect
+   the host from external networks, including the daemon's registry access.
+   Run `bash scripts/rust-offline-rebuild.sh rebuild-offline`.
+   Every build gets a fresh network-disabled builder and uncached build
+   steps. Compare the two offline outputs against each other and the
+   retained online reference. Keep the emitted evidence directory separate
+   from the input store. Attach results to the release review.
+
+The [comparison targets](../../scripts/retained_inputs.py) include all four
+Rust executables and selected Python, JavaScript, Git, Docker and nginx files.
+Matching these files does not establish whole-image reproducibility.
+Image inventory, security scans and runtime smoke tests remain separate gates.
+Synthetic tests in [test_retained_inputs.py](../../tests/python/test_retained_inputs.py)
+exercise the orchestration without using Docker.
 
 ### M3 provider and translation candidate
 
