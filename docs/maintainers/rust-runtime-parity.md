@@ -6,6 +6,14 @@ not a change to supported deployment behavior. See
 reference is commit `ddcaa33fe59b3e2785658202a48a308776c4b0d0`; candidate
 execution must not change the reference implementation.
 
+The candidate is implemented and qualified offline through M6a on the
+integration branch; Python remains the supported deployment default and
+stable Rust promotion stays gated by [ADR-026](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
+(M7 below). Milestone sections describe the limitations that applied at
+that milestone. Where a later milestone removed a limitation, the later
+section states the current behavior; read the milestone name as history,
+not as a claim about the current candidate.
+
 ## Evidence lanes
 
 - **Pure golden vector:** exact deterministic input and expected output
@@ -435,7 +443,7 @@ extracted. Every row includes its owner and planned qualification lane.
 | GET /health, /ready | 200 JSON status/service/version/request ID, no provider I/O | M1: HTTP corpus, startup test |
 | GET /health/deep | Authenticated operator, bounded backend status/latency/error envelope; no secret diagnostics | M3/M4: HTTP deep-health corpus, `test_error_privacy.py`, auth and provider budget fixtures |
 | GET /provider-policy | Authenticated policy locality/opaque generation, no-store | M3/M4: HTTP policy corpus, `test_api_schema.py`, provider config fixtures |
-| GET /stats, /metrics | Authenticated, cache stats snapshot/process-local content-free metrics; no new Prometheus route | M3/M4: HTTP stats and initial metrics corpus, `test_observability.py`, hardening script |
+| GET /stats, /metrics | Authenticated cache stats snapshot/process-local content-free metrics; in browser cookie modes additionally operator proof (`BT_API_TOKEN` or the persisted operator credential) after request authentication, because stats aggregate every tenant; no new Prometheus route | M3/M4: HTTP stats and initial metrics corpus, `test_observability.py`, hardening script |
 | POST /translate | JSON text/languages/scope/consent, translated/cached/elapsed/backend/request ID where applicable, empty/self-pair bypass, eligible scoped cache writes | M3: HTTP corpus, translation and hardening scripts, provider budgets, glossary and context fixtures |
 | POST /translate/batch | JSON paragraph array and per-index translation/cache/backend/error/retry arrays, counts, timing; preserve partial recovery and group identity | M3: cold/warm/self-pair HTTP corpus, grouped protocol and provider budget fixtures |
 | POST /translate/stream | JSON validation before stream, SSE delta/done/error frames, no-cache and no buffering, terminal state/cache eligibility | M3: cold/warm/self-pair SSE HTTP corpus; `test_stream_endpoint.py`, `test_stream_provider.py` for failures, deadlines and recovery |
@@ -536,7 +544,7 @@ and gate both implementations.
 | Body/admission | 2 MiB body, 8000 characters/paragraph, max 50 batch paragraphs, 512 scope characters; per-client auth 300/min, auth inflight 2, API 300/min by default. Health exemption is specific to route/admission layer. | M1/M3/M4 startup/config and wire fixtures |
 | Export | 500 paragraphs, title 200 chars, total 1 Mi characters default | M2 export fixture |
 | Translation | batch size 5, 2 concurrent, 60s timeout, 2 upstream inflight, 15s queue wait, 20 attempts, 90s request deadline, 150s stream total, 1 MiB upstream response default | M3 fixed-clock/bounded work and isolated end-to-end fixture |
-| Providers | Local OpenAI-compatible; existing named remote OpenAI/Anthropic protocols and custom HTTPS policy; exact completion, fallback consent and cache namespace | M3 local HTTP only where reachable; other paths offline Python-derived request/completion vectors (recorded adapter corpus), no production override |
+| Providers | Local OpenAI-compatible with per-attempt LAN vetting (every resolved address must be approved, otherwise the request — including cloud fallback — is blocked); existing named remote OpenAI/Anthropic protocols and custom HTTPS policy, with non-public endpoint IP literals rejected at configuration time in both parsers; exact completion, fallback consent and cache namespace | M3 local HTTP only where reachable; other paths offline Python-derived request/completion vectors (recorded adapter corpus), no production override |
 | Storage | TTL 90 days, cap 100000, buffered hit threshold 100 by default; private per-reader database and keys | M2 compatibility and round-trip |
 | Runtime | Gunicorn one worker/eight threads per API, worker timeout floor 120s (derived from request deadline where allowed); Nginx and role health/supervision | M5 + M1 resource envelope decision |
 
@@ -546,6 +554,14 @@ and gate both implementations.
   translation contract `cwa-translate-contract/v3`. Preserve v1 and draft
   handling, strict schema/PK checks, TTL and cap semantics and buffered
   hit flushing. `glossary_v1` and `feedback_v1` retain existing metadata.
+  Both engines refuse a database whose `user_version` is newer than the
+  supported schema before WAL setup or any migration touches it
+  (`cache.py` `_check_schema_version`, `storage.rs`
+  `check_schema_version`; `tests/python/test_cache_v2.py` and
+  `storage_contract.rs`). Feedback paragraph keys are stored only as
+  scoped SHA-256 digests over tenant, book and client key
+  (`feedback_storage_key` in both engines, with legacy keys migrated to
+  digests at open), never as raw client-supplied text.
 - Cache key uses SHA-256 compact UTF-8 JSON, no ASCII escaping, all scope
   dimensions and trimmed languages/text. Translation contract uses sorted
   compact UTF-8 JSON; formatted prompt glossary uses a distinct default
@@ -690,6 +706,26 @@ unless a prerequisite upgrade/deprecation policy is explicitly approved.
 | M7 | All candidate gates, independent reviews and release/maintenance policy before immutable stable promotion |
 | M6b | Separately qualified compiled operator |
 
+Release qualification at the current integration tip additionally runs the
+shared static-analysis gate (`scripts/check_quality.py`: zero new Ruff or
+ShellCheck diagnostics against the reviewed baseline, plus the coverage
+gate in `scripts/check_coverage.py`), the mandatory isolated
+split-to-hub topology migration and rollback rehearsal
+(`scripts/ci-topology-qualification.sh`) for changes touching those
+contracts, and the Gunicorn maintenance streaming/shutdown integration
+test (`tests/integration/gunicorn_maintenance.py`). Offline and mocked
+evidence still does not substitute for the external gates below.
+
+**Pending external evidence (not claimed by this guide):** cold-cache
+Docker and OCI builds on a disposable host (the harnesses
+`scripts/rust-cold-build-qualify.sh` and `scripts/rust-offline-rebuild.sh`
+exist; their per-run output belongs in the pull request or issue, not
+here), stock CWA/Kavita acceptance through a real proxy and browser on
+Unraid or an equivalent host, live remote providers and public endpoints
+including TLS trust behavior, and physical-host timing. Loopback corpora,
+container smokes with synthetic providers, and fake-Docker lifecycle
+tests prove none of these.
+
 The [accepted M0 decision matrix](../decisions/ADR-022-incremental-rust-runtime.md#m0-decision-matrix)
 states the approved supervision/admission, legacy scope, cold-build cohort
 and fallback, v2 maintenance and untagged candidate policy.
@@ -823,11 +859,13 @@ checks the opt-in launch settings without listening or exposing the token.
 Do not point it at a deployed root or use real credentials.
 
 The shell's version is deliberately `rust-candidate-0.1.0`, not a v2 release
-identifier. A healthy/ready candidate means only that its local shell is
-serving; valid translation/provider/storage requests remain explicit 501
-responses (`candidate_not_implemented`). That default applies only without
-the M2 storage, M3 translation and M4 auth opt-ins or the M5 production
-engine, which serve those routes as described in their sections below.
+identifier. At the M1 milestone this storage-free shell answered valid
+translation/provider/storage requests with explicit 501 responses
+(`candidate_not_implemented`); that is a historical M1 limitation, not the
+current candidate default. A healthy/ready candidate means only that its
+local shell is serving. The 501 default now applies only without the M2
+storage, M3 translation and M4 auth opt-ins or the M5 production engine,
+which serve those routes as described in their sections below.
 The M1 parser covers shared token-mode settings, not the whole
 v2 provider/authority environment. Candidate-only safety bounds and body
 read timeout are not accepted v2 policy changes. The frozen ordinary
@@ -931,7 +969,10 @@ rustls with the bundled webpki root set.
   classification policy.
 - Adaptations that still need qualification: no post-quantum key exchange
   (ring provider); webpki roots versus certifi CA-set equivalence; no
-  connection pooling, no `Accept-Encoding` and a candidate User-Agent;
+  `Accept-Encoding` and a candidate User-Agent; provider requests still
+  use a fresh socket each — the [connection reuse qualification](#provider-connection-reuse-qualification)
+  measured a reused-socket advantage too small and too synthetic to
+  justify pooling, so fresh sockets stay;
   non-finite or out-of-range provider JSON numbers and URLs containing tab,
   CR or LF are rejected rather than accepted or stripped; the global-address
   table follows Python 3.11.15; singleflight metrics are constant zero
@@ -942,14 +983,33 @@ rustls with the bundled webpki root set.
   through bounded `getaddrinfo`, so they differ only under resolver
   saturation); scoped IPv6 literals are the exception and go through
   bounded resolution as in the reference.
-- Logging and fault handling are not at parity. The candidate writes only the
-  two reference startup provider warnings (reused fallback model; a local
-  endpoint resolving only to public addresses) to stderr, without the
-  reference log format, and has no per-request or per-provider-attempt log
-  lines. Both build profiles use `panic = "abort"`: an unexpected fault ends
-  the worker (the supervisor restarts it) instead of returning the reference's
-  sanitized 500 `translation_failed` response. Operator log format and fault
-  envelopes remain M4.5/M5 qualification items.
+- One absolute deadline bounds each request end to end: SSE delivery,
+  provider reads and storage operations share the validated request and
+  stream deadlines, so a stalled consumer, a disconnect, or deadline
+  expiry releases handler and provider capacity deterministically
+  (`m3_http_behavior_tests.rs`, `tests/integration/gunicorn_maintenance.py`
+  for the Python engine's Gunicorn 27 streaming and shutdown behavior).
+- Logging now mirrors the reference shapes. `diag::log_request` emits one
+  `req=<id> method=<m> path=<p> status=<n> elapsed=<ms>ms` line per request
+  and `diag::log_provider_call` emits
+  `provider=<p> status=<n> error_type=<t>` for failed provider attempts
+  (budget exceeded, TLS failure, HTTP status, invalid response) in
+  `translate.rs`, alongside the two reference startup provider warnings
+  and sanitized worker/child exit lines. Sanitization is stricter than
+  the Python originals: query strings never reach a log line, control
+  characters and CR/LF are neutralized so a crafted value cannot forge a
+  log line, and fields are truncated (path 128 characters, tokens 64).
+  Residues: the provider retry-attempt counter is omitted because the
+  contracted signature carries no attempt parameters, and lines go to
+  stderr without the reference timestamp/level prefix.
+- Fault handling splits expected errors from faults. Ordinary handler
+  and translation failures return the sanitized public envelopes
+  (`internal_error`, `translation_failed`) exactly as the reference does.
+  Both build profiles still use `panic = "abort"`, so an unexpected panic
+  ends the worker and the supervisor restarts it instead of producing a
+  sanitized 500 for that request; panic-freedom of the serving paths is
+  the remaining qualification item, with operator log format differences
+  above.
 - All provider evidence is offline and synthetic. Live remote providers,
   public custom endpoints and TLS trust behavior are external gates and are
   not implied by the loopback corpus.
@@ -981,7 +1041,11 @@ The request hook order follows the reference:
 6. credentialed CORS only in the two cookie modes.
 
 `/cache/cleanup` and `/health/deep` use `BT_API_TOKEN`, or else one persisted
-token created under an exclusive file lock. Browser-mode translation
+token created under an exclusive file lock. In browser cookie modes the
+same operator credential also gates the shared `/stats` and `/metrics`
+telemetry (`_require_operator` in `server.py`, `operator_credential` in
+`http.rs`; `tests/python/test_observability.py`), so one tenant cannot
+read aggregate activity belonging to others. Browser-mode translation
 requests without a provider-policy binding are stale (409).
 
 - The [M4 vector corpus](../../tests/parity/fixtures/reference-m4-vectors.json)
@@ -1241,8 +1305,10 @@ journal records for the checkout's revision.
   records the prior and target images (by ID), the prior state and
   artifacts, and each snapshot's manifests. The state directory keeps only
   entries the v2.5.3 operator allows.
-- Build and verify the target while the prior runtime serves readers.
-  Recheck both image tags, ownership, state and artifacts before stopping.
+- Build and verify the target while the prior runtime serves readers; a
+  failed build or verification leaves the original runtime running and
+  changes nothing. Recheck both image tags, ownership, state and
+  artifacts before stopping.
   Take a private snapshot, check its databases, activate the prepared
   image by ID and verify health and ownership. If activation fails after
   removal, recreate the recorded prior runtime by image ID from its saved

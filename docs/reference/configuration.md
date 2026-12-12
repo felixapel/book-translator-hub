@@ -178,7 +178,7 @@ standalone Compose example accepts the same environment names.
 |---|---:|---|
 | `BT_AUTH_MODE` | `token` | `reader_session`, legacy low-level `cwa_session`, `forwarded`, `token` or development-only `disabled`. Managed native-reader installs derive `reader_session`. |
 | `BT_ALLOW_INSECURE_AUTH` | `false` | Second acknowledgement required for `disabled`; never use in production. |
-| `BT_API_TOKEN` | empty | Required by token mode; shared tenant and compatibility use only. |
+| `BT_API_TOKEN` | empty | Required by token mode; shared tenant and compatibility use only. When set, it is also the operator credential for `/health/deep`, `/cache/cleanup` and — in browser cookie modes — the shared `/stats` and `/metrics` telemetry; otherwise a persisted operator token beside the database is used. |
 | `BT_CWA_AUTH_URL` | empty | Exact CWA `/ajax/emailstat` URL for session validation. It must reach CWA directly, never through a proxy that injects reverse-proxy login headers. |
 | `BT_CWA_AUTH_COOKIE_NAMES` | `session,remember_token` | Only cookies permitted to leave the API for the CWA probe. |
 | `BT_CWA_AUTH_TIMEOUT_SECONDS` | `2` | Probe timeout. |
@@ -315,12 +315,36 @@ may use an allowed fallback but is not retried blindly on the same provider.
 
 Cache schema v2 stores translations plus scoped one-way hashes, not source
 paragraphs, reader credentials or raw user/book identifiers. The legacy v1
-table stays side by side for rollback but is never read by v2.
+table stays side by side for rollback but is never read by v2. Feedback
+paragraph keys follow the same rule: only a scoped digest over tenant,
+book and client key is stored, so a raw paragraph identifier never persists
+as the storage key.
 
 `BT_CACHE_DIR` and `BT_CACHE_OPERATOR_GROUP_ACCESS` are lifecycle-internal
 filesystem controls. Managed operators set `BT_DATA_DIR`; `btctl` and the image
 derive those internal values and their ownership policy.
 
+
+### Rust candidate engine (qualification only)
+
+These variables select the isolated Rust candidate for parity testing.
+They are not managed-install inputs: `btctl` installs and switches
+engines itself, and the candidate refuses root, production data roots
+and real credentials. Set `BT_RUNTIME_ENGINE=rust-candidate` with a
+synthetic `BT_API_TOKEN`, an unused unprivileged `BT_CANDIDATE_PORT` and a
+private empty `BT_CANDIDATE_DATA_ROOT` (mode `0700`), then opt in
+cumulatively with `BT_CANDIDATE_STORAGE=isolated-m2`,
+`BT_CANDIDATE_TRANSLATION=isolated-m3` and `BT_CANDIDATE_AUTH=isolated-m4`.
+Without the matching opt-in the affected routes answer `501`. The
+production `BT_RUNTIME_ENGINE=rust` layout is reached only through a
+recorded `btctl switch-engine` (see the
+[Rust runtime parity contract](../maintainers/rust-runtime-parity.md) and
+ADR-024/ADR-025 in the [decision index](../decisions/README.md)).
+
+Both engines log to stderr: one sanitized line per request and, on
+provider failure, one line carrying only provider, status and error type
+— never book text, credentials, query strings or response bodies. There
+is no supported log-level variable.
 
 ### Streaming and caching
 
