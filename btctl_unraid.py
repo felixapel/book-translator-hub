@@ -17,7 +17,10 @@ from xml.sax.saxutils import escape
 
 from btctl_compose import (
     ComposeInstaller,
+    InstallCommitPending,
     InstallError,
+    _publish_install,
+    _resume_split_install,
     _container_networks,
     _cleaned_attempt_matches,
     _completed_uninstall_for_reinstall,
@@ -317,6 +320,9 @@ class UnraidInstaller:
                     _allow_existing_data=_allow_existing_data,
                     _allow_rolled_back_state=_allow_rolled_back_state,
                 )
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is not None:
+            return recovered
         previous_state = self._preflight(
             config,
             plan,
@@ -430,7 +436,6 @@ class UnraidInstaller:
         network_attempted = False
         attempted_roles: list[tuple[str, str]] = []
         copied_templates: list[Path] = []
-        state_committed = False
         try:
             attempt["status"] = "starting"
             attempt_store.save(attempt)
@@ -509,19 +514,12 @@ class UnraidInstaller:
                 DeploymentState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = StateStore(state_dir)
-            if previous_state is not None:
-                state_store.archive(previous_state)
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                StateStore(state_dir), state, previous_state, attempt_store
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
             for target in reversed(copied_templates):
                 try:

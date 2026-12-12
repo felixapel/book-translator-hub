@@ -18,7 +18,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Callable, Mapping, Protocol
 from urllib.parse import urlsplit
 
 from proxy.edge_trust import parse_edge_trusted_proxies
@@ -1614,6 +1614,40 @@ class DeploymentState:
         return state
 
 
+class StatePublicationUncertain(ConfigError):
+    """The state rename may have completed, but durability is unconfirmed."""
+
+
+def _write_deployment_state(
+    path: Path, document: dict[str, object], verify: Callable[[], bool]
+) -> None:
+    """Publish a private state file and distinguish failures after the rename."""
+    ensure_directory_durable(path.parent)
+    descriptor, temporary = tempfile.mkstemp(prefix=".state.json.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, sort_keys=True, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except BaseException as exc:
+        # Only an unconsumed staging file proves that replace failed. The
+        # destination can also be unavailable after a successful rename.
+        try:
+            os.unlink(temporary)
+        except OSError:
+            raise StatePublicationUncertain("deployment state rename is uncertain") from exc
+        raise
+    try:
+        _fsync_directory(path.parent)
+        if not verify():
+            raise ConfigError("deployment state readback did not match the committed state")
+    except BaseException as exc:
+        raise StatePublicationUncertain("could not confirm published deployment state") from exc
+
+
 class StateStore:
     """Atomic private persistence for non-secret deployment ownership state."""
 
@@ -1700,27 +1734,7 @@ class StateStore:
 
     def save(self, state: DeploymentState) -> None:
         self._validate_destination()
-        ensure_directory_durable(self.state_dir)
-        payload = json.dumps(state.to_dict(), sort_keys=True, indent=2) + "\n"
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=".state.json.", dir=self.state_dir
-        )
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temporary_name, 0o600)
-            os.replace(temporary_name, self.path)
-            _fsync_directory(self.state_dir)
-        except BaseException:
-            try:
-                os.unlink(temporary_name)
-            except FileNotFoundError:
-                pass
-            raise
-        if self.load() != state:
-            raise ConfigError("deployment state readback did not match the committed state")
+        _write_deployment_state(self.path, state.to_dict(), lambda: self.load() == state)
 
     def load(self) -> DeploymentState:
         try:
@@ -1919,8 +1933,10 @@ class InstallAttemptStore:
             raise ConfigError("install attempt is not valid JSON") from exc
         return self._validate(payload)
 
-    def remove(self) -> None:
-        self.load()
+    def remove(self, *, expected: Mapping[str, object] | None = None) -> None:
+        current = self.load()
+        if expected is not None and current != expected:
+            raise ConfigError("install attempt changed before removal")
         try:
             self.path.unlink()
             _fsync_directory(self.state_dir)

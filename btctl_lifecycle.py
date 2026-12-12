@@ -19,7 +19,10 @@ from btctl_auth import render_authentik_edge
 from btctl_compose import (
     ComposeAdopter,
     ComposeInstaller,
+    InstallCommitPending,
     InstallError,
+    _committed_attempt,
+    _resume_split_install,
     _completed_uninstall_for_reinstall,
     _container_networks,
     _has_exact_reader_version,
@@ -39,6 +42,7 @@ from btctl_core import (
     DeploymentPlan,
     DeploymentState,
     DockerProbeBase,
+    InstallAttemptStore,
     InstallConfig,
     OperationLock,
     StateStore,
@@ -210,6 +214,9 @@ class DeploymentDoctor:
         state = holder["state"]
         assert isinstance(state, DeploymentState)
         check("configuration", lambda: _state_matches_plan(state, config, plan))
+        attempts = InstallAttemptStore(store.state_dir)
+        if attempts.path.exists() or attempts.path.is_symlink():
+            check("install-attempt", lambda: _committed_attempt(attempts, state, plan))
         check("docker", self.docker.require_available)
 
         def verify_reader() -> None:
@@ -418,6 +425,11 @@ class DeploymentDoctor:
                         != expected_templates[role]
                     ):
                         raise InstallError(f"{role} Unraid template has drifted")
+                    if state.schema_version == 3 and (
+                        state.resources[f"{role}_template"].get("sha256")
+                        != hashlib.sha256(expected_templates[role].encode("utf-8")).hexdigest()
+                    ):
+                        raise InstallError(f"{role} Unraid template digest does not match state")
             resources = copy.deepcopy(state.resources)
             _verify_identity_edge_artifact(config, plan, resources)
             if config.auth_profile == "authentik-forwarded" and (
@@ -506,7 +518,11 @@ class RuntimeUninstaller:
                 )
         store = StateStore(Path(config.state_dir))
         state = store.load()
+        attempts = InstallAttemptStore(store.state_dir)
+        pending = _committed_attempt(attempts, state, plan)
         if state.status in {"uninstalled", "rolled_back"}:
+            if pending is not None:
+                attempts.remove(expected=pending)
             return state
         if state.status not in {"installed", "adopted", "uninstalling"}:
             raise InstallError("deployment state cannot be uninstalled")
@@ -654,6 +670,8 @@ class RuntimeUninstaller:
 
         completed = replace(current, status="uninstalled")
         store.save(completed)
+        if pending is not None:
+            attempts.remove(expected=pending)
         return completed
 
 
@@ -1302,13 +1320,15 @@ class LegacyUpgrade:
         target = Path(config.data_dir)
         if target.is_symlink() or not target.is_dir():
             raise InstallError("migration target is missing or unsafe")
-        report = DeploymentDoctor(self.docker).run(
-            config,
-            plan,
-            _operation_locked=True,
-        )
-        if not report.ok:
-            raise InstallError("active v2.2 runtime failed recovery verification")
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is None:
+            report = DeploymentDoctor(self.docker).run(
+                config, plan, _operation_locked=True
+            )
+            if not report.ok:
+                raise InstallError("active v2.2 runtime failed recovery verification")
+        elif recovered != state:
+            raise InstallError("migration state changed during install recovery")
         if journal.get("status") != "upgraded":
             journal["status"] = "upgraded"
             journal["install_id"] = state.install_id
@@ -1601,6 +1621,9 @@ class LegacyUpgrade:
             journal.update({"status": "upgraded", "install_id": state.install_id})
             journal_store.save(journal)
             return state
+        except InstallCommitPending:
+            # Keep snapshot-complete evidence and the legacy writer stopped.
+            raise
         except BaseException as exc:
             if target_installed:
                 journal["status"] = "upgrade-journal-failed"

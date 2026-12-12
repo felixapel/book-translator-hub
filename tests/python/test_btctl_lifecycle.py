@@ -16,10 +16,11 @@ from unittest import mock
 from btctl_compose import (
     ComposeInstaller,
     InstallError,
+    _install_attempt_payload,
     _write_private_json,
     render_schema2_compose,
 )
-from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
+from btctl_core import DeploymentPlan, InstallAttemptStore, InstallConfig, ReleaseIdentity, StateStore
 from btctl_lifecycle import (
     DeploymentDoctor,
     LegacyUpgrade,
@@ -31,6 +32,7 @@ from btctl_lifecycle import (
     _tree_manifest,
 )
 from tests.python.test_btctl_compose import FakeDocker, values
+from tests.python.install_faults import interrupt_publication
 
 
 class LifecycleDocker(FakeDocker):
@@ -1259,6 +1261,51 @@ class LifecycleTests(unittest.TestCase):
                 f".{Path(config.data_dir).name}.btctl-migration-r1.preserved"
             )
             self.assertTrue((preserved_target / "translations.db").is_file())
+
+    def test_pending_publication_does_not_restart_the_legacy_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = self.migration_fixture(root)
+            upgrade = LegacyUpgrade(docker)
+            store = StateStore(Path(config.state_dir))
+            legacy = migration_values["BT_LEGACY_CONTAINER"]
+            with interrupt_publication(store, "replace"), self.assertRaisesRegex(
+                InstallError, "doctor"
+            ):
+                upgrade.upgrade(config, plan, repository, migration_values)
+            self.assertNotIn(("start_container", legacy), docker.calls)
+            self.assertEqual(docker.containers[legacy]["State"]["Status"], "exited")
+            attempt = store.state_dir / "install-attempt.json"
+            self.assertTrue(attempt.is_file())
+            state = store.load()
+            self.assertEqual(upgrade.upgrade(config, plan, repository, migration_values), state)
+            self.assertFalse(attempt.exists())
+            self.assertEqual(MigrationJournalStore(store.state_dir).load()["status"], "upgraded")
+            self.assertNotIn(("start_container", legacy), docker.calls)
+
+    def test_upgrade_adopts_exact_starting_attempt_after_process_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = self.migration_fixture(root)
+            upgrade = LegacyUpgrade(docker)
+            store = StateStore(Path(config.state_dir))
+            state = upgrade.upgrade(config, plan, repository, migration_values)
+            journal = MigrationJournalStore(store.state_dir)
+            interrupted = journal.load()
+            interrupted["status"] = "snapshot-complete"
+            interrupted.pop("install_id")
+            journal.save(interrupted)
+            attempts = InstallAttemptStore(store.state_dir)
+            attempts.save(_install_attempt_payload(plan, state.install_id, status="starting"))
+            store.path.unlink()
+            docker.calls.clear()
+
+            recovered = upgrade.upgrade(config, plan, repository, migration_values)
+            self.assertEqual(recovered.install_id, state.install_id)
+            self.assertEqual(recovered.status, "adopted")
+            self.assertFalse(attempts.path.exists())
+            self.assertEqual(journal.load()["status"], "upgraded")
+            self.assertNotIn(("start_container", migration_values["BT_LEGACY_CONTAINER"]), docker.calls)
 
     def test_upgrade_adopts_live_runtime_after_state_commit_crash(self):
         with tempfile.TemporaryDirectory() as directory:

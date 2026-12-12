@@ -184,10 +184,22 @@ upgrade.
   private `cleanup-failed` evidence and reports every bounded cleanup error
   instead of permitting an ambiguous retry. Compose operators do not need host
   access to UID-101 reader trees: key presence, ownership and cleanup are checked
-  by exact network-disabled Docker helpers. If state committed but final journal
-  removal failed, successful `doctor` remains read-only; the matching `uninstall`
-  reconciles only exact `starting` evidence before a later reinstall.
-- State is committed only after live postconditions pass.
+  by exact network-disabled Docker helpers.
+- After live checks pass, the installer publishes `state.json` before retiring
+  `install-attempt.json`. If publication is uncertain, it preserves the runtime,
+  credentials, templates and journal. Keep the original data volumes mounted
+  and run `./btctl doctor --env /absolute/private/path/cwa-translate.env --json`.
+  Doctor checks any pending attempt without modifying it.
+- When doctor succeeds, repeat the original install, upgrade or topology
+  migration from the same revision with the same configuration. Recovery
+  verifies the plan, install ID, resource identities, generated files and
+  running services. It syncs the state directory and checks the evidence
+  again before removing the matching `starting` journal. It does not rebuild
+  or rotate credentials. A deliberate uninstall also checks the attempt
+  against the committed deployment before removing owned resources.
+- If state is missing, doctor fails or the evidence differs, preserve the
+  journals, data and runtime for diagnosis. Do not edit or remove the
+  journals, regenerate credentials or restart a previous writer manually.
 - Do not recover by exposing the API, setting disabled auth, editing generated
   state or applying generated Unraid templates manually.
 

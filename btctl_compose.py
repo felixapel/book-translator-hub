@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from dataclasses import replace
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Callable, Protocol, TypeVar
 
 from btctl_auth import render_authentik_edge
 from btctl_core import (
@@ -21,14 +21,67 @@ from btctl_core import (
     InstallAttemptStore,
     InstallConfig,
     OperationLock,
+    StatePublicationUncertain,
     StateStore,
     _fsync_directory,
     ensure_directory_durable,
 )
 
 
+if TYPE_CHECKING:
+    from btctl_hub import HubPlan, HubState, HubStateStore
+
+
+_InstalledState = TypeVar("_InstalledState", DeploymentState, "HubState")
+
+
 class InstallError(RuntimeError):
     """A live deployment precondition or postcondition was not satisfied."""
+
+
+class InstallCommitPending(InstallError):
+    """State may own the running deployment. Never roll it back on this error."""
+
+
+def _publish_install(
+    store: StateStore | HubStateStore,
+    state: _InstalledState,
+    previous: _InstalledState | None,
+    attempts: InstallAttemptStore,
+) -> _InstalledState:
+    """Only permit rollback if the pre-install state is provably unchanged."""
+    try:
+        if previous is not None:
+            store.archive(previous)
+        store.save(state)
+    except BaseException as exc:
+        # Even a pre-rename failure may roll back only while the original
+        # destination is intact. An uncertain rename always preserves evidence.
+        try:
+            store.path.lstat()
+        except FileNotFoundError:
+            unchanged = previous is None
+        except OSError:
+            unchanged = False
+        else:
+            try:
+                unchanged = previous is not None and store.load() == previous
+            except Exception:
+                unchanged = False
+        if unchanged and not isinstance(exc, StatePublicationUncertain):
+            raise
+        raise InstallCommitPending(
+            "install state publication is uncertain; runtime and credentials preserved. "
+            "Run doctor and retry the same operation with the same configuration"
+        ) from exc
+    try:
+        attempts.remove()
+    except BaseException as exc:
+        raise InstallCommitPending(
+            "runtime state committed but install-attempt cleanup failed; "
+            "run doctor before further lifecycle operations"
+        ) from exc
+    return state
 
 
 def _completed_uninstall_for_reinstall(
@@ -102,7 +155,7 @@ def _validate_data_destination(path: Path, *, allow_nonempty: bool) -> None:
 
 
 def _install_attempt_payload(
-    plan: DeploymentPlan,
+    plan: DeploymentPlan | HubPlan,
     install_id: str,
     *,
     status: str = "prepared",
@@ -122,7 +175,7 @@ def _install_attempt_payload(
 
 
 def _cleaned_attempt_matches(
-    attempt: dict[str, object], plan: DeploymentPlan
+    attempt: dict[str, object], plan: DeploymentPlan | HubPlan
 ) -> bool:
     """Authorize retained-data retry only from exact completed cleanup evidence."""
     return (
@@ -134,6 +187,95 @@ def _cleaned_attempt_matches(
         and attempt.get("install_profile") == plan.install_profile
         and attempt.get("resources") == plan.resources
         and attempt.get("cleanup_errors") == []
+    )
+
+
+def _committed_attempt(
+    attempts: InstallAttemptStore,
+    state: DeploymentState | HubState,
+    plan: DeploymentPlan | HubPlan,
+) -> dict[str, object] | None:
+    """Require the exact journal identity before diagnosis or lifecycle cleanup."""
+    try:
+        attempts.path.lstat()
+    except FileNotFoundError:
+        return None
+    try:
+        attempt = attempts.load()
+    except (ConfigError, OSError) as exc:
+        raise InstallCommitPending("install attempt is unreadable, preserve it and run doctor") from exc
+    if state.status in {"uninstalled", "rolled_back"} and _cleaned_attempt_matches(attempt, plan):
+        return None
+    expected = _install_attempt_payload(plan, state.install_id, status="starting")
+    if any(attempt[key] != value for key, value in expected.items()) or any(
+        getattr(state, key) != getattr(plan, key)
+        for key in ("version", "revision", "image", "config_fingerprint", "install_profile")
+    ):
+        raise InstallCommitPending("install attempt does not match committed state, run doctor")
+    return attempt
+
+
+def _reconcile_install(
+    store: StateStore | HubStateStore,
+    attempts: InstallAttemptStore,
+    plan: DeploymentPlan | HubPlan,
+    verify_runtime: Callable[[], bool],
+) -> DeploymentState | HubState | None:
+    """Finish an interrupted commit under the operation lock, without rebuilding."""
+    if not attempts.path.exists() or not store.path.exists():
+        return None
+    try:
+        state = store.load()
+        attempt = _committed_attempt(attempts, state, plan)
+        if attempt is None:
+            return None
+        if state.status not in {"installed", "adopted"}:
+            raise InstallCommitPending("pending install has no matching active state, run doctor")
+
+        # Only the IDs and digests acquired during installation may extend
+        # the planned inventory. Doctor verifies them against the live runtime.
+        resources = copy.deepcopy(plan.resources)
+        for role, fields in (
+            ("api", ("id",)), ("proxy", ("id",)), ("private_network", ("id",)),
+            ("hub", ("id", "image_id")), ("identity_edge_config", ("sha256",)),
+            ("api_template", ("sha256",)), ("proxy_template", ("sha256",)),
+        ):
+            if role not in resources:
+                continue
+            actual = state.resources.get(role)
+            for field in fields:
+                value = actual.get(field) if isinstance(actual, dict) else None
+                if not isinstance(value, str) or not value:
+                    raise InstallCommitPending("published resource identity is incomplete, run doctor")
+                resources[role][field] = value
+        planned = type(state).new(install_id=state.install_id, plan=plan)
+        if state != replace(planned, status=state.status, resources=resources):
+            raise InstallCommitPending("published installation does not match this plan, run doctor")
+        if not verify_runtime():
+            raise InstallCommitPending("published deployment failed verification, run doctor")
+        _fsync_directory(store.state_dir)
+        if store.load() != state:
+            raise InstallCommitPending("install evidence changed during recovery, run doctor")
+        attempts.remove(expected=attempt)
+        return state
+    except (ConfigError, OSError) as exc:
+        raise InstallCommitPending(
+            "install evidence could not be reconciled; run doctor before retrying"
+        ) from exc
+
+
+def _resume_split_install(
+    docker: ComposeDocker, config: InstallConfig, plan: DeploymentPlan
+) -> DeploymentState | None:
+    def verify() -> bool:
+        # The lifecycle module itself imports both split installers.
+        from btctl_lifecycle import DeploymentDoctor
+
+        return DeploymentDoctor(docker).run(config, plan, _operation_locked=True).ok
+
+    directory = Path(config.state_dir)
+    return _reconcile_install(
+        StateStore(directory), InstallAttemptStore(directory), plan, verify
     )
 
 
@@ -908,6 +1050,9 @@ class ComposeInstaller:
                     _allow_existing_data=_allow_existing_data,
                     _allow_rolled_back_state=_allow_rolled_back_state,
                 )
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is not None:
+            return recovered
         previous_state = self._preflight(
             config,
             plan,
@@ -933,7 +1078,6 @@ class ComposeInstaller:
         api_environment_path = Path(config.state_dir) / "api.env"
         proxy_environment_path = Path(config.state_dir) / "proxy.env"
         start_attempted = False
-        state_committed = False
         session_key_preexisting = False
         try:
             image_labels = {
@@ -1023,19 +1167,12 @@ class ComposeInstaller:
                 DeploymentState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = StateStore(Path(config.state_dir))
-            if previous_state is not None:
-                state_store.archive(previous_state)
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                StateStore(Path(config.state_dir)), state, previous_state, attempt_store
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
             if not start_attempted:
                 try:
