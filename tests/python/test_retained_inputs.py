@@ -226,10 +226,15 @@ if args[:2] == ["image", "inspect"]:
 elif args[0] == "ps":
     print("fake-builder")
 elif args[0] == "inspect":
-    print("network=none memory=8589934592 memory_swap=8589934592 cpuset=0-3")
+    if "image={{.Image}}" not in args[args.index("--format") + 1]:
+        raise SystemExit(93)
+    image = "4" if (tmp / "substitute").exists() else "3"
+    print("network=none memory=8589934592 memory_swap=8589934592 cpuset=0-3 image=sha256:" + image * 64)
 elif args[0] == "exec":
     print(128)
 elif args[:2] == ["buildx", "build"]:
+    if not (Path(args[-1]) / ".dockerignore").read_text().endswith("!retained/**\\n"):
+        raise SystemExit(92)
     output = args[args.index("--output") + 1].split("dest=")[1]
     shutil.copyfile(tmp / "fixture.tar", output)
 elif args[:2] not in [["buildx", "inspect"], ["buildx", "create"], ["buildx", "rm"]]:
@@ -287,6 +292,10 @@ elif args[:2] not in [["buildx", "inspect"], ["buildx", "create"], ["buildx", "r
             self.assertIn("--network=none", call)
             self.assertIn("--build-context", call)
         ri.verify(self.bundle, ri.plan(self.root, rev, BUILDKIT), anchor)
+        (tmp / "calls").unlink()
+        (tmp / "substitute").touch()
+        self.assertNotEqual(run("rebuild-offline").returncode, 0)
+        self.assertNotIn('"buildx", "build"', (tmp / "calls").read_text())
         self.wheel.write_bytes(b"bad")
         (tmp / "calls").unlink()
         self.assertNotEqual(run("rebuild-offline").returncode, 0)

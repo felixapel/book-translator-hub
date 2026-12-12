@@ -68,7 +68,7 @@ builder_limits() {
     cid="$(builder_cid "$1")"
     if [ -z "$cid" ]; then echo "unknown"; return; fi
     docker inspect --format \
-        'network={{.HostConfig.NetworkMode}} memory={{.HostConfig.Memory}} memory_swap={{.HostConfig.MemorySwap}} cpuset={{.HostConfig.CpusetCpus}}' \
+        'network={{.HostConfig.NetworkMode}} memory={{.HostConfig.Memory}} memory_swap={{.HostConfig.MemorySwap}} cpuset={{.HostConfig.CpusetCpus}} image={{.Image}}' \
         "$cid" 2>/dev/null || echo unknown
 }
 
@@ -108,11 +108,11 @@ new_builder() {
         --driver-opt "image=$BUILDKIT_ID,$opts" >/dev/null
     BUILDERS+=("$name")
     docker buildx inspect "$name" --bootstrap >/dev/null
-    local actual expected="memory=8589934592 memory_swap=8589934592 cpuset=0-3"
+    local actual expected="memory=8589934592 memory_swap=8589934592 cpuset=0-3 image=$BUILDKIT_ID"
     actual="$(builder_limits "$name")"
     if [[ "$actual" != "network="*" $expected" ||
           ( "$network" = offline && "$actual" != "network=none $expected" ) ]]; then
-        echo "unexpected builder limits: $actual" >&2
+        echo "unexpected builder identity or limits: $actual" >&2
         exit 1
     fi
     echo "$name $actual" >>"$EVIDENCE/limits.txt"
@@ -222,8 +222,12 @@ if [ "$(docker image inspect --format '{{.Id}}' "$BUILDKIT_ID")" != "$BUILDKIT_I
     exit 1
 fi
 inputs recipes "$EVIDENCE"
-mkdir -p "$WORK/offline/retained"
+mkdir "$WORK/offline"
 git archive "$SHA" | tar -xf - -C "$WORK/offline"
+# Reserve a fresh subtree. Development ignores such as *.db can otherwise
+# drop a vendored crate fixture and invalidate Cargo's directory checksums.
+mkdir "$WORK/offline/retained"
+printf '\n!retained/\n!retained/**\n' >>"$WORK/offline/.dockerignore"
 cp -R "$RETAINED"/{apk,wheels} "$EVIDENCE/cargo-config.toml" "$WORK/offline/retained/"
 tar --no-same-owner -xzf "$RETAINED/vendor.tar.gz" -C "$WORK/offline/retained"
 for profile in "${profiles[@]}"; do
