@@ -34,6 +34,7 @@ from translator import (
     BT_REQUEST_DEADLINE_SECONDS,
     BT_UPSTREAM_QUEUE_TIMEOUT, SegmentProtocolError,
     ProviderUnavailableError, create_work_budget, model_for_provider,
+    provider_name_for_identity,
     cache_lookup_backends, translation_groups, batch_cache_contract,
     single_cache_contract, matching_glossary, singleflight_stats, BatchRecoveryTracker,
     RECOVERY_METRIC_NAMES,
@@ -1155,7 +1156,9 @@ def _translate_paragraphs(
                 translated = item.text
                 backend = item.provider
                 translations[index] = translated
-                backends[index] = backend or "unknown"
+                backends[index] = (
+                    provider_name_for_identity(backend) if backend else "unknown"
+                )
                 error_codes[index] = item.error_code
                 retry_after_seconds[index] = item.retry_after_seconds
                 if translated.startswith("[TRANSLATION ERROR:"):
@@ -1804,7 +1807,7 @@ def translate():
         "translated": translated,
         "cached": False,
         "elapsed_ms": elapsed_ms,
-        "backend": backend,
+        "backend": provider_name_for_identity(backend),
         "request_id": req_id,
     })
 
@@ -1997,7 +2000,7 @@ def translate_stream():
                     type(e).__name__,
                 )
 
-            yield f"event: done\ndata: {json.dumps({'translated': complete_translation, 'cached': False, 'backend': backend_used, 'elapsed_ms': elapsed_ms, 'request_id': req_id})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'translated': complete_translation, 'cached': False, 'backend': provider_name_for_identity(backend_used), 'elapsed_ms': elapsed_ms, 'request_id': req_id})}\n\n"
         except WorkBudgetExceeded as exc:
             elapsed_ms = int((time.monotonic() - start) * 1000)
             _record_metric(elapsed_ms, hits=0, misses=1, error=True)

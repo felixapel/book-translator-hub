@@ -321,6 +321,24 @@ def _provider_spec(name: str, custom_endpoint: str = "") -> ProviderSpec:
     raise ValueError(f"Unknown LLM provider: {name}")
 
 
+def _cache_identity(namespace: str, model: str) -> str:
+    """Exact cache identity binding one namespace to one model.
+
+    A plain namespace cannot name the serving model when the primary and
+    fallback share a namespace with distinct models, so every cache scope
+    now carries this versioned identity instead. Rows written under plain
+    namespaces are preserved on disk but are never probed again: without
+    the model binding they are ambiguous.
+    """
+    digest = hashlib.sha256(model.encode("utf-8")).hexdigest()[:20]
+    return f"{namespace}#{digest}"
+
+
+def cache_identity_for(namespace: str, model: str) -> str:
+    """Return the versioned cache identity for one namespace/model pair."""
+    return _cache_identity(namespace, model)
+
+
 class _Provider:
     """Resolved configuration for one translation backend."""
     __slots__ = ("spec", "model", "api_key")
@@ -356,6 +374,10 @@ class _Provider:
     @property
     def cache_namespace(self) -> str:
         return self.spec.cache_namespace
+
+    @property
+    def cache_identity(self) -> str:
+        return _cache_identity(self.spec.cache_namespace, self.model)
 
 
 def _provider_from_config(
@@ -541,10 +563,7 @@ def _get_fallback() -> Optional[_Provider]:
                 custom_api_key=LLM_FALLBACK_CUSTOM_API_KEY,
             )
             primary = _get_primary()
-            if (
-                primary.cache_namespace == _fallback_provider.cache_namespace
-                and primary.model == _fallback_provider.model
-            ):
+            if primary.cache_identity == _fallback_provider.cache_identity:
                 raise ValueError("primary and fallback providers must be distinct")
             log.info("Fallback provider configured: %s (%s)", LLM_FALLBACK_PROVIDER, model)
         else:
@@ -1415,7 +1434,7 @@ def _complete(user_content: str, system_prompt: str, max_retries: int = 2,
         try:
             out = _call_provider(
                 p, user_content, system_prompt, max_retries, timeout, max_tokens, budget)
-            return out, p.cache_namespace
+            return out, p.cache_identity
         except WorkBudgetExceeded:
             raise
         except _ProviderCallError as e:
@@ -1449,21 +1468,40 @@ def _complete(user_content: str, system_prompt: str, max_retries: int = 2,
 
 
 def model_for_provider(provider_name: str) -> str:
-    """The model that actually produced a translation, given the provider name
-    reported by translate_text/translate_batch.
+    """The model that actually produced a translation, given the cache
+    identity reported by translate_text/translate_batch.
 
     Cache keys are scoped by model (B4). A translation served by the FALLBACK
     provider must be cached under the fallback's model — caching it under the
     primary model would be exactly the cross-provider poisoning B4 eliminates,
-    just via the fallback path.
+    just via the fallback path. The versioned identity binds namespace and
+    model, so a same-namespace fallback model resolves exactly. A legacy
+    plain namespace still resolves for distinct providers; an ambiguous
+    plain namespace defaults to the primary model (legacy callers only —
+    cache lookups and writes always use identities).
     """
     primary = _get_primary()
-    if provider_name == primary.cache_namespace:
-        return primary.model
     fallback = _get_fallback()
-    if fallback is not None and provider_name == fallback.cache_namespace:
-        return fallback.model
+    for provider in (primary, fallback):
+        if provider is not None and provider_name == provider.cache_identity:
+            return provider.model
+    for provider in (primary, fallback):
+        if provider is not None and provider_name == provider.cache_namespace:
+            return provider.model
     return primary.model
+
+
+def provider_name_for_identity(value: str) -> str:
+    """Plain provider namespace for a cache identity (public attribution).
+
+    Unknown values (legacy plain namespaces from older callers) pass
+    through unchanged.
+    """
+    fallback = _get_fallback()
+    for provider in (_get_primary(), fallback):
+        if provider is not None and value == provider.cache_identity:
+            return provider.cache_namespace
+    return value
 
 
 def cache_lookup_backends(
@@ -1471,7 +1509,7 @@ def cache_lookup_backends(
 ) -> list[tuple[str, str]]:
     """Provider/model cache identities allowed by this request's policy."""
     return [
-        (provider.cache_namespace, provider.model)
+        (provider.cache_identity, provider.model)
         for provider in _eligible_providers(
             allow_cloud_fallback=allow_cloud_fallback)
     ]
@@ -1611,7 +1649,7 @@ def translate_text(
     allow_cloud_fallback: bool = False,
     glossary: list[GlossaryTerm] | tuple[GlossaryTerm, ...] | None = None,
 ) -> tuple[str, str]:
-    """Translate a single text. Returns (translated_text, provider_name)."""
+    """Translate a single text. Returns (translated_text, cache_identity)."""
     resolved_timeout = BT_TIMEOUT if timeout is None else timeout
     _validate_operation_namespace(operation_namespace)
     if budget is not None:
@@ -1871,7 +1909,7 @@ def translate_text_stream(
                     p.name, type(e).__name__,
                 )
                 break
-            yield translated, p.cache_namespace
+            yield translated, p.cache_identity
             return
 
         attempt_recorded = False
@@ -1900,7 +1938,7 @@ def translate_text_stream(
                         delta = "".join(leading_whitespace) + delta
                         leading_whitespace.clear()
                     yielded_any = True
-                    yield delta, p.cache_namespace
+                    yield delta, p.cache_identity
                 if not yielded_any:
                     raise ValueError("provider stream produced no translation")
             finally:

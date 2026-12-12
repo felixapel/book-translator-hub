@@ -415,7 +415,11 @@ class ProviderConfigurationTests(unittest.TestCase):
                 "private text", "system", max_retries=1, budget=_budget()
             )
 
-        self.assertEqual((translated, backend), ("local result", "local"))
+        self.assertEqual(
+            (translated, backend),
+            ("local result",
+             translator.cache_identity_for("local", "gemma4-12b")),
+        )
         self.assertEqual(calls, [translator.PROVIDER_ENDPOINTS["local"][0]])
 
     def test_custom_dns_private_answer_is_terminal_without_fallback(self):
@@ -548,7 +552,11 @@ class ProviderConfigurationTests(unittest.TestCase):
                 "private text", "system", budget=_budget()
             )
 
-        self.assertEqual((translated, backend), ("translated", "local"))
+        self.assertEqual(
+            (translated, backend),
+            ("translated",
+             translator.cache_identity_for("local", "gemma4-12b")),
+        )
         self.assertEqual(calls, ["gemini", "local"])
 
     def test_provider_policy_exposes_only_locality(self):
