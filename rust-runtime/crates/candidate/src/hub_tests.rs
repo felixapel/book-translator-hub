@@ -644,6 +644,44 @@ fn a_child_that_ignores_its_stop_signal_is_killed_after_the_grace_period() {
     assert!(!alive(&dir, "api-cwa"));
 }
 
+/// H12: every child is signalled together, so the stop grace is one
+/// overall budget for the whole stop, not a per-child allowance that
+/// stacks past the outer (docker) budget.
+#[test]
+fn stop_grace_is_one_overall_budget_not_per_child() {
+    let dir = TempDir::new();
+    let root = dir.path().display();
+    let stubborn = |name: &str| {
+        shell_spec(
+            name,
+            &format!("trap '' TERM; echo $$ > {root}/{name}.pid; while :; do sleep 0.05; done"),
+        )
+    };
+    let specs = [stubborn("api-cwa"), stubborn("api-kavita")];
+    let timing = Timing {
+        poll: Duration::from_millis(20),
+        stop_grace: Duration::from_millis(500),
+    };
+    let started = Instant::now();
+    let returncode = block_on(supervise(&specs, timing, async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }))
+    .unwrap();
+    assert_eq!(returncode, 0);
+    // 200 ms to the shutdown request, then one shared 500 ms grace:
+    // about 700 ms in total, never the 200 + 2 x 500 ms of per-child
+    // stacking.
+    assert!(started.elapsed() >= Duration::from_millis(650));
+    assert!(
+        started.elapsed() < Duration::from_millis(950),
+        "two stubborn children must share one {}ms grace, took {:?}",
+        500,
+        started.elapsed()
+    );
+    assert!(!alive(&dir, "api-cwa"));
+    assert!(!alive(&dir, "api-kavita"));
+}
+
 #[test]
 fn a_failed_spawn_stops_the_children_already_started() {
     let dir = TempDir::new();

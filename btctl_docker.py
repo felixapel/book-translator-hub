@@ -1024,7 +1024,9 @@ class DockerCLI:
             timeout=300,
         )
 
-    def compose_down(self, document: Path, project: str) -> None:
+    def compose_down(
+        self, document: Path, project: str, timeout_seconds: int = 20
+    ) -> None:
         self._run(
             [
                 "compose",
@@ -1034,9 +1036,9 @@ class DockerCLI:
                 str(document),
                 "down",
                 "--timeout",
-                "20",
+                str(timeout_seconds),
             ],
-            timeout=120,
+            timeout=max(120, timeout_seconds + 30),
         )
 
     def wait_healthy(self, names: list[str], timeout_seconds: int) -> None:
@@ -1171,8 +1173,11 @@ class DockerCLI:
     def start_container(self, name: str) -> None:
         self._run(["start", name], timeout=60)
 
-    def stop_container(self, name: str) -> None:
-        self._run(["stop", "--time", "30", name], timeout=60)
+    def stop_container(self, name: str, timeout_seconds: int = 30) -> None:
+        self._run(
+            ["stop", "--time", str(timeout_seconds), name],
+            timeout=timeout_seconds + 30,
+        )
 
     def remove_container(self, name: str) -> None:
         self._run(["rm", "--force", name], timeout=60)

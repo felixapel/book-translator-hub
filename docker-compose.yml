@@ -76,6 +76,10 @@ services:
     mem_limit: 1g
     cpus: 2.0
     restart: unless-stopped
+    # Above the entrypoint's bounded stop budget (gunicorn graceful
+    # drain 180s < supervisor budget 210s at the 90s request deadline
+    # above). Raise together with BT_REQUEST_DEADLINE_SECONDS.
+    stop_grace_period: 300s
     networks:
       cwa-net:
       translator-net:

@@ -515,7 +515,7 @@ class HubBtctlTests(unittest.TestCase):
             def probe_sqlite(self, _container, _path):
                 self.calls.append("sqlite")
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
                 self.calls.append("down")
                 self.hub = None
 
@@ -717,7 +717,7 @@ class HubBtctlTests(unittest.TestCase):
                     key.chmod(0o600)
                 raise RuntimeError("synthetic start failure")
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
                 if self.failure == "compose":
                     raise RuntimeError("synthetic cleanup failure")
 
@@ -796,7 +796,7 @@ class HubBtctlTests(unittest.TestCase):
                     key.write_bytes(b"x" * 32)
                     key.chmod(0o600)
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
                 self.hub = None
 
             def remove_data_credential(self, _image, path, filename):
@@ -924,6 +924,8 @@ class HubBtctlTests(unittest.TestCase):
                 self.assertIsNone(container)
                 docker.start_container.assert_not_called()
                 docker.remove_container.assert_called_once_with(config.install_name)
+                # Cleanup stops gracefully (nested hub budget) before removal.
+                docker.stop_container.assert_called_once_with(config.install_name, 240)
                 installed = installer.install(config, plan, root)
             self.assertEqual(installed.status, "installed")
             self.assertEqual(docker.create_hub_container.call_count, 2)
@@ -2008,6 +2010,67 @@ class HubBtctlTests(unittest.TestCase):
                     (Path(config.data_dir) / reader / "keep.marker").is_file()
                 )
                 self.assertTrue(removed.resources[f"session_key_{reader}"]["removed"])
+
+    def test_non_compose_hub_uninstall_stops_before_forced_removal(self):
+        # H12: the direct (non-Compose) removal path must gracefully stop
+        # the hub container with the nested docker budget before the
+        # forced removal, never SIGKILL-first via `rm --force`.
+        class Docker:
+            def __init__(self):
+                self.calls = []
+                self.container = {"Id": "hub-id"}
+
+            def inspect_container(self, _name):
+                return self.container
+
+            def stop_container(self, name, timeout_seconds=30):
+                self.calls.append(("stop", name, timeout_seconds))
+
+            def remove_container(self, name):
+                self.calls.append(("remove", name))
+                self.container = None
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
+
+            def remove_hub_data_credentials(self, _image, path, readers):
+                self.calls.append(("remove_credentials", tuple(readers)))
+                for reader in readers:
+                    key = Path(path) / reader / "reader_session_key"
+                    if key.exists():
+                        key.unlink()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = {**hub_values(root), "BT_INSTALL_PROFILE": "unraid"}
+            config = HubInstallConfig.from_mapping(values, IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="81234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            HubStateStore(Path(config.state_dir)).save(state)
+            for reader in ("cwa", "kavita"):
+                data = Path(config.data_dir) / reader
+                data.mkdir(parents=True)
+                (data / "reader_session_key").write_bytes(b"k" * 32)
+                (data / "reader_session_key").chmod(0o600)
+            docker = Docker()
+
+            with mock.patch.object(
+                HubInstaller, "_verify_hub", return_value={"Id": "hub-id"}
+            ):
+                removed = HubUninstaller(docker).uninstall(config, plan)
+
+            self.assertEqual(removed.status, "uninstalled")
+            operations = [call[0] for call in docker.calls]
+            self.assertIn("stop", operations)
+            self.assertIn("remove", operations)
+            self.assertLess(operations.index("stop"), operations.index("remove"))
+            stop_call = next(call for call in docker.calls if call[0] == "stop")
+            self.assertEqual(stop_call[1], config.install_name)
+            self.assertEqual(stop_call[2], 240)
 
     def test_hub_uninstall_retries_partial_key_removal_and_state_write_failure(self):
         # A crash after unlinking one key, or after unlinking both but before

@@ -319,4 +319,62 @@ mod tests {
             7
         );
     }
+
+    /// H12: a deliberate shutdown drains and closes cleanly enough that
+    /// a fresh worker on the same root reads the persisted value back
+    /// (the DB-restart half of a busy-shutdown cycle).
+    #[tokio::test]
+    async fn shutdown_then_restart_reads_the_persisted_value() {
+        let root = std::env::temp_dir().join(format!("bth-m2-restart-{}", uuid::Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let worker = StorageWorker::start(root.clone(), StoreOptions::default())
+            .await
+            .unwrap();
+        let fixture_scope = scope();
+        worker
+            .handle()
+            .call(move |store| {
+                store.put_many(
+                    &[CacheEntry {
+                        text: "fixture",
+                        source: "English",
+                        target: "Spanish",
+                        translation: "texto",
+                        scope: &fixture_scope,
+                    }],
+                    OffsetDateTime::now_utc(),
+                )
+            })
+            .await
+            .unwrap();
+        worker.shutdown().await.unwrap();
+
+        let restarted = StorageWorker::start(root, StoreOptions::default())
+            .await
+            .unwrap();
+        let scope = scope();
+        let hit = restarted
+            .handle()
+            .call(move |store| {
+                store.get(
+                    "fixture",
+                    "English",
+                    "Spanish",
+                    &scope,
+                    false,
+                    OffsetDateTime::now_utc(),
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(hit.as_deref(), Some("texto"));
+        restarted.shutdown().await.unwrap();
+    }
 }

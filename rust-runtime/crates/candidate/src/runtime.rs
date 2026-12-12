@@ -42,7 +42,20 @@ use tower::ServiceExt;
 
 const CONNECTIONS: usize = 1000;
 const BACKLOG: i32 = 2048;
-const DRAIN: Duration = Duration::from_secs(30);
+
+/// The supervisor watchdog: `max(120, ceil(deadline + 30))` (the
+/// entrypoint's `--timeout` / hub `_worker_timeout` rule).
+fn watchdog_budget(request_deadline: f64) -> Duration {
+    Duration::from_secs_f64((request_deadline + 30.0).ceil().max(120.0))
+}
+
+/// Graceful drain for admitted work on shutdown: the watchdog budget
+/// plus the 60 s stream-total allowance, so a busy worker drains its
+/// longest admitted request instead of being cut at a fixed 30 s.
+fn worker_drain_budget(request_deadline: f64) -> Duration {
+    watchdog_budget(request_deadline) + Duration::from_secs(60)
+}
+
 const RESTART_DELAY: Duration = Duration::from_millis(250);
 const RAPID_FAILURE_WINDOW: Duration = Duration::from_secs(30);
 
@@ -185,6 +198,7 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
         return Err(io::Error::other("candidate supervisor unavailable"));
     }
     let listener = BoundedListener::bind(config.listen, config.production)?;
+    let drain = worker_drain_budget(config.policy.request_deadline);
     let mut storage = None;
     let app = if let Some(policy) = config.m2 {
         let worker = StorageWorker::start(config.data_root.clone(), policy.store)
@@ -230,27 +244,41 @@ pub async fn run_worker(config: CandidateConfig, parent: Pid) -> io::Result<()> 
     println!("READY {}", config.listen.port());
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let result = loop {
+    let mut result = loop {
         tokio::select! {
             result = &mut server => break result,
             _ = stop.recv() => {
                 let _ = tx.send(());
-                break timeout(DRAIN, &mut server).await
-                    .map_err(|_|io::Error::other("candidate graceful drain expired"))?;
+                break match timeout(drain, &mut server).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        eprintln!(
+                            "candidate event=graceful_drain_expired budget_secs={}",
+                            drain.as_secs()
+                        );
+                        Err(io::Error::other("candidate graceful drain expired"))
+                    }
+                };
             },
             _ = heartbeat.tick() => println!("HEARTBEAT"),
         }
     };
     if let Some(worker) = storage {
-        worker
-            .shutdown()
-            .await
-            .map_err(|_| io::Error::other("candidate storage shutdown failed"))?;
+        // Storage drains even when the HTTP drain expired: accepted DB
+        // work must not be abandoned by the forced path. Its own
+        // bounded shutdown budget applies inside StorageWorker.
+        let storage_result = worker.shutdown().await;
+        if result.is_ok() {
+            result =
+                storage_result.map_err(|_| io::Error::other("candidate storage shutdown failed"));
+        } else if storage_result.is_err() {
+            eprintln!("candidate event=storage_shutdown_failed_after_drain_expiry");
+        }
     }
     result
 }
 
-async fn stop_child(child: &mut Child) -> io::Result<()> {
+async fn stop_child(child: &mut Child, drain: Duration) -> io::Result<()> {
     if let Some(pid) = child
         .id()
         .and_then(|id| i32::try_from(id).ok())
@@ -259,7 +287,10 @@ async fn stop_child(child: &mut Child) -> io::Result<()> {
         // Only the Child handle spawned below can reach this function.
         let _ = kill_process(pid, Signal::TERM);
     }
-    match timeout(DRAIN + Duration::from_secs(1), child.wait()).await {
+    // The worker drains within `drain`; allow a reap margin past it
+    // before the explicit, logged forced kill.
+    let budget = drain + Duration::from_secs(10);
+    match timeout(budget, child.wait()).await {
         Ok(result) => {
             if result?.success() {
                 Ok(())
@@ -268,7 +299,17 @@ async fn stop_child(child: &mut Child) -> io::Result<()> {
             }
         }
         Err(_) => {
-            child.kill().await?;
+            eprintln!(
+                "candidate event=forced_kill budget_secs={}",
+                budget.as_secs()
+            );
+            let _ = child.start_kill();
+            if timeout(Duration::from_secs(10), child.wait())
+                .await
+                .is_err()
+            {
+                eprintln!("candidate event=forced_kill_timeout");
+            }
             Err(io::Error::other("candidate worker exceeded graceful drain"))
         }
     }
@@ -305,9 +346,8 @@ pub async fn supervise(
         None
     };
     let mut stop = StopSignals::new()?;
-    let watchdog = worker_timeout.unwrap_or_else(|| {
-        Duration::from_secs_f64((config.policy.request_deadline + 30.0).ceil().max(120.0))
-    });
+    let watchdog =
+        worker_timeout.unwrap_or_else(|| watchdog_budget(config.policy.request_deadline));
     let mut rapid_failures = 0u8;
     let child_env = worker_environment(&env);
     loop {
@@ -368,7 +408,13 @@ pub async fn supervise(
             }
         };
         let (last_code, last_signal) = match outcome {
-            WorkerExit::Stop => return stop_child(&mut child).await,
+            WorkerExit::Stop => {
+                return stop_child(
+                    &mut child,
+                    worker_drain_budget(config.policy.request_deadline),
+                )
+                .await;
+            }
             WorkerExit::Watchdog(was_ready) => {
                 child.kill().await?;
                 // Reap the killed worker so the diag line reports how it died.
@@ -574,6 +620,29 @@ async fn serve_http(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod shutdown_budget_tests {
+    use super::*;
+
+    /// H12 nesting: the worker's graceful drain must outlive both the
+    /// supervisor watchdog budget and the longest admitted stream
+    /// (request deadline + 60 s drain allowance).
+    #[test]
+    fn worker_drain_nests_above_watchdog_and_stream_total() {
+        for deadline in [1.0, 90.0, 600.0] {
+            let watchdog = watchdog_budget(deadline);
+            let drain = worker_drain_budget(deadline);
+            assert!(drain > watchdog, "deadline {deadline}");
+            assert!(
+                drain.as_secs_f64() > deadline + 60.0,
+                "deadline {deadline}: drain {drain:?} must cover the stream total"
+            );
+        }
+        assert_eq!(watchdog_budget(90.0), Duration::from_secs(120));
+        assert_eq!(worker_drain_budget(90.0), Duration::from_secs(180));
+    }
 }
 
 #[cfg(test)]
