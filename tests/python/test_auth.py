@@ -1492,7 +1492,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
         def first_request():
             client = server.app.test_client()
             first_result["response"] = client.get(
-                "/metrics", environ_base={"REMOTE_ADDR": "198.51.100.12"}
+                "/provider-policy", environ_base={"REMOTE_ADDR": "198.51.100.12"}
             )
 
         thread = threading.Thread(target=first_request)
@@ -1500,7 +1500,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
         try:
             self.assertTrue(entered.wait(1))
             second = self.client.get(
-                "/metrics", environ_base={"REMOTE_ADDR": "198.51.100.12"}
+                "/provider-policy", environ_base={"REMOTE_ADDR": "198.51.100.12"}
             )
             self.assertEqual(second.status_code, 429)
             self.assertEqual(second.get_json()["error"], "rate_limited")
@@ -1522,13 +1522,13 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
                  server, "_resolved_trusted_proxy_addresses", return_value=frozenset({trusted})
              ):
             with server.app.test_request_context(
-                "/metrics",
+                "/provider-policy",
                 headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.7"},
                 environ_base={"REMOTE_ADDR": "172.30.39.3"},
             ):
                 self.assertEqual(server._client_ip(), "198.51.100.7")
             with server.app.test_request_context(
-                "/metrics",
+                "/provider-policy",
                 headers={"X-Forwarded-For": "198.51.100.8"},
                 environ_base={"REMOTE_ADDR": "172.30.39.4"},
             ):
@@ -1557,7 +1557,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
                  return_value=frozenset({trusted_peer}),
              ):
             response = self.client.get(
-                "/metrics",
+                "/provider-policy",
                 headers={
                     "Cookie": "session=secret",
                     "User-Agent": "Regression-Browser/1.0",
@@ -1586,7 +1586,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
              ), \
              mock.patch.object(server, "_TRUSTED_PROXY_NETS", (exact_network,)):
             response = self.client.get(
-                "/metrics",
+                "/provider-policy",
                 headers={
                     "User-Agent": "Regression-Browser/1.0",
                     "X-Forwarded-For": "198.51.100.7",
@@ -1609,7 +1609,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
              mock.patch.object(server, "_TRUSTED_PROXY_NETS", ()), \
              mock.patch.object(server, "BT_TRUST_PROXY", True):
             response = self.client.get(
-                "/metrics",
+                "/provider-policy",
                 headers={"X-Forwarded-For": "203.0.113.99"},
                 environ_base={"REMOTE_ADDR": "198.51.100.55"},
             )
@@ -1628,7 +1628,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
              ), \
              mock.patch.object(server, "_TRUSTED_PROXY_NETS", (broad_network,)):
             response = self.client.get(
-                "/metrics",
+                "/provider-policy",
                 headers={"X-Forwarded-For": "198.51.100.7"},
                 environ_base={"REMOTE_ADDR": "172.30.39.3"},
             )
@@ -1645,7 +1645,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
              mock.patch.object(server, "_TRUSTED_PROXY_NETS", ()), \
              mock.patch.object(server, "BT_TRUST_PROXY", True):
             response = self.client.get(
-                "/metrics",
+                "/provider-policy",
                 headers={"User-Agent": "Direct-Browser/1.0"},
                 environ_base={"REMOTE_ADDR": "198.51.100.55"},
             )
@@ -1680,7 +1680,7 @@ class ServerAuthenticationIntegrationTests(unittest.TestCase):
                     return_value=frozenset({trusted_peer}),
                 ):
                     response = self.client.get(
-                        "/metrics",
+                        "/provider-policy",
                         headers=headers,
                         environ_base={"REMOTE_ADDR": "172.30.39.3"},
                     )

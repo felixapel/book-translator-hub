@@ -29,7 +29,7 @@ import tempfile
 import threading
 import time
 
-from tools.parity.reference import exchange
+from tools.parity.reference import exchange, private_observations
 from tools.parity.source import reference_source
 
 FIXTURE = Path(__file__).resolve().parents[2] / 'tests/parity/fixtures/reference-m3-scenarios.json'
@@ -654,7 +654,7 @@ def _compare(name, expected, actual):
 
 def model_bound_observations(scenario, keys):
     """Project only the cache identity change. Keep the v2.5.3 corpus immutable."""
-    expected = copy.deepcopy(scenario['observations'])
+    expected = private_observations(scenario['observations'])
     for step in expected:
         for row in step.get('rows', []):
             key, model = keys[row[0]]

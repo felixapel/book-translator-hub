@@ -272,6 +272,11 @@ async fn middleware_entry(
         None => next.run(request).await,
     };
     common_headers(&mut response, id, origin, credentials);
+    if !public(&path) {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     state.metrics.http_response(response.status().as_u16());
     if head {
         if !response.headers().contains_key(header::CONTENT_LENGTH)
@@ -298,8 +303,17 @@ async fn middleware_entry(
     }
     crate::diag::log_request(
         id,
-        method_string.as_str(),
-        &path,
+        match method_string.as_str() {
+            "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS" => {
+                method_string.as_str()
+            }
+            _ => "OTHER",
+        },
+        if route_methods(&path).is_some() {
+            &path
+        } else {
+            "<unmatched>"
+        },
         response.status().as_u16(),
         started.elapsed().as_millis(),
     );
@@ -544,7 +558,8 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
             "/provider-policy" | "/health/deep" | "/stats" | "/metrics"
         )
     {
-        if path == "/health/deep"
+        if (path == "/health/deep"
+            || (state.auth.mode.browser() && matches!(path, "/stats" | "/metrics")))
             && let Err(response) = operator_credential(
                 &state,
                 request.headers(),

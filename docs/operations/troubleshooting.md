@@ -434,3 +434,11 @@ reverse proxy compression and script injection attributes:
 3. **Check DevTools Console:** Ensure no error like `unsupported reader version contract`
    is logged.
 
+### Access to service statistics
+
+In shared reader modes, requests to `/stats` and `/metrics` require both
+an authenticated identity and the independent operator credential in
+`X-BT-Token` (the same credential as `/health/deep`). Never distribute
+that credential to reader clients. Use `/provider-policy` for reader
+authentication checks. Token mode uses the configured API token. Explicit
+insecure development mode still gives anonymous access to both endpoints.

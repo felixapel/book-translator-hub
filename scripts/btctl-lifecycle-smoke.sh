@@ -271,8 +271,8 @@ fi
 curl -fsS \
     -H "Cookie: ${KAVITA_SESSION_COOKIE}" \
     -H 'User-Agent: Lifecycle-Smoke-Browser/1.0' \
-    "http://127.0.0.1:${KAVITA_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${KAVITA_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 test -e "$FRESH_DATA/reader_session_key"
 test -e "$KAVITA_DATA/reader_session_key"
 ./btctl uninstall --env "$KAVITA_ENV" --yes --json | python3 -c \

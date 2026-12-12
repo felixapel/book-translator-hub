@@ -128,8 +128,8 @@ KAVITA_PLUGIN_COOKIE="$(awk 'BEGIN{IGNORECASE=1} /^set-cookie:/ {sub(/^[^:]*:[[:
 [[ "$KAVITA_PLUGIN_COOKIE" =~ ^__Host-bt-kavita-session=[A-Za-z0-9_-]{32,128}$ ]]
 curl -sf -H "Cookie: ${KAVITA_PLUGIN_COOKIE}" \
     -H 'User-Agent: Hub-Smoke-Browser/1.0' \
-    "http://127.0.0.1:${KAVITA_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${KAVITA_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 
 docker exec "$HUB_CONTAINER" test -f /app/data/cwa/translations.db
 docker exec "$HUB_CONTAINER" test -f /app/data/kavita/translations.db

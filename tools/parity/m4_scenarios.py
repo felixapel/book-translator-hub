@@ -38,7 +38,7 @@ import threading
 import time
 import uuid
 
-from tools.parity.reference import normalize_json
+from tools.parity.reference import normalize_json, private_observations
 from tools.parity.source import reference_source
 
 FIXTURE = Path(__file__).resolve().parents[2] / 'tests/parity/fixtures/reference-m4-scenarios.json'
@@ -310,7 +310,7 @@ def _glossary(data):
             return []
 
 
-def run_scenario(scenario, engine):
+def run_scenario(scenario, engine, *, candidate=False):
     observations = []
     secrets = {}
     with _authority(scenario.get('rules', [])) as authority:
@@ -325,6 +325,8 @@ def run_scenario(scenario, engine):
             def outcomes(headers=None, source=None):
                 step = {'path': '/metrics', 'headers': headers or scenario.get('operator', [['X-BT-Token', TOKEN]]),
                         'source': source or scenario.get('operator_source', '127.0.0.9')}
+                if candidate and scenario['settings']['BT_AUTH_MODE'] in ('cwa_session', 'reader_session', 'forwarded'):
+                    step['headers'] = [*step['headers'], ['X-BT-Token', TOKEN]]
                 result = call(step)
                 if result['status'] != 200:
                     raise AssertionError(f"{scenario['name']}: metrics unavailable: {result}")
@@ -637,8 +639,11 @@ def main():
             engine = reference_engine
         else:
             def engine(settings, authority_port):
+                if settings.get('BT_AUTH_MODE') == 'forwarded':
+                    settings = {**settings, 'BT_API_TOKEN': TOKEN}
                 return candidate_engine(binary, settings, authority_port)
-        _compare(scenario['name'], scenario['observations'], run_scenario(scenario, engine))
+        expected = private_observations(scenario['observations']) if binary else scenario['observations']
+        _compare(scenario['name'], expected, run_scenario(scenario, engine, candidate=bool(binary)))
         print(f"{scenario['name']}: match")
     print(('candidate' if binary else 'reference') + ' M4 scenarios match the frozen observations')
 

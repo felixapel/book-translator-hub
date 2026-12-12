@@ -1343,9 +1343,13 @@ def after_request_hook(response):
     # Timing (M5)
     elapsed_ms = int((time.monotonic() - getattr(request, "start_time", time.monotonic())) * 1000)
     req_id = getattr(request, "request_id", "unknown")
+    route = request.url_rule.rule if request.url_rule else "<unmatched>"
+    method = request.method if request.method in {"GET", "HEAD", "OPTIONS", "POST", "DELETE", "PUT", "PATCH"} else "OTHER"
+    if route not in ("/ping", "/health", "/ready"):
+        response.headers["Cache-Control"] = "no-store"
     log.info(
         "req=%s method=%s path=%s status=%d elapsed=%dms",
-        req_id, request.method, request.path, response.status_code, elapsed_ms,
+        req_id, method, route, response.status_code, elapsed_ms,
     )
     response.headers["X-Request-ID"] = req_id
 
@@ -1535,9 +1539,8 @@ def get_provider_policy():
     return response
 
 
-@app.route("/health/deep")
-def deep_health():
-    """Operator-only provider probe using normal work and concurrency caps."""
+def _require_operator():
+    """Require the independent operator credential after request authentication."""
     provided_token = request.headers.get("X-BT-Token", "")
     if API_TOKEN:
         authorized = _token_matches(provided_token, API_TOKEN)
@@ -1556,6 +1559,15 @@ def deep_health():
             "request_id": getattr(request, "request_id", None),
         }), 401
 
+    return None
+
+
+@app.route("/health/deep")
+def deep_health():
+    """Operator-only provider probe using normal work and concurrency caps."""
+    rejection = _require_operator()
+    if rejection is not None:
+        return rejection
     try:
         backend_health = check_backend_health(create_work_budget())
     except WorkBudgetExceeded as exc:
@@ -1586,6 +1598,10 @@ def _invalidate_stats_cache() -> None:
 @app.route("/stats")
 def stats():
     """Return cache statistics (snapshot held for a few seconds)."""
+    if AUTHENTICATOR.mode in _COOKIE_BROWSER_AUTH_MODES:
+        rejection = _require_operator()
+        if rejection is not None:
+            return rejection
     now = time.monotonic()
     with _stats_cache_lock:
         payload = _stats_cache["data"]
@@ -1601,6 +1617,10 @@ def stats():
 @app.route("/metrics")
 def metrics():
     """Return fixed-cardinality, content-free request metrics (M5)."""
+    if AUTHENTICATOR.mode in _COOKIE_BROWSER_AUTH_MODES:
+        rejection = _require_operator()
+        if rejection is not None:
+            return rejection
     with _metrics_lock:
         snapshot = copy.deepcopy(_metrics)
     total = snapshot["total_requests"]

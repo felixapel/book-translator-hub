@@ -186,6 +186,9 @@ fn compare_reference(
     if exact_body {
         assert_eq!(body, reference["body"], "{case_id}");
     }
+    // Every non-public response now has a mandatory no-store policy.
+    let mut reference = reference.clone();
+    reference["headers"]["Cache-Control"] = json!("no-store");
     for name in [
         "Content-Type",
         "Content-Disposition",

@@ -269,9 +269,8 @@ class CacheStore:
             mode = parent.stat().st_mode & 0o777
             if mode & 0o077:
                 log.warning(
-                    "Cache directory %s is mode %03o; use a dedicated 0700 "
+                    "Cache directory is mode %03o; use a dedicated 0700 "
                     "directory or set BT_CACHE_HARDEN_EXISTING_DIR=true",
-                    parent,
                     mode,
                 )
 
@@ -372,9 +371,8 @@ class CacheStore:
             self._secure_files()
             self._initialized = True
             log.info(
-                "Translation cache v%d initialized at %s (ttl=%dd cap=%d)",
+                "Translation cache v%d initialized (ttl=%dd cap=%d)",
                 CACHE_SCHEMA_VERSION,
-                self.db_path,
                 self.ttl_days,
                 self.max_entries,
             )

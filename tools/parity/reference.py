@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager
 import argparse
+import copy
 import http.client
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -170,6 +171,15 @@ class Provider(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def private_observations(observations):
+    """Project only the new mandatory no-store policy on M3/M4 protected calls."""
+    result = copy.deepcopy(observations)
+    for step in result:
+        for response in ([step["response"]] if "response" in step else step.get("responses", [])):
+            response["headers"]["Cache-Control"] = "no-store"
+    return result
 
 
 def exchange(port, token, method, path, payload=None, *, origin=False, timing=False,

@@ -207,13 +207,13 @@ curl -sf -c "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
     | grep -q '"authenticated":true'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H 'User-Agent: Wrong-Browser/1.0' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${API_PORT}/metrics")" = "401"
+    "http://127.0.0.1:${API_PORT}/provider-policy")" = "401"
 
 # Exercise the managed opaque-session boundary. Raw CWA credentials may reach
 # only the exact exchange endpoint; ordinary API routes receive only the
@@ -256,13 +256,13 @@ if [[ ! "$PLUGIN_COOKIE" =~ ^__Host-bt-session=[A-Za-z0-9_-]{32,128}$ ]]; then
 fi
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H 'User-Agent: Wrong-Browser/1.0' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -X DELETE \
     -H "Cookie: ${PLUGIN_COOKIE}; session=cwa-cookie-must-not-reach-api" \
     -H "User-Agent: ${BROWSER_UA}" \
@@ -271,7 +271,7 @@ curl -sf -X DELETE \
     | grep -q '"status":"revoked"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 
 # An exact Kavita fixture proves both stock HTML proxying and native bearer
 # exchange. Its account DTO includes unrelated auth-key data; the broker uses
@@ -356,10 +356,10 @@ if [[ ! "$PLUGIN_COOKIE" =~ ^__Host-bt-session=[A-Za-z0-9_-]{32,128}$ ]]; then
 fi
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Authorization: Bearer container-smoke-kavita-access' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 curl -sf -X DELETE \
     -H "Cookie: ${PLUGIN_COOKIE}; .AspNetCore.Cookies=oidc-cookie-must-not-reach-api" \
     -H "User-Agent: ${BROWSER_UA}" \
@@ -368,7 +368,7 @@ curl -sf -X DELETE \
     | grep -q '"status":"revoked"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 
 # Render the managed Authentik/Nginx edge fragment, validate it with the nginx
 # binary shipped in the candidate, and exercise a successful auth subrequest.
@@ -513,22 +513,22 @@ done
 
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'X-authentik-uid: forged-direct-user' \
-    "http://127.0.0.1:${API_PORT}/metrics")" = "401"
+    "http://127.0.0.1:${API_PORT}/provider-policy")" = "401"
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Host: books.example.test' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy")" = "401"
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Host: books.example.test' \
     -H 'Cookie: authentik_session=missing' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy")" = "401"
 curl -sf \
     -H 'Host: books.example.test' \
     -H 'Cookie: authentik_session=valid; browser_only=must-not-reach-api' \
     -H 'X-authentik-uid: forged-browser-user' \
     -H 'X-BT-Subject: forged-alternate-user' \
     -H 'X-BT-Roles: admin' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 
 for container in "$API_CONTAINER" "$PROXY_CONTAINER"; do
     test "$(docker exec "$container" id -u)" = "101"

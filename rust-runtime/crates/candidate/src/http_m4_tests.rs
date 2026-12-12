@@ -733,7 +733,15 @@ async fn an_authority_outage_is_counted_and_never_leaks() {
         "shallow health never asks the authority"
     );
     let good: &[(&str, &[u8])] = &[("cookie", b"session=good"), ("user-agent", b"agent")];
-    let reply = h.send("GET", "/metrics", good, None, "198.51.100.13").await;
+    let reply = h
+        .send(
+            "GET",
+            "/metrics",
+            &with(good, ("x-bt-token", SECRET.as_bytes())),
+            None,
+            "198.51.100.13",
+        )
+        .await;
     assert_eq!(reply.0, StatusCode::OK, "{}", reply.2);
     let snapshot = body_json(&reply);
     assert_eq!(snapshot["http_responses"]["5xx"], 1);
@@ -912,7 +920,15 @@ async fn cookie_modes_need_the_exact_public_origin_for_unsafe_methods() {
     // Safe methods need no Origin.
     assert_eq!(h.get(BOOK, cookie).await.0, StatusCode::OK);
     let snapshot = {
-        let reply = h.send("GET", "/metrics", cookie, None, "127.0.0.1").await;
+        let reply = h
+            .send(
+                "GET",
+                "/metrics",
+                &with(cookie, ("x-bt-token", SECRET.as_bytes())),
+                None,
+                "127.0.0.1",
+            )
+            .await;
         body_json(&reply)
     };
     assert_eq!(snapshot["outcomes"]["csrf_rejected"], 7);
@@ -1247,5 +1263,34 @@ async fn request_logging_preserves_auth_rejections() {
     assert_rejection(&limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     assert_eq!(body_json(&limited)["scope"], "auth_admission");
     assert!(header(&limited, "retry-after").is_some());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn shared_readers_cannot_read_operator_snapshots() {
+    let h = Harness::start(&[
+        ("BT_AUTH_MODE", "forwarded"),
+        ("BT_IDENTITY_TRUSTED_PROXIES", "127.0.0.1"),
+        ("BT_API_TOKEN", SECRET),
+    ])
+    .await;
+    for path in ["/stats", "/metrics"] {
+        for user in ["tenant-a", "tenant-b"] {
+            let denied = h.get(path, &[("x-bt-subject", user.as_bytes())]).await;
+            assert_eq!(denied.0, StatusCode::UNAUTHORIZED);
+            assert_eq!(denied.1["cache-control"], "no-store");
+        }
+        let allowed = h
+            .get(
+                path,
+                &[
+                    ("x-bt-subject", b"staff"),
+                    ("x-bt-token", SECRET.as_bytes()),
+                ],
+            )
+            .await;
+        assert_eq!(allowed.0, StatusCode::OK);
+        assert_eq!(allowed.1["cache-control"], "no-store");
+    }
     h.finish().await;
 }

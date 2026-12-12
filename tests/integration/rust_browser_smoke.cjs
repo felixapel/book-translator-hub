@@ -41,15 +41,22 @@ async function assertProofProperties(page, context) {
     return cookie;
 }
 
-async function assertAuthenticatedMetrics(page) {
+async function assertReaderAccess(page) {
     const result = await page.evaluate(async () => {
-        const response = await fetch('/bt-api/metrics', {
+        const response = await fetch('/bt-api/provider-policy', {
             credentials: 'same-origin', cache: 'no-store',
         });
         return { status: response.status, body: await response.json() };
     });
     expect(result.status).toBe(200);
-    expect(result.body).toHaveProperty('total_requests');
+    expect(result.body).toHaveProperty('generation');
+    for (const route of ['metrics', 'stats']) {
+        const denied = await page.evaluate(async path => {
+            const response = await fetch('/bt-api/' + path, { credentials: 'same-origin' });
+            return [response.status, response.headers.get('cache-control')];
+        }, route);
+        expect(denied).toEqual([401, 'no-store']);
+    }
 }
 
 async function main() {
@@ -130,7 +137,7 @@ async function main() {
         expect(native && native.httpOnly).toBe(true);
         // APIRequest shares the browser context's cookie jar but bypasses the
         // page, so the intentional 401 does not pollute the page-error gate.
-        const anonymous = await context.request.get(origin + '/bt-api/metrics');
+        const anonymous = await context.request.get(origin + '/bt-api/provider-policy');
         expect(anonymous.status()).toBe(401);
 
         // The retained Rust proxy injects loader.js on the reader route; the
@@ -142,7 +149,7 @@ async function main() {
         await expect(bar).toHaveAttribute('data-mode', 'off');
         expect(exchanges).toEqual([200]);
         const first = await assertProofProperties(page, context);
-        await assertAuthenticatedMetrics(page);
+        await assertReaderAccess(page);
 
         // Clear only the plugin proof; the native login is retained. Reload
         // must exchange a different HttpOnly proof and leave translation OFF.
@@ -154,7 +161,7 @@ async function main() {
         expect(exchanges).toEqual([200, 200]);
         const fresh = await assertProofProperties(page, context);
         expect(fresh.value).not.toBe(first.value);
-        await assertAuthenticatedMetrics(page);
+        await assertReaderAccess(page);
 
         expect(errors).toEqual([]);
         await page.screenshot({ path: path.join(artifacts, 'rust-reader.png') });
