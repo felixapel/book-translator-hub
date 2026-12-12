@@ -520,6 +520,15 @@ async function assertStalePolicyIsRefetchedWithoutTranslationReplay() {
     assert(staleDom.window.document.querySelector(
         '[data-provider-policy="cloud-active"]'),
     'A stale reader must refetch and render the new remote-primary warning');
+    const approval = staleDom.window.document.querySelector('[data-action="approve-remote"]');
+    assert(approval, 'A change to a remote primary needs a new, explicit decision');
+    staleDom.window.document.querySelector('#bt-status').click();
+    await wait(60);
+    assert.strictEqual(translationCalls, 1, 'Retry cannot consent to a changed remote primary');
+    approval.click();
+    const until = Date.now() + 2000;
+    while (translationCalls < 2 && Date.now() < until) await wait(20);
+    assert.strictEqual(translationCalls, 2, 'The changed primary can run after explicit approval');
     staleDom.window.close();
 }
 

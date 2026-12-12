@@ -59,6 +59,7 @@ PROVIDER_ENVIRONMENT = frozenset(
         "LLM_FALLBACK_CUSTOM_ENDPOINT",
         "LLM_FALLBACK_CUSTOM_API_KEY",
         "BT_LOCAL_URL",
+        "BT_LOCAL_ALLOWED_IPV6",
     }
 )
 _RAW_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")

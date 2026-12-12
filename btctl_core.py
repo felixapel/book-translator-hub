@@ -120,6 +120,23 @@ class ConfigError(ValueError):
     """An installation value is ambiguous, unsafe, or incomplete."""
 
 
+def local_allowed_ipv6(value: str) -> str:
+    """Optional exact global-unicast LAN address, never a subnet or tunnel."""
+    if value == "":
+        return ""
+    if isinstance(value, str) and "%" not in value:
+        try:
+            ip = ipaddress.IPv6Address(value)
+        except ValueError:
+            pass
+        else:
+            if (ip in ipaddress.IPv6Network("2000::/3")
+                    and ip not in ipaddress.IPv6Network("2002::/16")
+                    and ip not in ipaddress.IPv6Network("2001::/32")):
+                return str(ip)
+    raise ConfigError("BT_LOCAL_ALLOWED_IPV6 must be one global IPv6 LAN address")
+
+
 def _fsync_directory(path: Path) -> None:
     """Flush one real directory without following its final path component."""
     if os.name == "nt":
@@ -801,6 +818,7 @@ class InstallConfig:
     llm_fallback_api_key: str = field(repr=False)
     llm_fallback_custom_endpoint: str
     llm_fallback_custom_api_key: str = field(repr=False)
+    local_allowed_ipv6: str = ""
     edge_trusted_proxies: tuple[str, ...] = ()
     # Operator-side runtime engine. Never read from the environment file:
     # ADR-026 stable selection derives it from the validated release
@@ -1044,6 +1062,7 @@ class InstallConfig:
         llm_model = _clean_value(values.get("LLM_MODEL", ""), "LLM_MODEL")
         if not _TOKEN_RE.fullmatch(llm_model):
             raise ConfigError("LLM_MODEL contains unsupported characters")
+        allowed_ipv6 = local_allowed_ipv6(values.get("BT_LOCAL_ALLOWED_IPV6", ""))
         local_url = _clean_value(
             values.get("BT_LOCAL_URL", ""), "BT_LOCAL_URL", allow_empty=True
         )
@@ -1111,6 +1130,8 @@ class InstallConfig:
                 raise ConfigError(
                     "BT_LOCAL_URL must target the exact /v1/chat/completions endpoint"
                 )
+        elif allowed_ipv6:
+            raise ConfigError("BT_LOCAL_ALLOWED_IPV6 requires a local primary or fallback")
         elif local_url:
             raise ConfigError("BT_LOCAL_URL requires a local primary or fallback")
 
@@ -1245,6 +1266,7 @@ class InstallConfig:
             llm_provider=llm_provider,
             llm_model=llm_model,
             local_url=local_url,
+            local_allowed_ipv6=allowed_ipv6,
             llm_api_key=llm_api_key,
             llm_custom_endpoint=llm_custom_endpoint,
             llm_custom_api_key=llm_custom_api_key,
@@ -1310,6 +1332,8 @@ class InstallConfig:
             "BT_BATCH_MAX_TOKENS": str(self.batch_max_tokens),
             "BT_MAX_BATCH_PARAGRAPHS": str(self.max_batch_paragraphs),
         }
+        if self.local_allowed_ipv6:
+            values["BT_LOCAL_ALLOWED_IPV6"] = self.local_allowed_ipv6
         if self.install_profile == "compose-existing":
             values["BT_CACHE_OPERATOR_GROUP_ACCESS"] = "true"
         if self.uses_reader_session:
@@ -1421,6 +1445,8 @@ class InstallConfig:
                     ),
                 }
             )
+        if self.local_allowed_ipv6:
+            common["local_allowed_ipv6"] = self.local_allowed_ipv6
         if self.reader_image_id:
             common["reader_image_id"] = self.reader_image_id
         if self.edge_trusted_proxies:

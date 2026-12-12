@@ -223,6 +223,10 @@
     // Fetched from the authenticated API. Until this is known, translation is
     // fail-closed so book text cannot leave the browser without an honest UI.
     let providerPolicyState = null;
+    // Keep the last verified locality through failed refreshes. A session
+    // refresh must never turn a local request into a remote one implicitly.
+    let lastPrimaryLocality = null;
+    let remoteApprovalRequired = false;
     let providerPolicyPromise = null;
     // Honest chapter progress: `chapterDone` counts paragraphs actually
     // processed this session (visible AND prefetch), `inflightCount` the ones
@@ -576,6 +580,8 @@
             retryPage: 'Retry current page', debug: 'Debug',
             cloudFallback: 'Allow cloud fallback',
             cloudPrivacy: 'Sends book text to the configured remote provider. This choice is not saved and applies only to the current book session in this tab.',
+            remoteReview: 'Cloud provider changed. Review in Settings.',
+            approveRemote: 'Allow sending book text to the new cloud provider',
             cloudActive: 'Cloud translation is active: book text is sent to the configured remote primary provider.',
             cloudSecondary: 'Allow secondary remote fallback',
             cloudSecondaryPrivacy: 'The primary provider is already remote. This additionally permits the configured remote fallback for the current book session.',
@@ -608,6 +614,8 @@
             retryPage: 'Reintentar página actual', debug: 'Depuración',
             cloudFallback: 'Permitir fallback cloud',
             cloudPrivacy: 'Envía texto del libro al proveedor remoto configurado. Esta elección no se guarda y solo se aplica a la sesión de lectura actual del libro en esta pestaña.',
+            remoteReview: 'El proveedor ha cambiado. Revisa los ajustes.',
+            approveRemote: 'Permitir enviar el texto al nuevo proveedor en la nube',
             cloudActive: 'La traducción cloud está activa: el texto se envía al proveedor primario remoto configurado.',
             cloudSecondary: 'Permitir fallback remoto secundario',
             cloudSecondaryPrivacy: 'El proveedor primario ya es remoto. Esto también permite el fallback remoto configurado durante la sesión de lectura actual del libro.',
@@ -640,6 +648,8 @@
             retryPage: 'Réessayer la page actuelle', debug: 'Débogage',
             cloudFallback: 'Autoriser le fallback cloud',
             cloudPrivacy: 'Envoie le texte du livre au fournisseur distant configuré. Ce choix n’est pas enregistré et s’applique uniquement à la session de lecture actuelle de ce livre dans cet onglet.',
+            remoteReview: 'Fournisseur modifié. Consultez les paramètres.',
+            approveRemote: 'Autoriser l’envoi du texte au nouveau fournisseur cloud',
             cloudActive: 'Traduction cloud active : le texte du livre est envoyé au fournisseur distant principal configuré.',
             cloudSecondary: 'Autoriser le fallback distant secondaire',
             cloudSecondaryPrivacy: 'Le fournisseur principal est déjà distant. Cela autorise aussi le fallback distant configuré pour la session de lecture actuelle de ce livre.',
@@ -672,6 +682,8 @@
             retryPage: 'Aktuelle Seite erneut versuchen', debug: 'Debug',
             cloudFallback: 'Cloud-Fallback erlauben',
             cloudPrivacy: 'Sendet Buchtext an den konfigurierten Remote-Anbieter. Diese Auswahl wird nicht gespeichert und gilt nur für die aktuelle Lesesitzung dieses Buches in diesem Tab.',
+            remoteReview: 'Anbieter geändert. Einstellungen prüfen.',
+            approveRemote: 'Buchtext an den neuen Cloud-Anbieter senden',
             cloudActive: 'Cloud-Übersetzung ist aktiv: Buchtext wird an den konfigurierten primären Remote-Anbieter gesendet.',
             cloudSecondary: 'Sekundären Remote-Fallback erlauben',
             cloudSecondaryPrivacy: 'Der primäre Anbieter ist bereits remote. Dies erlaubt zusätzlich den konfigurierten Remote-Fallback für die aktuelle Lesesitzung dieses Buches.',
@@ -704,6 +716,8 @@
             retryPage: 'Repetir página atual', debug: 'Depuração',
             cloudFallback: 'Permitir fallback cloud',
             cloudPrivacy: 'Envia o texto do livro ao provedor remoto configurado. Esta escolha não é salva e aplica-se apenas à sessão de leitura atual deste livro nesta aba.',
+            remoteReview: 'Provedor alterado. Verifique as configurações.',
+            approveRemote: 'Permitir enviar o texto ao novo provedor na nuvem',
             cloudActive: 'Tradução cloud ativa: o texto do livro é enviado ao provedor remoto principal configurado.',
             cloudSecondary: 'Permitir fallback remoto secundário',
             cloudSecondaryPrivacy: 'O provedor principal já é remoto. Isto também permite o fallback remoto configurado durante a sessão de leitura atual deste livro.',
@@ -1338,7 +1352,10 @@
         let privacyControls = '';
         if (providerPolicyState && providerPolicyState.primary === 'remote') {
             privacyControls +=
-                `<div class="bt-menu-note bt-menu-warning" data-provider-policy="cloud-active">${t.cloudActive || strings.en.cloudActive}</div>`;
+                `<div class="bt-menu-note bt-menu-warning" data-provider-policy="cloud-active">${remoteApprovalRequired ? t.remoteReview : t.cloudActive}</div>`;
+            if (remoteApprovalRequired) {
+                privacyControls += `<button type="button" class="bt-menu-item" data-action="approve-remote">${t.approveRemote}</button>`;
+            }
             if (providerPolicyState.fallback === 'remote') {
                 privacyControls +=
                     `<button type="button" class="bt-menu-item" data-action="cloud-fallback" role="switch" aria-checked="${allowCloudFallback}">` +
@@ -1477,6 +1494,15 @@
                     } else if (translationMode !== 'off') {
                         scheduleTranslate('prefetch_enabled', { immediate: true, forceRediscover: true });
                     }
+                } else if (action === 'approve-remote') {
+                    if (!remoteApprovalRequired || providerPolicyState?.primary !== 'remote'
+                            || !readerBookIsCurrent() || !item.isConnected) return;
+                    remoteApprovalRequired = false;
+                    errorCount = 0;
+                    failedParagraphs.clear();
+                    closeMenu();
+                    buildMenu();
+                    if (translationMode !== 'off') scheduleTranslate('approved_remote', { immediate: true, forceRediscover: true });
                 } else if (action === 'cloud-fallback') {
                     cloudFallbackBook = readerBookIsCurrent() && !cloudFallbackConsent()
                         ? activePreferenceScope : null;
@@ -1596,6 +1622,9 @@
             } else if (isOffline) {
                 state = 'offline';
                 text.textContent = t.offline;
+            } else if (remoteApprovalRequired) {
+                state = 'policy-changed';
+                text.textContent = t.remoteReview;
             } else if (rateLimitUntil > now) {
                 state = 'ratelimit';
                 const left = Math.ceil((rateLimitUntil - now) / 1000);
@@ -2388,6 +2417,9 @@
                 if (!response || !response.ok || timedOut || controller.signal.aborted) return false;
                 const policy = await response.json();
                 if (timedOut || controller.signal.aborted || !validProviderPolicy(policy)) return false;
+                if (policy.primary === 'local') remoteApprovalRequired = false;
+                else if (lastPrimaryLocality === 'local') remoteApprovalRequired = true;
+                lastPrimaryLocality = policy.primary;
                 providerPolicyState = policy;
                 if (policy.fallback !== 'remote') cloudFallbackBook = null;
                 else if (consentScope && readerScopeGeneration === consentGeneration
@@ -2454,7 +2486,7 @@
             console.error('[BookTranslator] HTTPS requires a same-origin or TLS apiUrl');
             return { error: 'configuration' };
         }
-        if (!await loadProviderPolicy() || !requestStillCurrent(expectedGeneration)) {
+        if (!await loadProviderPolicy() || remoteApprovalRequired || !requestStillCurrent(expectedGeneration)) {
             return { error: 'configuration' };
         }
         const controller = new AbortController();
@@ -2488,7 +2520,8 @@
             const resp = await fetchWithSessionRefresh(send, {
                 isCurrent: () => !controller.signal.aborted
                     && requestStillCurrent(expectedGeneration),
-                beforeRetry: () => loadProviderPolicy({ force: true, preserveConsent: true }),
+                beforeRetry: async () => await loadProviderPolicy({ force: true, preserveConsent: true })
+                    && !remoteApprovalRequired,
             });
             if (!resp) {
                 if (controller.signal.aborted || !requestStillCurrent(expectedGeneration)) {

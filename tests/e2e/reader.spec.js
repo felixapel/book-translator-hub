@@ -292,6 +292,48 @@ for (const changed of [false, true]) {
     });
 }
 
+test('a session refresh that moves the primary to cloud pauses all batches for approval', async ({ page }) => {
+    const payloads = [];
+    await page.route('**/bt-config.json', route => route.fulfill({ json: {
+        apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+        readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
+    } }));
+    await page.route('**/bt-api/session', route => route.fulfill({ json: {
+        status: 'ok', reader_type: 'cwa', reader_version: '4.1.0', expires_in: 300,
+    } }));
+    await page.route('**/bt-api/provider-policy', route => route.fulfill({ json: {
+        primary: payloads.length ? 'remote' : 'local', fallback: null,
+        generation: payloads.length ? '1'.repeat(32) : '0'.repeat(32),
+    } }));
+    await page.route('**/bt-api/translate/batch', route => {
+        const payload = route.request().postDataJSON();
+        payloads.push(payload);
+        if (payloads.length === 1) return route.fulfill({ status: 401, json: { error: 'expired' } });
+        return route.fulfill({ json: { translations: payload.paragraphs.map(text => 'ES: ' + text) } });
+    });
+    await page.goto('/read/42');
+    await page.locator('#bt-toggle').click();
+    const approve = page.locator('[data-action="approve-remote"]');
+    await expect(approve).toHaveCount(1);
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-state', 'policy-changed');
+    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.locator('#bt-spinner')).toBeHidden();
+    await expect(page.locator('#bt-status-text')).toHaveText(/Cloud provider changed|El proveedor ha cambiado/);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const status = page.locator('#bt-status-text');
+    await expect(status).toBeInViewport();
+    await expect.poll(() => status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.locator('#bt-gear').click();
+    await expect(approve).toBeVisible();
+    expect(payloads).toHaveLength(1);
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => payloads.length).toBeGreaterThanOrEqual(2);
+    expect(payloads[1].provider_policy.primary).toBe('remote');
+    expect(payloads[1].allow_cloud_fallback).toBe(false);
+    await expect(approve).toHaveCount(0);
+});
+
 test('translated-only mode keeps original inline references keyboard-accessible', async ({ page }) => {
     await page.route('**/chapter/1', route => route.fulfill({
         contentType: 'text/html',

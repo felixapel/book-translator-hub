@@ -125,7 +125,8 @@ def _runtime_environment(values: Mapping[str, str], runtime: HubConfig) -> dict[
             name in _PROCESS_KEYS
             or name.startswith("BT_CWA_LLM_")
             or name.startswith("BT_KAVITA_LLM_")
-            or name in {"BT_CWA_LOCAL_URL", "BT_KAVITA_LOCAL_URL"}
+            or name in {"BT_CWA_LOCAL_URL", "BT_KAVITA_LOCAL_URL",
+                        "BT_CWA_LOCAL_ALLOWED_IPV6", "BT_KAVITA_LOCAL_ALLOWED_IPV6"}
             or name.startswith("BT_CWA_MAX_")
             or name.startswith("BT_KAVITA_MAX_")
         )

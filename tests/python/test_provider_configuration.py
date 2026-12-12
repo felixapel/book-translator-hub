@@ -406,7 +406,7 @@ class ProviderConfigurationTests(unittest.TestCase):
             mock.patch.object(
                 translator,
                 "_bounded_getaddrinfo",
-                side_effect=translator._CustomEndpointDNSFailure("synthetic"),
+                side_effect=[translator._CustomEndpointDNSFailure("synthetic"), _answers("127.0.0.1")],
             ),
             mock.patch.object(translator, "_provider_post", side_effect=local_only),
             mock.patch.object(translator.time, "sleep", return_value=None),
@@ -609,48 +609,82 @@ class LocalProviderLocalityTests(unittest.TestCase):
             translator.initialize_provider_configuration()
         return resolve
 
-    def test_public_local_address_logs_a_privacy_warning(self):
-        with self.assertLogs("book-translator.translator", "WARNING") as logs:
-            self.initialize(_local("http://8.8.8.8:8000/v1/chat/completions"))
-        self.assertIn("8.8.8.8", logs.output[0])
-        self.assertIn("public", logs.output[0])
+    def test_unapproved_or_unresolved_local_address_cannot_send_or_fail_over(self):
+        for answers in ([], _answers("8.8.8.8"), _answers("192.168.0.122", "2a01:4f8::1"),
+                        _answers("::ffff:8.8.8.8"), _answers("100.101.102.103"),
+                        _answers("169.254.169.254"), _answers("fe80::1"),
+                        _answers("0.0.0.0"), OSError("no DNS")):
+            primary = _local("http://llm.lan:8000/v1/chat/completions")
+            cloud = translator._Provider("gemini", "remote-model", "test")
+            with (self.subTest(answers=answers),
+                  mock.patch.object(translator, "_get_primary", return_value=primary),
+                  mock.patch.object(translator, "_get_fallback", return_value=cloud),
+                  mock.patch.object(translator._socket, "getaddrinfo", side_effect=[answers] * 3),
+                  mock.patch.object(translator, "_provider_post") as post):
+                with self.assertLogs("book-translator.translator", "WARNING") as logs:
+                    translator.initialize_provider_configuration()
+                self.assertIn("blocked", logs.output[0])
+                with self.assertRaises(translator.ProviderUnavailableError):
+                    translator._complete("private", "system", budget=_budget(), allow_cloud_fallback=True)
+                with self.assertRaises(translator.ProviderUnavailableError):
+                    list(translator.translate_text_stream("private", budget=_budget(), allow_cloud_fallback=True))
+                post.assert_not_called()
 
-    def test_local_host_resolving_only_to_public_addresses_warns(self):
-        with self.assertLogs("book-translator.translator", "WARNING") as logs:
-            self.initialize(
-                translator._Provider("gemini", "gemini-3.5-flash-lite", "key"),
-                fallback=_local("https://llm.example.test/v1/chat/completions"),
-                answers=_answers("1.1.1.1", "2606:4700:4700::1111"),
-            )
-        self.assertIn("llm.example.test", logs.output[0])
+    def test_lan_and_only_explicitly_approved_global_ipv6_are_pinned(self):
+        host = "http://llm.lan:8000/v1/chat/completions"
+        addresses = ("127.0.0.1", "10.0.0.1", "172.16.0.3", "192.168.0.2",
+                     "::1", "fd12:3456::1", "::ffff:192.168.0.1", "2a01:4f8::1")
+        with (mock.patch.object(translator, "LOCAL_ALLOWED_IPV6", "2a01:4f8::1"),
+              mock.patch.object(translator._socket, "getaddrinfo",
+                                side_effect=[_answers(*addresses), _answers("2a01:4f8::2")]) as dns):
+            name, pins = translator._resolve_local_endpoint(host, budget=_budget())
+            self.assertEqual(name, "llm.lan")
+            self.assertEqual(len(pins), len(addresses))
+            with self.assertRaises(translator._CustomEndpointConfigurationError):
+                translator._resolve_local_endpoint(host, budget=_budget())
+            self.assertEqual(dns.call_count, 2)
 
-    def test_private_or_mixed_local_answers_stay_quiet(self):
-        for answers in (
-            _answers("192.168.0.122"),
-            _answers("100.101.102.103"),
-            _answers("fd12:3456::1"),
-            _answers("192.168.0.122", "2a01:4f8::1"),
-        ):
-            with (
-                self.subTest(answers=answers),
-                self.assertNoLogs("book-translator.translator", "WARNING"),
-            ):
-                self.initialize(
-                    _local("http://llm.lan:8000/v1/chat/completions"),
-                    answers=answers,
-                )
+    def test_new_dns_answer_is_rechecked_before_every_attempt_including_fallback(self):
+        endpoint = _local("https://llm.lan/v1/chat/completions")
+        pins = []
+        def transport(*args, **kwargs):
+            pins.append((translator._HTTP_CALL_CONTEXT.pinned_host,
+                         translator._HTTP_CALL_CONTEXT.pinned_addresses,
+                         translator._HTTP_CALL_CONTEXT.reuse_connection))
+            raise translator.requests.exceptions.ConnectionError("synthetic")
+        with (mock.patch.object(translator._socket, "getaddrinfo",
+                                side_effect=[_answers("10.0.0.5"), _answers("1.1.1.1")]),
+              mock.patch.object(translator, "_provider_post", side_effect=transport),
+              mock.patch.object(translator.time, "sleep")):
+            with self.assertRaises(translator._ProviderCallError) as raised:
+                translator._call_provider(endpoint, "text", "system", 2, 1, 200, _budget())
+            self.assertFalse(raised.exception.fallback_eligible)
+            self.assertEqual(pins, [("llm.lan", ("10.0.0.5",), False)])
+            self.assertFalse(hasattr(translator._HTTP_CALL_CONTEXT, "pinned_host"))
 
-    def test_unresolvable_local_host_does_not_block_startup(self):
-        with (
-            mock.patch.object(translator._socket, "getaddrinfo",
-                              side_effect=OSError("no DNS yet")),
-            mock.patch.object(translator, "_get_primary",
-                              return_value=_local(
-                                  "http://llm.lan:8000/v1/chat/completions")),
-            mock.patch.object(translator, "_get_fallback", return_value=None),
-            self.assertNoLogs("book-translator.translator", "WARNING"),
-        ):
-            translator.initialize_provider_configuration()
+        remote = translator._Provider("gemini", "remote-model", "test")
+        with (mock.patch.object(translator, "_get_primary", return_value=remote),
+              mock.patch.object(translator, "_get_fallback", return_value=endpoint),
+              mock.patch.object(translator._socket, "getaddrinfo", return_value=_answers("1.1.1.1")),
+              mock.patch.object(translator, "_provider_post",
+                                side_effect=translator.requests.exceptions.ConnectionError("synthetic")) as post):
+            with self.assertRaises(translator.ProviderUnavailableError):
+                translator._complete("private", "system", max_retries=1, budget=_budget())
+            self.assertEqual(post.call_count, 1)
+            self.assertEqual(post.call_args.args[0], remote.url)
+
+    def test_lan_stream_pins_the_validated_ip_at_connection_time(self):
+        provider = _local("http://llm.lan:8000/v1/chat/completions")
+        with (mock.patch.object(translator, "_provider_post", translator._deadline_provider_post),
+              mock.patch.object(translator._socket, "getaddrinfo",
+                                side_effect=[_answers("10.0.0.5"), _answers("8.8.8.8")]) as dns,
+              mock.patch.object(deadline_http._urllib3_connection, "create_connection",
+                                side_effect=OSError("test stop")) as connect):
+            with self.assertRaises(translator.requests.exceptions.ConnectionError):
+                list(translator._call_provider_stream(provider, "text", "system", 2, 128, _budget()))
+            self.assertEqual(connect.call_args.args[0], ("10.0.0.5", 8000))
+            self.assertEqual(dns.call_count, 1)
+            self.assertFalse(hasattr(translator._HTTP_CALL_CONTEXT, "pinned_addresses"))
 
     def test_remote_providers_are_not_resolved(self):
         resolve = self.initialize(
