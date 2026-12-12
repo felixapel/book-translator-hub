@@ -191,6 +191,28 @@
 #bt-bar[data-state="error"] #bt-status-text { color: #ff9e96; }
 #bt-bar[data-state="offline"] #bt-status-text { color: #ffd54f; }
 
+/* Keep the consent prompt legible while the provider queue is paused. */
+#bt-bar[data-state="policy-changed"] {
+    width: max-content;
+    max-height: none;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+#bt-bar[data-state="policy-changed"] #bt-status {
+    display: inline-flex;
+    width: auto;
+    max-width: 100%;
+    justify-content: center;
+}
+#bt-bar[data-state="policy-changed"] #bt-spinner { display: none; }
+#bt-bar[data-state="policy-changed"] #bt-status-text {
+    white-space: normal;
+    color: #ffd54f;
+}
+@media (max-width: 660px) {
+    #bt-bar[data-state="policy-changed"] #bt-status { order: 1; flex-basis: 100%; }
+}
+
 /* ── Progress bar (thin, along the bottom edge of the pill) ─────────── */
 #bt-progress {
     position: absolute;

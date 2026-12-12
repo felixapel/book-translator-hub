@@ -1589,12 +1589,12 @@
             if (!availableLangCodes.has(SOURCE_LANG)) {
                 state = 'source-unknown';
                 text.textContent = t.sourceUnknown;
-            } else if (remoteApprovalRequired) {
-                state = 'policy-changed';
-                text.textContent = t.remoteReview;
             } else if (isOffline) {
                 state = 'offline';
                 text.textContent = t.offline;
+            } else if (remoteApprovalRequired) {
+                state = 'policy-changed';
+                text.textContent = t.remoteReview;
             } else if (rateLimitUntil > now) {
                 state = 'ratelimit';
                 const left = Math.ceil((rateLimitUntil - now) / 1000);

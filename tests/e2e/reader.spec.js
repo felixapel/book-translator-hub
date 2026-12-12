@@ -315,6 +315,14 @@ test('a session refresh that moves the primary to cloud pauses all batches for a
     await page.locator('#bt-toggle').click();
     const approve = page.locator('[data-action="approve-remote"]');
     await expect(approve).toHaveCount(1);
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-state', 'policy-changed');
+    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.locator('#bt-spinner')).toBeHidden();
+    await expect(page.locator('#bt-status-text')).toHaveText(/Cloud provider changed|El proveedor ha cambiado/);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const status = page.locator('#bt-status-text');
+    await expect(status).toBeInViewport();
+    await expect.poll(() => status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.locator('#bt-gear').click();
     await expect(approve).toBeVisible();
     expect(payloads).toHaveLength(1);
