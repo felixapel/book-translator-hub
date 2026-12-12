@@ -861,6 +861,8 @@ class HubInstaller:
         install_id: str,
         compose_path: Path,
         environment_path: Path,
+        *,
+        image_id: str = "",
     ) -> None:
         """Start the hub from its written Compose document or Unraid spec."""
         if config.install_profile == "compose-existing":
@@ -870,7 +872,7 @@ class HubInstaller:
         self.docker.create_hub_container(
             HubContainerSpec(
                 name=config.install_name,
-                image=config.image,
+                image=image_id or config.image,
                 env_file=environment_path,
                 labels=_labels(config, install_id),
                 primary_network=config.reader_networks[first.name],

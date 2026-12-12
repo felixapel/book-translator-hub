@@ -323,6 +323,8 @@ class UnraidInstaller:
         api_env: Path,
         proxy_env: Path,
         attempted_roles: list[tuple[str, str]],
+        *,
+        image_id: str = "",
     ) -> None:
         """Create and start the private network and both roles, API first."""
         private_name = str(plan.resources["private_network"]["name"])
@@ -337,7 +339,7 @@ class UnraidInstaller:
             ContainerSpec(
                 role="api",
                 name=api_name,
-                image=config.image,
+                image=image_id or config.image,
                 env_file=api_env,
                 labels=_unraid_labels(config, "api", install_id),
                 primary_network=private_name,
@@ -361,7 +363,7 @@ class UnraidInstaller:
             ContainerSpec(
                 role="proxy",
                 name=proxy_name,
-                image=config.image,
+                image=image_id or config.image,
                 env_file=proxy_env,
                 labels=_unraid_labels(config, "proxy", install_id),
                 primary_network=private_name,

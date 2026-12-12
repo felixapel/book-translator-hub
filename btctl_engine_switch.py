@@ -306,6 +306,18 @@ def _write_private_bytes(path: Path, data: bytes) -> None:
         raise
 
 
+def _activation_document(path: Path, attempt_dir: Path, tag: str, image_id: str) -> Path:
+    """Keep operator artifacts tag-based, but activate the inspected immutable image."""
+    payload = json.loads(_read_private_bytes(path))
+    for service in payload["services"].values():
+        if service["image"] != tag:
+            raise InstallError("unexpected Compose image in activation document")
+        service["image"] = image_id
+    target = attempt_dir / "activation.compose.json"
+    _write_private_bytes(target, json.dumps(payload).encode())
+    return target
+
+
 class _Runtime:
     """Topology-specific runtime handling; see _SplitRuntime and _HubRuntime."""
 
@@ -432,15 +444,20 @@ class _SplitRuntime(_Runtime):
         for role, source in render_templates(config, plan).items():
             _write_private(state_dir / f"{role}.template.xml", source)
 
-    def create(self, config, plan, install_id: str) -> None:
+    def create(self, config, plan, install_id: str, *, image_id: str = "",
+               attempt_dir: Path | None = None) -> None:
         state_dir = Path(config.state_dir)
         if config.install_profile == "compose-existing":
-            self.docker.compose_up(state_dir / "deployment.compose.json", config.install_name)
+            document = state_dir / "deployment.compose.json"
+            if image_id and attempt_dir:
+                document = _activation_document(document, attempt_dir, config.image, image_id)
+            self.docker.compose_up(document, config.install_name)
             names = [name for _role, name in reversed(self.roles(plan))]
             self.docker.wait_healthy(names, self.health_timeout_seconds)
             return
         UnraidInstaller(self.docker, health_timeout_seconds=self.health_timeout_seconds)._create_runtime(
-            config, plan, install_id, state_dir / "api.env", state_dir / "proxy.env", []
+            config, plan, install_id, state_dir / "api.env", state_dir / "proxy.env", [],
+            image_id=image_id,
         )
 
     def verify_target(self, config, plan, install_id: str, image_id: str) -> dict:
@@ -558,10 +575,14 @@ class _HubRuntime(_Runtime):
             _write_hub_json(path, render_hub_compose(config, plan, install_id))
             self.docker.compose_validate(path, config.install_name)
 
-    def create(self, config, plan, install_id: str) -> None:
+    def create(self, config, plan, install_id: str, *, image_id: str = "",
+               attempt_dir: Path | None = None) -> None:
         state_dir = Path(config.state_dir)
+        document = state_dir / "deployment.hub.compose.json"
+        if config.install_profile == "compose-existing" and image_id and attempt_dir:
+            document = _activation_document(document, attempt_dir, config.image, image_id)
         HubInstaller(self.docker)._create_runtime(
-            config, install_id, state_dir / "deployment.hub.compose.json", state_dir / "hub.env"
+            config, install_id, document, state_dir / "hub.env", image_id=image_id,
         )
         self.docker.wait_healthy([config.install_name], self.health_timeout_seconds)
 
@@ -864,6 +885,45 @@ class EngineSwitch:
             store.save(journal)
 
         data_dir = Path(config.data_dir)
+        def verify_tags() -> None:
+            for tag, expected in ((state.image, prior_image_id), (target_config.image, built["Id"])):
+                current = self.docker.inspect_image(tag)
+                if current is None or current.get("Id") != expected:
+                    raise InstallError("an engine image tag changed during preparation")
+
+        # A long build must neither consume outage time nor authorize stopping
+        # resources whose ownership, artifacts or identity changed meanwhile.
+        try:
+            self.docker.build_image(
+                repository, target_config.image, _image_labels(target_config),
+                dockerfile="Dockerfile.rust" if engine == "rust" else "Dockerfile",
+            )
+            built = self.docker.inspect_image(target_config.image)
+            if built is None or not isinstance(built.get("Id"), str):
+                raise InstallError("the target image build produced no inspectable image")
+            journal["target"]["image_id"] = built["Id"]
+            store.save(journal)
+            runtime.verify_image(target_config, built["Id"])
+            verify_tags()
+            runtime.verify_owned(config, prior_plan, state.install_id, {state.revision})
+            if runtime.running_image_id(config, prior_plan, state) != prior_image_id:
+                raise InstallError("running image changed during preparation")
+            if _read_private_bytes(Path(config.state_dir) / "state.json") != state_bytes:
+                raise InstallError("deployment state changed during preparation")
+            for key, path in runtime.artifact_paths(config, prior_plan).items():
+                record = artifacts.get(key)
+                if record is None:
+                    if not path.exists() and not path.is_symlink():
+                        continue
+                elif _sha256(_read_private_bytes(path)) == record["sha256"]:
+                    continue
+                raise InstallError("deployment artifacts changed during preparation")
+        except BaseException as exc:
+            journal["status"] = "switch-failed"
+            journal["error"] = str(exc)[:512] or type(exc).__name__
+            store.save(journal)
+            raise
+
         try:
             runtime.stop(prior_plan)
             advance("stopped")
@@ -875,23 +935,15 @@ class EngineSwitch:
             problems = ownership_problems(source, source)
             if problems:
                 raise InstallError("data cannot be switched: " + "; ".join(problems[:4]))
-            self.docker.build_image(
-                repository, target_config.image, _image_labels(target_config),
-                dockerfile="Dockerfile.rust" if engine == "rust" else "Dockerfile",
-            )
-            built = self.docker.inspect_image(target_config.image)
-            if built is None or not isinstance(built.get("Id"), str):
-                raise InstallError("the target image build produced no inspectable image")
-            journal["target"]["image_id"] = built["Id"]
-            store.save(journal)
-            runtime.verify_image(target_config, built["Id"])
-            if self.docker.inspect_image(prior_image_id) is None:
-                raise InstallError("the prior image disappeared during the switch")
+            verify_tags()
             advance("prior-removing")
             runtime.remove(config, prior_plan, state.install_id, {state.revision})
             advance("prior-removed")
             runtime.write_target_artifacts(target_config, target_plan, state.install_id)
-            runtime.create(target_config, target_plan, state.install_id)
+            verify_tags()
+            runtime.create(target_config, target_plan, state.install_id,
+                           image_id=built["Id"], attempt_dir=attempt_dir)
+            verify_tags()
             resources = runtime.verify_target(
                 target_config, target_plan, state.install_id, built["Id"])
             after = parse_manifest(self.docker.data_manifest(built["Id"], data_dir))

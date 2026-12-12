@@ -113,6 +113,7 @@ class EngineDocker(DataHelpers, FakeDocker):
         self.counter = 0
         self.fail_rust_health = False
         self.fail_build = False
+        self.activation_images = []
 
     def _next(self, prefix):
         self.counter += 1
@@ -131,6 +132,7 @@ class EngineDocker(DataHelpers, FakeDocker):
     def compose_up(self, document, project):
         super().compose_up(document, project)
         payload = json.loads(Path(document).read_text(encoding="utf-8"))
+        self.activation_images.extend(service["image"] for service in payload["services"].values())
         network = self.networks[payload["networks"]["private"]["name"]]
         network["Id"] = self._next("network")
         for service in payload["services"].values():
@@ -142,7 +144,7 @@ class EngineDocker(DataHelpers, FakeDocker):
         self.calls.append(("wait_healthy", tuple(names)))
         for name in names:
             image = self.containers[name]["Config"]["Image"]
-            if self.fail_rust_health and image.endswith("-rust"):
+            if self.fail_rust_health and self.images[image]["Config"]["Labels"].items() >= RUST.items():
                 raise InstallError("health check failed")
 
     def stop_container(self, name):
@@ -280,15 +282,40 @@ class SplitEngineSwitchTests(unittest.TestCase):
         self.docker.fail_rust_health = False
         self.assertEqual(self.switch().revision, TARGET.sha)
 
-    def test_a_failure_before_replacement_restarts_the_stopped_prior_containers(self):
+    def test_prepare_build_does_not_stop_or_restart_the_prior_containers(self):
+        self.docker.calls.clear()
         self.docker.fail_build = True
         with self.assertRaisesRegex(InstallError, "build failed"):
             self.switch()
+        self.assertFalse(any(call[0] in {"start_container", "stop_container", "snapshot_data"}
+                             for call in self.docker.calls))
         self.assertEqual(self.journal.load()["status"], "switch-failed")
         self.assertEqual(self.state_path.read_bytes(), self.prior_bytes)
         self.assertEqual(
             self.docker.containers["cwa-translate-test-api"]["State"]["Status"], "running"
         )
+
+    def test_build_rechecks_ownership_before_stop_and_uses_immutable_target(self):
+        self.docker.calls.clear()
+        self.docker.activation_images.clear()
+        self.switch()
+        actions = [call[0] for call in self.docker.calls]
+        self.assertLess(actions.index("build_image"), actions.index("stop_container"))
+        self.assertEqual(self.docker.activation_images, [self.journal.load()["target"]["image_id"]] * 2)
+
+    def test_identity_change_during_preparation_aborts_before_stop(self):
+        original = self.docker.build_image
+
+        def replace_container(*args, **kwargs):
+            original(*args, **kwargs)
+            self.docker.containers["cwa-translate-test-api"]["Id"] = "replacement"
+
+        self.docker.calls.clear()
+        with mock.patch.object(self.docker, "build_image", side_effect=replace_container):
+            with self.assertRaisesRegex(InstallError, "does not match deployment state"):
+                self.switch()
+        self.assertFalse(any(call[0] in {"start_container", "stop_container", "snapshot_data"}
+                             for call in self.docker.calls))
 
     def test_unknown_data_refuses_retention_and_the_snapshot_restore_discards_it(self):
         self.switch()
