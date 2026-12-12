@@ -93,6 +93,16 @@ class RustEntrypointTests(unittest.TestCase):
         self.assertIn("USER appuser", dockerfile)
         self.assertIn('ENTRYPOINT ["/app/docker-entrypoint.sh"]', dockerfile)
 
+    def test_rust_image_build_pins_the_preinstalled_toolchain(self):
+        toolchain = (ROOT / "rust-runtime" / "rust-toolchain.toml").read_text(encoding="utf-8")
+        channel_match = re.search(r'(?m)^channel\s*=\s*"([^"]+)"', toolchain)
+        self.assertIsNotNone(channel_match)
+        expected = f"ENV RUSTUP_TOOLCHAIN={channel_match.group(1)}-x86_64-unknown-linux-musl"
+        dockerfile = (ROOT / "Dockerfile.rust").read_text(encoding="utf-8")
+        self.assertEqual(dockerfile.count("ENV RUSTUP_TOOLCHAIN="), 1)
+        self.assertIn(expected, dockerfile)
+        self.assertLess(dockerfile.index(expected), dockerfile.index("cargo fetch"))
+
     def test_rust_image_builder_and_runtime_inputs_are_pinned(self):
         dockerfile = (ROOT / 'Dockerfile.rust').read_text()
         for required in (
