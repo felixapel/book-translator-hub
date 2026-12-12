@@ -2558,6 +2558,7 @@ async function assertExportCountsChapterAndConfirmsPartial() {
 }
 
 async function runTest() {
+    await require('./reader_modules')(code);
     console.log("Starting frontend assertions test...");
     await assertManagedLoaderContract();
     await assertLoaderPropagatesCompoundAssetVersion();
