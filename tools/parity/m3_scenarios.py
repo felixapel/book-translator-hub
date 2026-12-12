@@ -654,7 +654,7 @@ def _compare(name, expected, actual):
 
 def model_bound_observations(scenario, keys):
     """Project only the cache identity change. Keep the v2.5.3 corpus immutable."""
-    expected = private_observations(scenario['observations'])
+    expected = copy.deepcopy(scenario['observations'])
     for step in expected:
         for row in step.get('rows', []):
             key, model = keys[row[0]]
@@ -721,7 +721,8 @@ def main():
             def engine(settings, provider_port):
                 return candidate_engine(binary, settings, provider_port)
         actual = run_scenario(scenario, engine)
-        expected = model_bound_observations(scenario, keys) if binary else scenario['observations']
+        expected = (private_observations(model_bound_observations(scenario, keys))
+                    if binary else scenario['observations'])
         _compare(scenario['name'], expected, actual)
         print(f"{scenario['name']}: match")
     print('candidate M3 scenarios match the model-bound observations' if binary
