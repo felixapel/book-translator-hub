@@ -139,6 +139,22 @@ binding.
 
 ## Frontend Development
 
+The synthetic reader matrix covers the page-turn and three-mode scenarios tracked
+in [Gitea #13](http://192.168.0.122:3010/felix/book-translator-hub/issues/13).
+Run `npm run test:e2e -- reader-matrix.spec.js` for both CWA and Kavita.
+Each reader starts in original mode. Keyboard navigation, bilingual and
+translated pages, one session renewal, cache reuse, restoration of originals,
+offline chapter replacement with storage denied, and canceling or confirming
+a partial export have separate assertions. The storage test revokes access
+after authentication. Kavita still needs a working identity exchange.
+
+The [layout tests](../../tests/e2e/visibility.spec.js) count full scans on
+stable 250- and 1,000-paragraph fixtures. Timings are diagnostic only.
+The [accessibility tests](../../tests/e2e/accessibility.spec.js) measure rendered
+text contrast, focus, reduced motion and CSS zoom. These fixtures simulate host
+events. Stock reader navigation, browser-native zoom and assistive technology
+remain part of manual release qualification.
+
 The production frontend consists of `static/loader.js`,
 `static/translator.js`, and `static/translator.css`. `overlay/read.html` is a
 legacy CWA development fixture, not a production integration. CI reads the
