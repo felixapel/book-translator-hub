@@ -1573,6 +1573,12 @@ async function assertReaderSafetyAndLanguageResolution() {
     const unknown = await captureKavitaSource(null);
     assert.strictEqual(unknown.payloads.length, 0,
         'Kavita shell html language must not be treated as book language');
+    const unknownDoc = unknown.kavitaDom.window.document;
+    unknownDoc.getElementById('bt-gear').click();
+    unknownDoc.querySelector('[data-action="export-epub"]').click();
+    assert.strictEqual(unknownDoc.querySelector('[data-export-action="translate-missing"]'), null,
+        'Export completion must never bypass the source language requirement');
+    assert.strictEqual(unknown.payloads.length, 0);
     assert.match(unknown.kavitaDom.window.document.querySelector('#bt-status-text').textContent,
         /select a source language/i,
         'Unknown source language must request a manual selection before translation');
@@ -2224,6 +2230,333 @@ async function assertCalibreTocAnchorsRemainDistinctFromProseLinks() {
     tocDom.window.close();
 }
 
+async function assertExportCountsChapterAndConfirmsPartial() {
+    // Source contract: export must snapshot the whole chapter, show counts
+    // in an explicit dialog, and never POST a partial EPUB silently.
+    assert(/function buildExportSnapshot\(\)/.test(code),
+        'Export must snapshot the whole current chapter before deciding completeness');
+    assert(/\.id = 'bt-export-dialog'/.test(code) && /data-export-action="download-partial"/.test(code)
+        && /data-export-action="translate-missing"/.test(code),
+        'Partial export must require an explicit confirmation dialog');
+    assert(/exportSnapshotIsCurrent/.test(code),
+        'Export must guard against stale navigation or chapter changes');
+
+    const oversizedText = `Gamma oversized paragraph. ${'x'.repeat(7600)}`;
+    const dom = new JSDOM(`<!DOCTYPE html><html><body>
+      <main class="book-container">
+        <div class="book-content" data-bt-book-language="en">
+          <p id="alpha">Alpha paragraph.</p>
+          <p id="beta">Beta paragraph.</p>
+          <p id="gamma">${oversizedText}</p>
+          <p id="delta">Delta paragraph.</p>
+        </div>
+      </main>
+    </body></html>`, {
+        url: 'https://kavita.example.test/library/7/series/42/book/99',
+        runScripts: 'dangerously'
+    });
+    try {
+        const win = dom.window;
+        win.BOOK_TRANSLATOR = {
+            apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+            readerType: 'kavita', readerVersion: '0.9.0.2',
+            readerContractVersion: 'kavita-0.9.0.2-epub-v1'
+        };
+        win.localStorage.setItem('bt_mode', 'bilingual');
+        win.localStorage.setItem('bt_prefetch', '0');
+        win.localStorage.setItem('bt_lang', 'Spanish');
+        win.requestAnimationFrame = cb => setTimeout(cb, 0);
+        const doc = win.document;
+        const setRect = (id, top) => {
+            doc.getElementById(id).getBoundingClientRect = () => ({
+                width: 100, height: 20, left: 0, top
+            });
+        };
+        setRect('alpha', 0);
+        setRect('beta', 30);
+        setRect('gamma', 5000);
+        setRect('delta', 5000);
+        const batchTexts = [];
+        const exportPosts = [];
+        const downloads = [];
+        let betaAttempts = 0;
+        win.URL.createObjectURL = () => 'blob:synthetic-export';
+        win.URL.revokeObjectURL = () => {};
+        win.HTMLAnchorElement.prototype.click = function () {
+            downloads.push(this.download);
+        };
+        win.fetch = async (url, options) => {
+            const path = String(url);
+            if (path.endsWith('/provider-policy')) {
+                return {
+                    ok: true, status: 200,
+                    json: async () => ({ primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef' }),
+                    headers: { get: () => null }
+                };
+            }
+            if (path.endsWith('/export/epub')) {
+                exportPosts.push(JSON.parse(options.body));
+                return {
+                    ok: true, status: 200,
+                    blob: async () => ({ synthetic: true }),
+                    json: async () => ({}),
+                    headers: { get: () => null }
+                };
+            }
+            if (path.includes('/glossary')) {
+                return { ok: true, status: 200, json: async () => ({ entries: [] }), headers: { get: () => null } };
+            }
+            const payload = JSON.parse(options.body);
+            batchTexts.push(...payload.paragraphs);
+            return {
+                ok: true, status: 200,
+                json: async () => ({
+                    translations: payload.paragraphs.map(text => {
+                        if (text.startsWith('Beta paragraph.') && betaAttempts++ === 0) {
+                            return '[TRANSLATION ERROR] synthetic failure';
+                        }
+                        return `ES: ${text}`;
+                    })
+                }),
+                headers: { get: () => null }
+            };
+        };
+        const script = doc.createElement('script');
+        script.textContent = code;
+        doc.body.appendChild(script);
+        await activateReader(win);
+        const alpha = doc.getElementById('alpha');
+        const beta = doc.getElementById('beta');
+        const delta = doc.getElementById('delta');
+        let deadline = Date.now() + 4000;
+        while (!(alpha.querySelector('.bt-translation') && betaAttempts === 1)
+                && Date.now() < deadline) await wait(20);
+        assert(alpha.querySelector('.bt-translation'),
+            'The visible alpha paragraph must be translated before export');
+        assert.strictEqual(betaAttempts, 1,
+            'The visible beta paragraph must have failed exactly once');
+        assert(!batchTexts.some(text => text.includes('Gamma oversized')),
+            'Oversized paragraphs must never be sent to the provider');
+        assert(!batchTexts.some(text => text.includes('Delta paragraph')),
+            'Unvisited offscreen paragraphs must not be sent before export consent');
+
+        const openExport = async () => {
+            doc.getElementById('bt-gear').click();
+            const button = doc.querySelector('[data-action="export-epub"]');
+            assert(button, 'The settings menu must offer EPUB export');
+            button.click();
+            const dialogDeadline = Date.now() + 3000;
+            let dialog = doc.getElementById('bt-export-dialog');
+            while (!dialog && Date.now() < dialogDeadline) {
+                await wait(20);
+                dialog = doc.getElementById('bt-export-dialog');
+            }
+            assert(dialog, 'Partial export must open the confirmation dialog');
+            return dialog;
+        };
+
+        let dialog = await openExport();
+        assert(dialog.textContent.includes('1 of 4'),
+            `Dialog must count the whole chapter (got: ${dialog.textContent})`);
+        assert(dialog.textContent.includes('3 missing'),
+            `Dialog must report the missing count (got: ${dialog.textContent})`);
+        assert(dialog.textContent.includes('Oversized paragraphs') && dialog.textContent.includes(': 1'),
+            `Dialog must explain oversized paragraphs (got: ${dialog.textContent})`);
+        deadline = Date.now() + 2000;
+        while (!dialog.contains(win.document.activeElement) && Date.now() < deadline) await wait(20);
+        assert(dialog.contains(win.document.activeElement),
+            'Opening the export dialog must move keyboard focus into it');
+        assert.strictEqual(exportPosts.length, 0,
+            'No EPUB may be downloaded before explicit partial confirmation');
+
+        // Stale guard: editing the chapter while the dialog is open must
+        // abort the download instead of exporting the confirmed snapshot.
+        delta.textContent = 'Delta paragraph revised.';
+        dialog.querySelector('[data-export-action="download-partial"]').click();
+        deadline = Date.now() + 3000;
+        while (!doc.getElementById('bt-toast')?.textContent.includes('Chapter changed')
+                && Date.now() < deadline) await wait(20);
+        assert(doc.getElementById('bt-toast').textContent.includes('Chapter changed'),
+            'A changed chapter must cancel the stale export');
+        assert.strictEqual(exportPosts.length, 0,
+            'A stale snapshot must never reach the export endpoint');
+
+        // Cancellation: no download and no paragraph text sent.
+        dialog = await openExport();
+        const batchesBeforeCancel = batchTexts.length;
+        dialog.querySelector('[data-export-action="cancel"]').click();
+        deadline = Date.now() + 3000;
+        while (!doc.getElementById('bt-toast')?.textContent.includes('Export cancelled')
+                && Date.now() < deadline) await wait(20);
+        assert(doc.getElementById('bt-toast').textContent.includes('Export cancelled'),
+            'Cancelling the dialog must be reported');
+        assert.strictEqual(exportPosts.length, 0, 'Cancel must not download an EPUB');
+        assert.strictEqual(batchTexts.length, batchesBeforeCancel,
+            'Cancel must not send any paragraph text');
+
+        // Completion requires explicit consent and excludes oversized text.
+        dialog = await openExport();
+        const translateButton = dialog.querySelector('[data-export-action="translate-missing"]');
+        assert(translateButton && translateButton.textContent.includes('(2)'),
+            'Translate-missing must disclose how many paragraphs will be sent');
+        translateButton.click();
+        deadline = Date.now() + 5000;
+        let refreshed = doc.getElementById('bt-export-dialog');
+        while (!(refreshed && refreshed.textContent.includes('3 of 4'))
+                && Date.now() < deadline) {
+            await wait(20);
+            refreshed = doc.getElementById('bt-export-dialog');
+        }
+        assert(refreshed, `Completing missing paragraphs must return to the dialog (got: ${refreshed?.textContent})`);
+        assert(batchTexts.some(text => text.includes('Beta paragraph.')),
+            'The failed paragraph must be retried only after explicit consent');
+        assert(batchTexts.some(text => text.includes('Delta paragraph revised.')),
+            'The unvisited paragraph must be sent only after explicit consent');
+        assert(!batchTexts.some(text => text.includes('Gamma oversized')),
+            'Completing missing paragraphs must still exclude oversized text');
+        assert.strictEqual(exportPosts.length, 0,
+            'Translation consent alone must not download the still-partial EPUB');
+
+        refreshed.querySelector('[data-export-action="download-partial"]').click();
+        deadline = Date.now() + 3000;
+        while (exportPosts.length === 0 && Date.now() < deadline) await wait(20);
+        assert.strictEqual(exportPosts.length, 1,
+            'Confirming must download exactly one partial EPUB');
+        assert.deepStrictEqual(exportPosts[0].paragraphs, [
+            'ES: Alpha paragraph.',
+            'ES: Beta paragraph.',
+            'ES: Delta paragraph revised.'
+        ], 'Partial export must keep current document order and skip only the oversized paragraph');
+        deadline = Date.now() + 3000;
+        while (!downloads.some(name => name.includes('partial')) && Date.now() < deadline) await wait(20);
+        assert(downloads.some(name => name.includes('partial')),
+            `Partial downloads must be labelled partial (got: ${downloads.join(', ')})`);
+        assert(doc.getElementById('bt-toast').textContent.includes('Partial EPUB downloaded')
+            && doc.getElementById('bt-toast').textContent.includes('3 of 4'),
+            'The completion toast must label the partial download with counts');
+    } finally {
+        dom.window.close();
+    }
+
+    // Complete chapters download directly; empty chapters report nothing
+    // to export without opening a dialog or calling the endpoint.
+    const runSimple = async (paragraphs, expectDialog, finishChapter = false) => {
+        const simpleDom = new JSDOM(`<!DOCTYPE html><html><body>
+          <main class="book-container"><div class="book-content" data-bt-book-language="en">
+            ${paragraphs.map((text, i) => `<p id="p${i}">${text}</p>`).join('')}
+          </div></main></body></html>`, {
+            url: 'https://kavita.example.test/library/7/series/42/book/99',
+            runScripts: 'dangerously'
+        });
+        const simplePosts = [];
+        const simpleDownloads = [];
+        const sent = [];
+        let releaseVisible;
+        const visibleResponse = new Promise(resolve => { releaseVisible = resolve; });
+        try {
+            const win = simpleDom.window;
+            win.BOOK_TRANSLATOR = {
+                apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+                readerType: 'kavita', readerVersion: '0.9.0.2',
+                readerContractVersion: 'kavita-0.9.0.2-epub-v1'
+            };
+            win.localStorage.setItem('bt_mode', 'bilingual');
+            win.localStorage.setItem('bt_prefetch', '0');
+            win.localStorage.setItem('bt_lang', 'Spanish');
+            win.requestAnimationFrame = cb => setTimeout(cb, 0);
+            win.URL.createObjectURL = () => 'blob:synthetic-export';
+            win.URL.revokeObjectURL = () => {};
+            win.HTMLAnchorElement.prototype.click = function () { simpleDownloads.push(this.download); };
+            win.document.querySelectorAll('p').forEach((p, index) => {
+                p.getBoundingClientRect = () => ({ width: 100, height: 20, left: 0, top: index && finishChapter ? 5000 : 0 });
+            });
+            win.fetch = async (url, options) => {
+                const path = String(url);
+                if (path.endsWith('/provider-policy')) {
+                    return { ok: true, status: 200, json: async () => ({ primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef' }), headers: { get: () => null } };
+                }
+                if (path.endsWith('/export/epub')) {
+                    simplePosts.push(JSON.parse(options.body));
+                    return { ok: true, status: 200, blob: async () => ({}), json: async () => ({}), headers: { get: () => null } };
+                }
+                if (path.includes('/glossary')) {
+                    return { ok: true, status: 200, json: async () => ({ entries: [] }), headers: { get: () => null } };
+                }
+                const payload = JSON.parse(options.body);
+                sent.push(...payload.paragraphs);
+                if (finishChapter && sent.length === 1) await visibleResponse;
+                return { ok: true, status: 200, json: async () => ({ translations: payload.paragraphs.map(text => `ES: ${text}`) }), headers: { get: () => null } };
+            };
+            const script = win.document.createElement('script');
+            script.textContent = code;
+            win.document.body.appendChild(script);
+            await activateReader(win);
+            if (finishChapter) {
+                const deadline = Date.now() + 2000;
+                while (!sent.length && Date.now() < deadline) await wait(10);
+                assert.deepStrictEqual(sent, [paragraphs[0]]);
+            } else if (paragraphs.length && !expectDialog) {
+                const doneDeadline = Date.now() + 3000;
+                while (win.document.querySelectorAll('.bt-translation').length < paragraphs.length
+                        && Date.now() < doneDeadline) await wait(20);
+            }
+            win.document.getElementById('bt-gear').click();
+            win.document.querySelector('[data-action="export-epub"]').click();
+            if (finishChapter) {
+                win.document.querySelector('[data-export-action="translate-missing"]').click();
+                await wait(30);
+                releaseVisible();
+            }
+            const postDeadline = Date.now() + 3000;
+            while (simplePosts.length === 0
+                    && !win.document.getElementById('bt-toast')?.textContent.includes('Nothing translated')
+                    && win.document.getElementById('bt-export-dialog') === null
+                    && Date.now() < postDeadline) await wait(20);
+            if (!expectDialog && paragraphs.length) {
+                const downloadDeadline = Date.now() + 3000;
+                while (!simpleDownloads.length && Date.now() < downloadDeadline) await wait(20);
+            }
+            assert.strictEqual(Boolean(win.document.getElementById('bt-export-dialog')), expectDialog,
+                expectDialog ? 'An empty translation must be explained before any download'
+                    : 'A complete chapter must download without a confirmation dialog');
+            return {
+                sent,
+                posts: simplePosts,
+                downloads: simpleDownloads,
+                toast: win.document.getElementById('bt-toast')?.textContent || '',
+                dialogDownload: Boolean(win.document.querySelector('[data-export-action="download-partial"]')),
+                dialogTranslate: Boolean(win.document.querySelector('[data-export-action="translate-missing"]'))
+            };
+        } finally {
+            simpleDom.window.close();
+        }
+    };
+    const complete = await runSimple(['One complete paragraph.', 'Two complete paragraph.'], false);
+    assert.strictEqual(complete.posts.length, 1, 'A complete chapter must export on the menu action');
+    assert(complete.downloads.some(name => name.includes('complete')),
+        `Complete downloads must be labelled complete (got: ${complete.downloads.join(', ')})`);
+    assert(complete.toast.includes('Complete EPUB downloaded') && complete.toast.includes('2 of 2'),
+        'The completion toast must label the complete download with counts');
+    const longChapter = Array.from({ length: 19 }, (_, i) => 'Chapter paragraph ' + i);
+    const finished = await runSimple(longChapter, false, true);
+    assert.deepStrictEqual(finished.sent, longChapter,
+        'A visible response must not drop or duplicate off-screen chapter completion work');
+    assert.strictEqual(finished.posts.length, 1);
+    assert.deepStrictEqual(finished.posts[0].paragraphs, longChapter.map(text => 'ES: ' + text));
+    const empty = await runSimple([], false);
+    assert.strictEqual(empty.posts.length, 0, 'An empty chapter must not call the export endpoint');
+    assert(empty.toast.includes('Nothing translated yet'),
+        `An empty chapter must say there is nothing to export (got: ${empty.toast})`);
+    const nothingTranslated = await runSimple(
+        [`Oversized only paragraph. ${'x'.repeat(7600)}`], true);
+    assert.strictEqual(nothingTranslated.posts.length, 0,
+        'A chapter with nothing translated must not call the export endpoint');
+    assert.strictEqual(nothingTranslated.dialogDownload, false,
+        'A chapter with nothing translated must not offer a partial download');
+    assert.strictEqual(nothingTranslated.dialogTranslate, false,
+        'Oversized-only missing paragraphs must not offer a translation that cannot be sent');
+}
+
 async function runTest() {
     console.log("Starting frontend assertions test...");
     await assertManagedLoaderContract();
@@ -2418,6 +2751,7 @@ async function runTest() {
     await assertSafe429RetryBoundSurvivesRediscovery();
     await assertVisibleWorkInterruptsPrefetchDelay();
     await assertFeedbackControls();
+    await assertExportCountsChapterAndConfirmsPartial();
     await assertOfflineResilience();
     await assertLegacyReasoningCacheIsRefreshed();
     await assertLegacyIndexedDbIsPurged();

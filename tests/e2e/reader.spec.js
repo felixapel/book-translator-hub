@@ -597,12 +597,81 @@ test('EPUB export uses current chapter document order', async ({ page }) => {
     await page.locator('#bt-toggle').click();
     await expect(chapter.locator('#second')).toHaveText('二');
     await page.locator('#bt-gear').click();
-    const download = page.waitForEvent('download');
+    const downloadPromise = page.waitForEvent('download');
     await page.locator('[data-action="export-epub"]').click();
-    await download;
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain('complete');
+    await expect(page.locator('#bt-export-dialog')).toHaveCount(0);
+    await expect(page.locator('#bt-toast')).toContainText(/2 (de|of) 2/);
     expect(exports).toHaveLength(1);
     expect(exports[0].chapter_id).toContain('/chapter/p1-two');
     expect(exports[0].paragraphs).toEqual(['ES: First in reading order.', '二']);
+});
+
+test('partial EPUB export counts the chapter, confirms, and can complete missing paragraphs', async ({ page }) => {
+    const oversized = `Gamma oversized paragraph. ${'x'.repeat(7600)}`;
+    let failBeta = true;
+    const batchPayloads = [];
+    const exports = [];
+    await page.route('**/bt-api/translate/batch', route => {
+        const payload = route.request().postDataJSON();
+        batchPayloads.push(payload.paragraphs);
+        return route.fulfill({ json: {
+            translations: payload.paragraphs.map(text =>
+                text.startsWith('Beta paragraph.') && failBeta
+                    ? '[TRANSLATION ERROR] synthetic failure'
+                    : `ES: ${text}`),
+        } });
+    });
+    await page.route('**/chapter/partial', route => route.fulfill({
+        contentType: 'text/html',
+        body: `<html lang="en"><body><p id="alpha">Alpha paragraph.</p><p id="beta">Beta paragraph.</p><p id="gamma">${oversized}</p></body></html>`,
+    }));
+    await page.route('**/bt-api/export/epub', route => {
+        exports.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'application/epub+zip', body: 'synthetic download fixture' });
+    });
+    await page.goto('/read/42');
+    await page.locator('#bt-toggle').click();
+    await page.locator('#viewer iframe').evaluate(frame => { frame.src = '/chapter/partial'; });
+    const chapter = page.frameLocator('#viewer iframe');
+    await expect(chapter.locator('#alpha .bt-translation')).toBeVisible();
+    await expect.poll(() =>
+        batchPayloads.flat().some(text => text.startsWith('Beta paragraph.'))).toBe(true);
+    expect(batchPayloads.flat().some(text => text.includes('Gamma oversized'))).toBe(false);
+
+    await page.locator('#bt-gear').click();
+    await page.locator('[data-action="export-epub"]').click();
+    const dialog = page.locator('#bt-export-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(/1 (de|of) 3/);
+    await expect(page.locator('[data-export-action="download-partial"]')).toBeVisible();
+    expect(exports).toHaveLength(0);
+
+    const batchesBeforeCancel = batchPayloads.flat().length;
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#bt-toast')).toContainText(/cancel/i);
+    expect(exports).toHaveLength(0);
+    expect(batchPayloads.flat()).toHaveLength(batchesBeforeCancel);
+
+    await page.locator('#bt-gear').click();
+    await page.locator('[data-action="export-epub"]').click();
+    await expect(dialog).toBeVisible();
+    failBeta = false;
+    await page.locator('[data-export-action="translate-missing"]').click();
+    await expect(dialog).toContainText(/2 (de|of) 3/);
+    expect(batchPayloads.flat().some(text => text.startsWith('Beta paragraph.'))).toBe(true);
+    expect(batchPayloads.flat().some(text => text.includes('Gamma oversized'))).toBe(false);
+    expect(exports).toHaveLength(0);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('[data-export-action="download-partial"]').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain('partial');
+    expect(exports).toHaveLength(1);
+    expect(exports[0].paragraphs).toEqual(['ES: Alpha paragraph.', 'ES: Beta paragraph.']);
+    await expect(page.locator('#bt-toast')).toContainText(/parcial|partial/);
 });
 
 test('glossary mutations refresh the book cache and retain another book across reload', async ({ page }) => {
