@@ -1848,7 +1848,8 @@
                 .find(el => (active.id && el.id === active.id)
                     || (active.dataset.action && el.dataset.action === active.dataset.action)
                     || (active.dataset.source && el.dataset.source === active.dataset.source));
-            control?.focus({ preventScroll: true });
+            const fallback = active.classList.contains('bt-gloss-del') && form.querySelector('#bt-gloss-source');
+            (control || fallback || null)?.focus({ preventScroll: true });
             menu.scrollTop = scroll;
         }
     }
@@ -2497,7 +2498,10 @@
             return Promise.resolve(true);
         }
         refreshAfterGlossaryChange();
-        return loadGlossary().then(() => true);
+        // A successful write is final. A slow follow-up read must not
+        // hold the edit lock or delay clearing the submitted draft.
+        loadGlossary();
+        return true;
     }
 
     function saveGlossaryTerm(source, target) {

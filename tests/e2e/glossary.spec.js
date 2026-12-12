@@ -79,7 +79,8 @@ test('glossary preserves a newer draft on save and exposes retryable save and de
         const del = page.locator('.bt-gloss-del');
         await del.click();
         await expect(action).toContainText('Could not remove');
-        await del.click();
+        await del.press('Enter');
+        await expect(source).toBeFocused();
         await expect(page.locator('#bt-gloss-count')).toHaveText('0');
         await expect(source).toHaveValue('next');
     } finally { release(); }
@@ -111,5 +112,32 @@ test('glossary ignores late entries and resets draft when a different book opens
         await response;
         await expect(page.locator('.bt-gloss-terms')).toHaveText('43 → term');
         await expect(page.locator('#bt-gloss-target')).toHaveValue('new book');
+    } finally { release(); }
+});
+
+test('glossary accepts the next edit while a post-save refresh stalls', async ({ page }) => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    let requests = 0;
+    const terms = [];
+    await page.route('**/bt-api/glossary*', async route => {
+        if (route.request().method() === 'POST') {
+            terms.push(route.request().postDataJSON().source);
+            return route.fulfill({ json: { ok: true } });
+        }
+        if (++requests === 2) await pending;
+        return route.fulfill({ json: { entries: [] } });
+    });
+    try {
+        await open(page);
+        await expect(page.locator('#bt-gloss-count')).toHaveText('0');
+        for (const word of ['alpha', 'beta']) {
+            await page.locator('#bt-gloss-source').fill(word);
+            await page.locator('#bt-gloss-target').fill('translation');
+            await page.locator('#bt-gloss-target').press('Enter');
+            await expect(page.locator('#bt-gloss-source')).toHaveValue('');
+        }
+        expect(terms).toEqual(['alpha', 'beta']);
+        await expect(page.locator('#bt-gloss-count')).toHaveText('0');
     } finally { release(); }
 });
