@@ -325,7 +325,8 @@ def run_scenario(scenario, engine, *, candidate=False):
             def outcomes(headers=None, source=None):
                 step = {'path': '/metrics', 'headers': headers or scenario.get('operator', [['X-BT-Token', TOKEN]]),
                         'source': source or scenario.get('operator_source', '127.0.0.9')}
-                if candidate and scenario['settings']['BT_AUTH_MODE'] in ('cwa_session', 'reader_session', 'forwarded'):
+                if (candidate and scenario['settings']['BT_AUTH_MODE'] in ('cwa_session', 'reader_session', 'forwarded')
+                        and not any(name.lower() == 'x-bt-token' for name, _ in step['headers'])):
                     step['headers'] = [*step['headers'], ['X-BT-Token', TOKEN]]
                 result = call(step)
                 if result['status'] != 200:
