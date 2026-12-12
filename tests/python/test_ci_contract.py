@@ -398,7 +398,9 @@ class CIContractTests(unittest.TestCase):
             self.assertNotIn("weebdb-docker", source)
             for checkout in source.split("actions/checkout@")[1:]:
                 self.assertIn("persist-credentials: false", checkout.split("\n      - ", 1)[0])
-            self.assertNotIn("secrets.", source)
+            # Detect both forge expression syntaxes without treating a
+            # hyphenated script filename as a secret context.
+            self.assertNotRegex(source, r"(?i)(?<![\w-])secrets\s*(?:\.|\[)")
 
     def test_single_docker_gate_cleans_up_on_success_and_failure(self):
         gates = []
