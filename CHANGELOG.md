@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Restored clean runtime image builds by updating the Alpine nginx pin from `1.30.8-r2` to `1.30.9-r0` after Alpine withdrew the previous package.
+- Updated the runtime image's SQLite library to `3.54.1-r0` to address three high-severity findings in the inherited Alpine package.
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed
