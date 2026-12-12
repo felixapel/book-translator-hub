@@ -1567,6 +1567,33 @@ async function assertReaderSafetyAndLanguageResolution() {
     assert.match(unknown.kavitaDom.window.document.querySelector('#bt-status-text').textContent,
         /select a source language/i,
         'Unknown source language must request a manual selection before translation');
+    const dialogDocument = unknown.kavitaDom.window.document;
+    const recovery = dialogDocument.querySelector('#bt-source-recovery');
+    assert(recovery && !recovery.hidden,
+        'Unknown source language must expose a visible source-picker recovery action');
+    assert.strictEqual(dialogDocument.querySelector('#bt-status').getAttribute('role'), 'status',
+        'Unknown-source updates must remain announced through a live status region');
+    assert.strictEqual(recovery.getAttribute('type'), 'button');
+    recovery.click();
+    assert.strictEqual(dialogDocument.querySelector('#bt-menu').classList.contains('bt-open'), true,
+        'Keyboard activation of the recovery action must open settings');
+    assert.strictEqual(unknown.payloads.length, 0,
+        'Opening the source picker must not send any paragraphs');
+    let picker = dialogDocument.querySelector('#bt-source-lang');
+    assert.strictEqual(dialogDocument.activeElement, picker,
+        'Recovery must focus the existing source-language picker');
+    picker.value = 'English';
+    picker.dispatchEvent(new unknown.kavitaDom.window.Event('change', { bubbles: true }));
+    const recoveryDeadline = Date.now() + 2000;
+    while (!unknown.payloads.length && Date.now() < recoveryDeadline) await wait(10);
+    assert.strictEqual(dialogDocument.querySelector('#bt-source-recovery'), null,
+        'The prompt must disappear once a valid language is selected');
+    assert.strictEqual(unknown.payloads.length, 1,
+        'Choosing a valid source language must resume translation');
+    assert.strictEqual(unknown.payloads[0].source_lang, 'English');
+    picker = dialogDocument.querySelector('#bt-source-lang');
+    assert.strictEqual(dialogDocument.activeElement, picker,
+        'The source picker must retain focus after the asynchronous recovery update');
     unknown.kavitaDom.window.close();
 }
 

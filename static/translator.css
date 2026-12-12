@@ -170,7 +170,36 @@
 #bt-bar[data-state="ratelimit"] #bt-status,
 #bt-bar[data-state="done"] #bt-status,
 #bt-bar[data-state="error"] #bt-status,
-#bt-bar[data-state="offline"] #bt-status { display: inline-flex; }
+#bt-bar[data-state="offline"] #bt-status,
+#bt-bar[data-state="source-unknown"] #bt-status { display: inline-flex; }
+/* Keep the live region mounted before the first status update. */
+#bt-bar[data-state="idle"] #bt-status {
+    display: inline-flex;
+    position: absolute;
+    width: 0;
+    height: 0;
+    padding: 0;
+    overflow: hidden;
+}
+#bt-bar[data-state="source-unknown"] {
+    width: max-content;
+    max-height: none;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+#bt-bar[data-state="source-unknown"] #bt-status {
+    width: auto;
+    max-width: 100%;
+    justify-content: center;
+}
+#bt-bar[data-state="source-unknown"] #bt-status-text {
+    white-space: normal;
+    overflow: visible;
+}
+@media (max-width: 660px) {
+    #bt-bar[data-state="source-unknown"] #bt-status { order: 1; flex-basis: 100%; }
+    #bt-bar[data-state="source-unknown"] #bt-lang { min-width: 0; max-width: 30vw; }
+}
 
 #bt-spinner {
     width: 15px; height: 15px; flex: 0 0 auto;
@@ -181,11 +210,21 @@
 }
 @keyframes bt-spin { to { transform: rotate(360deg); } }
 /* Spinner only while actively working */
+#bt-bar[data-state="idle"] #bt-spinner,
+#bt-bar[data-state="source-unknown"] #bt-spinner,
 #bt-bar[data-state="done"] #bt-spinner,
 #bt-bar[data-state="error"] #bt-spinner,
 #bt-bar[data-state="offline"] #bt-spinner { display: none; }
 
 #bt-status-text { font-size: 12px; font-weight: 500; letter-spacing: 0.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bt-bar #bt-source-recovery {
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.14);
+    white-space: normal;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+#bt-source-recovery:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 #bt-bar[data-state="done"] #bt-status-text { color: #8ed99f; }
 #bt-bar[data-state="error"] #bt-status { cursor: pointer; }
 #bt-bar[data-state="error"] #bt-status-text { color: #ff9e96; }
@@ -229,6 +268,7 @@
 /* Popover lives at body level (not inside the overflow:hidden bar) and is
    anchored bottom-center just above the pill. */
 #bt-menu {
+    box-sizing: border-box;
     position: fixed;
     left: 50%;
     bottom: 74px;

@@ -1130,25 +1130,24 @@
         if (!bar || !menu) return;
         const rect = bar.getBoundingClientRect();
         const menuWidth = menu.offsetWidth || 280;
-        const menuHeight = menu.offsetHeight || 300;
-
         let left = rect.left + (rect.width / 2) - (menuWidth / 2);
         left = Math.max(10, Math.min(window.innerWidth - menuWidth - 10, left));
         menu.style.left = left + 'px';
         menu.style.transform = 'none';
 
-        if (rect.top > menuHeight + 30) {
-            menu.style.top = 'auto';
-            menu.style.bottom = (window.innerHeight - rect.top + 10) + 'px';
-        } else {
-            menu.style.bottom = 'auto';
-            menu.style.top = Math.min(window.innerHeight - 80, rect.bottom + 10) + 'px';
-        }
+        // The source prompt can wrap to a second row. Place the scrollable
+        // dialog on the roomier side instead of pushing it off short screens.
+        const above = rect.top;
+        const below = window.innerHeight - rect.bottom;
+        const available = Math.max(0, Math.max(above, below) - 20);
+        menu.style.maxHeight = `min(80vh, 520px, ${available}px)`;
+        menu.style.top = above >= below ? 'auto' : (rect.bottom + 10) + 'px';
+        menu.style.bottom = above >= below ? (window.innerHeight - rect.top + 10) + 'px' : 'auto';
     }
 
     function setupBarDragEvents(bar) {
         function onPointerDown(e) {
-            if (e.target.closest('#bt-lang, #bt-gear, select')) return;
+            if (e.target.closest('#bt-lang, #bt-gear, #bt-source-recovery, select')) return;
             isDraggingBar = true;
             hasMovedDuringDrag = false;
             dragStartX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
@@ -1309,6 +1308,7 @@
         const status = document.getElementById('bt-status');
         status.onclick = retryFailed;
         status.onkeydown = (event) => {
+            if (event.target !== status) return; // Native controls handle their own keys.
             if (event.key === 'Enter' || event.key === ' ') {
                 if (bar.dataset.state === 'error') event.preventDefault();
                 retryFailed();
@@ -1322,6 +1322,9 @@
     function buildMenu() {
         const menu = document.getElementById('bt-menu');
         if (!menu) return;
+        // A glossary response can rebuild the open dialog while choosing a source.
+        const restoreSource = menu.classList.contains('bt-open')
+            && document.activeElement === menu.querySelector('#bt-source-lang');
         const entryCount = Object.keys(translatedParagraphs).length;
         const modeLabel = t[translationMode] || translationMode;
         const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -1500,6 +1503,23 @@
                 }
             };
         });
+        if (restoreSource) sourceSelect?.focus();
+    }
+
+    function showSourceRecovery(text) {
+        if (text.querySelector('#bt-source-recovery')) return;
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.id = 'bt-source-recovery';
+        action.textContent = t.sourceUnknown;
+        action.setAttribute('aria-haspopup', 'dialog');
+        action.setAttribute('aria-controls', 'bt-menu');
+        action.setAttribute('aria-expanded', String(document.getElementById('bt-menu')?.classList.contains('bt-open') || false));
+        action.onclick = (event) => {
+            event.stopPropagation();
+            toggleMenu({ focusSource: true });
+        };
+        text.replaceChildren(action);
     }
 
     function closeMenu({ restoreFocus = true } = {}) {
@@ -1511,19 +1531,23 @@
             menu.setAttribute('aria-hidden', 'true');
         }
         if (gear) gear.setAttribute('aria-expanded', 'false');
-        if (restoreFocus && wasOpen && gear) gear.focus();
+        document.getElementById('bt-source-recovery')?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && wasOpen) {
+            const trigger = menu.dataset.trigger && document.getElementById(menu.dataset.trigger);
+            (trigger || gear)?.focus();
+        }
     }
 
-    function toggleMenu() {
+    function toggleMenu({ focusSource = false } = {}) {
         const menu = document.getElementById('bt-menu');
         if (!menu) return;
         if (!menu.classList.contains('bt-open')) {
             buildMenu(); // refresh snapshot (mode/queue/gen)
             updateMenuPosition();
         }
-        menu.classList.toggle('bt-open');
-        if (menu.classList.contains('bt-open')) updateMenuPosition();
-        const isOpen = menu.classList.contains('bt-open');
+        const isOpen = focusSource || !menu.classList.contains('bt-open');
+        menu.classList.toggle('bt-open', isOpen);
+        if (isOpen) updateMenuPosition();
         if (isOpen) {
             // Lazy glossary load: only on explicit menu open, never during
             // background menu rebuilds, so no fetch fires unless the user
@@ -1535,10 +1559,16 @@
         }
         menu.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
         const gear = document.getElementById('bt-gear');
-        if (gear) gear.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        if (gear) gear.setAttribute('aria-expanded', String(isOpen));
+        document.getElementById('bt-source-recovery')?.setAttribute('aria-expanded', String(isOpen));
         if (isOpen) {
-            const target = menu.querySelector('select, button, [tabindex="0"]') || menu;
-            window.requestAnimationFrame(() => target.focus());
+            menu.dataset.trigger = focusSource ? 'bt-source-recovery' : 'bt-gear';
+            if (focusSource) {
+                menu.querySelector('#bt-source-lang')?.focus();
+            } else {
+                const target = menu.querySelector('select, button, [tabindex="0"]') || menu;
+                window.requestAnimationFrame(() => target.focus());
+            }
         } else if (gear) {
             gear.focus();
         }
@@ -1562,7 +1592,7 @@
             const now = Date.now();
             if (!availableLangCodes.has(SOURCE_LANG)) {
                 state = 'source-unknown';
-                text.textContent = t.sourceUnknown;
+                showSourceRecovery(text);
             } else if (isOffline) {
                 state = 'offline';
                 text.textContent = t.offline;
@@ -1608,7 +1638,12 @@
                 }, 2500);
             }
         }
+        if (state === 'idle' && text.hasChildNodes()) text.replaceChildren();
+        const previous = bar.dataset.state;
         bar.dataset.state = state;
+        if (state !== previous && (state === 'source-unknown' || previous === 'source-unknown')) {
+            applyBarPosition();
+        }
         if (status) {
             if (state === 'error') {
                 status.setAttribute('role', 'button');
