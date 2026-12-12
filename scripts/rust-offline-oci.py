@@ -7,25 +7,14 @@ Subcommands:
                               from an OCI layout dir or an OCI tar
   diffstat FILE_A FILE_B      byte counts/sizes for two files
 """
+from contextlib import contextmanager
 import hashlib
-import io
 import json
 import os
+from pathlib import Path, PurePosixPath
 import re
 import sys
 import tarfile
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def sha256_bytes(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def fail(msg):
@@ -33,142 +22,166 @@ def fail(msg):
     raise SystemExit(1)
 
 
-def check_layout(layout):
-    if not os.path.isdir(layout):
-        fail(f"not a directory: {layout}")
-    meta_path = os.path.join(layout, "oci-layout")
-    if not os.path.isfile(meta_path):
-        fail(f"missing oci-layout file in {layout}")
-    with open(meta_path, encoding="utf-8") as f:
-        meta = json.load(f)
-    if meta.get("imageLayoutVersion") != "1.0.0":
-        fail(f"unexpected oci-layout version in {layout}: {meta!r}")
-    with open(os.path.join(layout, "index.json"), encoding="utf-8") as f:
-        index = json.load(f)
-    manifests = index.get("manifests") or []
-    if not manifests:
-        fail(f"no manifests in index of {layout}")
+def relative_name(name):
+    # Tar writers may prefix './'. Stripping dots indiscriminately would
+    # rename a root-level OCI whiteout and resurrect its deleted directory.
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts:
+        fail(f"invalid archive path: {name!r}")
+    return str(path)
 
-    def blob_path(digest):
-        algo, _, hexpart = digest.partition(":")
-        if algo != "sha256" or not re.fullmatch(r"[a-f0-9]{64}", hexpart):
-            fail(f"unsupported digest in {layout}: {digest}")
-        return os.path.join(layout, "blobs", "sha256", hexpart)
 
-    def verify(desc, what):
-        digest = desc.get("digest", "")
-        size = desc.get("size")
-        path = blob_path(digest)
-        if not os.path.isfile(path):
-            fail(f"{what} blob missing in {layout}: {digest}")
-        actual_size = os.path.getsize(path)
-        if size is not None and actual_size != size:
-            fail(f"{what} size mismatch in {layout}: {digest} "
-                 f"index says {size}, file is {actual_size}")
-        if sha256_file(path) != digest.split(":", 1)[1]:
-            fail(f"{what} digest mismatch in {layout}: {digest}")
-        return path
+def members_by_name(archive):
+    result = {}
+    for member in archive:
+        name = relative_name(member.name)
+        if name in result and not (member.isdir() and result[name].isdir()):
+            fail(f"ambiguous archive entry: {name}")
+        result[name] = member
+    return result
 
-    for desc in manifests:
-        mpath = verify(desc, "manifest")
-        with open(mpath, encoding="utf-8") as f:
-            manifest = json.load(f)
-        cpath = verify(manifest["config"], "config")
-        with open(cpath, encoding="utf-8") as f:
-            config = json.load(f)
+
+@contextmanager
+def image_reader(image):
+    """Provide identical checked file access for OCI directories and exports."""
+    root = Path(image)
+    if root.is_dir():
+        def read(name):
+            path = root / name
+            if path.resolve() != root.resolve() / name or not path.is_file():
+                fail(f"missing or linked OCI file: {name}")
+            return path.open("rb")
+        yield read
+    else:
+        with tarfile.open(image, "r:*") as archive:
+            members = members_by_name(archive)
+
+            def read(name):
+                member = members.get(name)
+                if member is None or not member.isfile():
+                    fail(f"missing or linked OCI entry: {name}")
+                return archive.extractfile(member)
+            yield read
+
+
+@contextmanager
+def checked_blob(read, descriptor, kind):
+    if not isinstance(descriptor, dict):
+        fail(f"invalid {kind} descriptor")
+    digest = descriptor.get("digest")
+    size = descriptor.get("size")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        fail(f"unsupported {kind} digest")
+    if type(size) is not int or size < 0:
+        fail(f"invalid {kind} size")
+    expected = digest.removeprefix("sha256:")
+    with read("blobs/sha256/" + expected) as stream:
+        if stream.seek(0, os.SEEK_END) != size:
+            fail(f"{kind} size mismatch: {digest}")
+        stream.seek(0)
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            fail(f"{kind} digest mismatch: {digest}")
+        stream.seek(0)
+        yield stream
+
+
+def layer_file(archive, members, target):
+    """Resolve a file only when this layer establishes its contents."""
+    parts = target.split("/")
+    for i in range(1, len(parts)):
+        parent = members.get("/".join(parts[:i]))
+        if parent is not None and not parent.isdir():
+            fail(f"non-directory ancestor of {target}")
+    member = members.get(target)
+    if member is None:
+        # Whiteouts only hide LOWER layers. An upper replacement in the same
+        # changeset as a whiteout or opaque directory is still visible.
+        for i, part in enumerate(parts):
+            for marker in (".wh." + part, ".wh..wh..opq"):
+                if "/".join([*parts[:i], marker]) in members:
+                    fail(f"{target} removed by layer whiteout")
+        return None
+
+    # A same-layer hardlink shares its target's bytes. Refuse unresolved
+    # links and symlinks instead of looking up stale bytes in an older layer.
+    seen = set()
+    while member.islnk():
+        name = relative_name(member.linkname)
+        if name in seen or name not in members:
+            fail(f"unresolved hardlink for {target}")
+        seen.add(name)
+        member = members[name]
+    if not member.isfile():
+        fail(f"{target} is not a regular file")
+    return archive.extractfile(member).read()
+
+
+def read_object(stream):
+    data = json.load(stream)
+    if not isinstance(data, dict):
+        fail("expected an OCI JSON object")
+    return data
+
+
+def read_image(image, targets=()):
+    found = {}
+    with image_reader(image) as read:
+        with read("oci-layout") as stream:
+            if read_object(stream).get("imageLayoutVersion") != "1.0.0":
+                fail(f"unsupported layout in {image}")
+        with read("index.json") as stream:
+            index = read_object(stream)
+        descriptors = index.get("manifests")
+        if index.get("schemaVersion") != 2 or not isinstance(descriptors, list) or len(descriptors) != 1:
+            fail("expected one OCI image manifest")
+        with checked_blob(read, descriptors[0], "manifest") as stream:
+            manifest = read_object(stream)
+        layers = manifest.get("layers")
+        if manifest.get("schemaVersion") != 2 or not isinstance(layers, list) or not layers:
+            fail("invalid OCI image manifest")
+        with checked_blob(read, manifest.get("config"), "config") as stream:
+            config = read_object(stream)
         if (config.get("os"), config.get("architecture")) != ("linux", "amd64"):
-            fail(f"{layout} is {config.get('os')}/{config.get('architecture')}, "
-                 "expected linux/amd64")
-        for layer in manifest.get("layers", []):
-            verify(layer, "layer")
-        print(f"OK {layout} manifest={desc['digest']} "
-              f"config={manifest['config']['digest']} "
-              f"layers={len(manifest.get('layers', []))}")
+            fail(f"expected linux/amd64 image: {image}")
 
-
-def load_manifest_from_dir(layout):
-    with open(os.path.join(layout, "index.json"), encoding="utf-8") as f:
-        index = json.load(f)
-    desc = index["manifests"][0]
-    hexpart = desc["digest"].split(":", 1)[1]
-    path = os.path.join(layout, "blobs", "sha256", hexpart)
-    with open(path, encoding="utf-8") as f:
-        return json.load(f), ("dir", layout)
-
-
-def load_manifest_from_tar(path):
-    with tarfile.open(path, "r:*") as tf:
-        members = {}
-        for m in tf.getmembers():
-            members[m.name.lstrip("./")] = m
-        if "index.json" not in members:
-            fail(f"no index.json in OCI tar {path}")
-        index = json.loads(tf.extractfile(members["index.json"]).read())
-        desc = index["manifests"][0]
-        hexpart = desc["digest"].split(":", 1)[1]
-        mname = f"blobs/sha256/{hexpart}"
-        if mname not in members:
-            fail(f"manifest blob {mname} missing in OCI tar {path}")
-        manifest = json.loads(tf.extractfile(members[mname]).read())
-        return manifest, ("tar", path)
-
-
-def layer_bytes(source, digest):
-    hexpart = digest.split(":", 1)[1]
-    kind, root = source
-    if kind == "dir":
-        with open(os.path.join(root, "blobs", "sha256", hexpart), "rb") as f:
-            return f.read()
-    with tarfile.open(root, "r:*") as tf:
-        m = tf.getmember(f"blobs/sha256/{hexpart}")
-        return tf.extractfile(m).read()
-
-
-def member_bytes(tf, member):
-    data_file = tf.extractfile(member)
-    if data_file is not None:
-        return data_file.read()
-    if member.islnk() or member.issym():
-        target = tf.getmember(member.linkname.lstrip("./"))
-        return member_bytes(tf, target)
-    return None
-
-
-def extract_one(manifest, source, target, outdir):
-    layers = manifest.get("layers", [])
-    for layer in reversed(layers):
-        raw = layer_bytes(source, layer["digest"])
-        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tf:
-            names = {}
-            for m in tf.getmembers():
-                names[m.name.lstrip("./")] = m
-            tdir, _, tbase = target.rpartition("/")
-            whiteout = f"{tdir}/.wh.{tbase}" if tdir else f".wh.{tbase}"
-            if whiteout in names:
-                fail(f"{target} is deleted by a whiteout in layer "
-                     f"{layer['digest']}")
-            if target not in names:
-                continue
-            data = member_bytes(tf, names[target])
-            if data is None:
-                fail(f"{target} in layer {layer['digest']} has no data")
-            dest = os.path.join(outdir, os.path.basename(target))
-            with open(dest, "wb") as f:
-                f.write(data)
-            os.chmod(dest, 0o755)
-            print(f"{hashlib.sha256(data).hexdigest()} {len(data)} {target}")
-            return
-    fail(f"{target} not found in any layer")
+        # Read each layer once for all outstanding targets. Even shadowed
+        # layers must pass descriptor verification before we emit a receipt.
+        for descriptor in reversed(layers):
+            with checked_blob(read, descriptor, "layer") as stream:
+                if len(found) == len(targets):
+                    continue
+                with tarfile.open(fileobj=stream, mode="r:*") as archive:
+                    members = members_by_name(archive)
+                    for target in targets:
+                        if target not in found:
+                            data = layer_file(archive, members, target)
+                            if data is not None:
+                                found[target] = data
+        missing = [target for target in targets if target not in found]
+        if missing:
+            fail(f"missing image files: {', '.join(missing)}")
+        if not targets:
+            print(f"OK {image} manifest={descriptors[0]['digest']} "
+                  f"config={manifest['config']['digest']} layers={len(layers)}")
+    return found
 
 
 def cmd_extract(image, outdir, targets):
-    if os.path.isdir(image):
-        manifest, source = load_manifest_from_dir(image)
-    else:
-        manifest, source = load_manifest_from_tar(image)
+    names = [relative_name(name.lstrip("/")) for name in targets]
+    if "." in names or len(set(map(os.path.basename, names))) != len(names):
+        fail("invalid or duplicate output names")
+    files = read_image(image, names)
     os.makedirs(outdir, exist_ok=True)
-    for t in targets:
-        extract_one(manifest, source, t.lstrip("/"), outdir)
+    destinations = {name: Path(outdir) / os.path.basename(name) for name in names}
+    for dest in destinations.values():
+        if dest.is_symlink() or (dest.exists() and (not dest.is_file() or dest.stat().st_nlink != 1)):
+            fail(f"linked or non-regular output file: {dest}")
+    for name, dest in destinations.items():
+        dest.write_bytes(files[name])
+        dest.chmod(0o755)
+    for name in names:
+        data = files[name]
+        print(f"{hashlib.sha256(data).hexdigest()} {len(data)} {name}")
 
 
 def cmd_diffstat(a_path, b_path):
@@ -188,6 +201,13 @@ def cmd_diffstat(a_path, b_path):
 
 
 def main(argv):
+    try:
+        return run(argv)
+    except (OSError, ValueError, tarfile.TarError, EOFError) as error:
+        fail(error)
+
+
+def run(argv):
     if len(argv) < 2:
         fail(__doc__.strip())
     cmd = argv[1]
@@ -195,9 +215,9 @@ def main(argv):
         if len(argv) < 3:
             fail("check needs at least one layout directory")
         for layout in argv[2:]:
-            check_layout(layout)
+            read_image(layout)
     elif cmd == "extract":
-        if len(argv) < 4:
+        if len(argv) < 5:
             fail("extract needs IMAGE OUTDIR PATH...")
         cmd_extract(argv[2], argv[3], argv[4:])
     elif cmd == "diffstat":

@@ -22,9 +22,9 @@ def write_json(path, value):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
-def fake_layout(path):
+def fake_layout(path, layers=None):
     def blob(data):
-        content = json.dumps(data).encode()
+        content = data if isinstance(data, bytes) else json.dumps(data).encode()
         digest = hashlib.sha256(content).hexdigest()
         (path / "blobs/sha256" / digest).write_bytes(content)
         return {"digest": f"sha256:{digest}", "size": len(content)}
@@ -32,8 +32,10 @@ def fake_layout(path):
     (path / "blobs/sha256").mkdir(parents=True)
     write_json(path / "oci-layout", {"imageLayoutVersion": "1.0.0"})
     config = blob({"os": "linux", "architecture": "amd64"})
-    manifest = blob({"config": config, "layers": [blob("example layer")]})
-    write_json(path / "index.json", {"manifests": [manifest]})
+    layers = [blob(content) for content in (layers or [b"example layer"])]
+    manifest = blob({"schemaVersion": 2, "config": config, "layers": layers})
+    write_json(path / "index.json", {"schemaVersion": 2, "manifests": [manifest]})
+    return manifest, config, layers
 
 
 def vendor(path, name="vendor/example/src/lib.rs", kind=tarfile.REGTYPE):
@@ -256,15 +258,10 @@ elif args[:2] not in [["buildx", "inspect"], ["buildx", "create"], ["buildx", "r
                     archive.addfile(member, io.BytesIO(payload))
                     receipt.append(f"{hashlib.sha256(payload).hexdigest()} {len(payload)} {target}\n")
                 (self.bundle / f"reference-{profile}.txt").write_text("".join(receipt))
+        layout = tmp / "output-layout"
+        fake_layout(layout, [layer.getvalue()])
         with tarfile.open(tmp / "fixture.tar", "w") as image:
-            for name, content in (
-                ("index.json", json.dumps({"manifests": [{"digest": "sha256:abc"}]}).encode()),
-                ("blobs/sha256/abc", json.dumps({"layers": [{"digest": "sha256:def"}]}).encode()),
-                ("blobs/sha256/def", layer.getvalue()),
-            ):
-                member = tarfile.TarInfo(name)
-                member.size = len(content)
-                image.addfile(member, io.BytesIO(content))
+            image.add(layout, arcname=".")
         anchor = ri.seal(self.bundle, ri.plan(self.root, rev, BUILDKIT))
         env = dict(os.environ, PATH=f"{binary}:/usr/bin:/bin", TEMP_BASE=str(tmp),
                    BTH_RETAINED_DIR=str(self.bundle), BTH_BUILDKIT_IMAGE=BUILDKIT,
