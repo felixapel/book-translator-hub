@@ -1250,10 +1250,12 @@ journal records for the checkout's revision.
   records the prior and target images (by ID), the prior state and
   artifacts, and each snapshot's manifests. The state directory keeps only
   entries the v2.5.3 operator allows.
-- **Transitions:** stop, manifest, private snapshot, database checks on the
-  copy, target image, recreate, health, ownership recheck. A failure after
-  the old runtime is removed restarts the recorded prior image from its
-  recorded artifacts.
+- Build and verify the target while the prior runtime serves readers.
+  Recheck both image tags, ownership, state and artifacts before stopping.
+  Take a private snapshot, check its databases, activate the prepared
+  image by ID and verify health and ownership. If activation fails after
+  removal, recreate the recorded prior runtime by image ID from its saved
+  artifacts. Both activation documents stay private to that attempt.
 - **Rollback:** keeps data written after the switch when the data root has
   no unknown entries, the key files keep their bytes, modes and owners, and
   every database passes integrity, `user_version` 2 and the table check.

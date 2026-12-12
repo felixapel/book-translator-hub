@@ -315,7 +315,7 @@ def _activation_document(path: Path, attempt_dir: Path, tag: str, image_id: str)
         if service["image"] != tag:
             raise InstallError("unexpected Compose image in activation document")
         service["image"] = image_id
-    target = attempt_dir / "activation.compose.json"
+    target = attempt_dir / f"activation-{_sha256(image_id.encode())}.compose.json"
     _write_private_bytes(target, json.dumps(payload).encode())
     return target
 
@@ -446,13 +446,12 @@ class _SplitRuntime(_Runtime):
         for role, source in render_templates(config, plan).items():
             _write_private(state_dir / f"{role}.template.xml", source)
 
-    def create(self, config, plan, install_id: str, *, image_id: str = "",
-               attempt_dir: Path | None = None) -> None:
+    def create(self, config, plan, install_id: str, *, image_id: str,
+               attempt_dir: Path) -> None:
         state_dir = Path(config.state_dir)
         if config.install_profile == "compose-existing":
             document = state_dir / "deployment.compose.json"
-            if image_id and attempt_dir:
-                document = _activation_document(document, attempt_dir, config.image, image_id)
+            document = _activation_document(document, attempt_dir, config.image, image_id)
             self.docker.compose_up(document, config.install_name)
             names = [name for _role, name in reversed(self.roles(plan))]
             self.docker.wait_healthy(names, self.health_timeout_seconds)
@@ -577,11 +576,11 @@ class _HubRuntime(_Runtime):
             _write_hub_json(path, render_hub_compose(config, plan, install_id))
             self.docker.compose_validate(path, config.install_name)
 
-    def create(self, config, plan, install_id: str, *, image_id: str = "",
-               attempt_dir: Path | None = None) -> None:
+    def create(self, config, plan, install_id: str, *, image_id: str,
+               attempt_dir: Path) -> None:
         state_dir = Path(config.state_dir)
         document = state_dir / "deployment.hub.compose.json"
-        if config.install_profile == "compose-existing" and image_id and attempt_dir:
+        if config.install_profile == "compose-existing":
             document = _activation_document(document, attempt_dir, config.image, image_id)
         HubInstaller(self.docker)._create_runtime(
             config, install_id, document, state_dir / "hub.env", image_id=image_id,
@@ -758,8 +757,10 @@ class EngineSwitch:
         install_id = str(journal["install_id"])
         self._restore_artifacts(
             journal, attempt_dir, runtime.artifact_paths(prior_config, prior_plan))
-        runtime.create(prior_config, prior_plan, install_id)
-        ids = runtime.runtime_ids(prior_plan, install_id, journal["prior"]["image_id"])
+        prior_image_id = journal["prior"]["image_id"]
+        runtime.create(prior_config, prior_plan, install_id,
+                       image_id=prior_image_id, attempt_dir=attempt_dir)
+        ids = runtime.runtime_ids(prior_plan, install_id, prior_image_id)
         payload = self._prior_payload(journal, attempt_dir)
         for name, identifier in ids.items():
             payload["resources"][name]["id"] = identifier

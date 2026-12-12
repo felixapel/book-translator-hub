@@ -273,6 +273,7 @@ class SplitEngineSwitchTests(unittest.TestCase):
         journal = self.journal.load()
         self.assertEqual(journal["status"], "switch-failed")
         self.assertIn("health check failed", journal["error"])
+        self.assertEqual(self.docker.activation_images[-2:], [journal["prior"]["image_id"]] * 2)
         self.assertEqual(manifest_text(self.data), before)
         self.assert_only_runtime_ids_changed()
         self.assertEqual(
@@ -304,6 +305,9 @@ class SplitEngineSwitchTests(unittest.TestCase):
         actions = [call[0] for call in self.docker.calls]
         self.assertLess(actions.index("build_image"), actions.index("stop_container"))
         self.assertEqual(self.docker.activation_images, [self.journal.load()["target"]["image_id"]] * 2)
+        self.docker.activation_images.clear()
+        self.rollback()
+        self.assertEqual(self.docker.activation_images, [self.journal.load()["prior"]["image_id"]] * 2)
 
     def test_identity_change_during_preparation_aborts_before_stop(self):
         original = self.docker.build_image
