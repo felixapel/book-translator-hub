@@ -4,7 +4,20 @@ This guide details how to work on the `book-translator` codebase.
 
 ## Backend Development
 
-The backend is a Flask application running in python. 
+The maintained v2 runtime uses Flask on Python 3.11 and Gunicorn 27.
+Keep the hash-locked Python runtime patched throughout v2 maintenance and
+reassess interpreter support before each release. The v2.5.3 parity harness
+uses its own archived requirements, including Gunicorn 22.
+
+Run the loopback WSGI rehearsal with the current runtime lock installed.
+
+```bash
+python3 tests/integration/gunicorn_maintenance.py
+```
+
+It checks HTTP framing, forwarded scheme, streaming, graceful termination
+and replacement of a silent worker. The threaded server requires application
+deadlines for individual requests even when worker heartbeats are healthy.
 
 ### Local Setup
 
