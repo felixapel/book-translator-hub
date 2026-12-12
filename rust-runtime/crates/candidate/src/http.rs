@@ -331,10 +331,15 @@ async fn middleware_entry(
                 Duration::try_from_secs_f64(state.config.request_deadline + 60.0)
                     .unwrap_or(Duration::MAX)
             });
+        let stream_start = response
+            .extensions()
+            .get::<m3_http::StreamStart>()
+            .map_or_else(Instant::now, |value| value.0);
         let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {
             let _permit = permit;
-            let _ = tokio::time::timeout(bound, release_rx).await;
+            let _ = tokio::time::timeout(bound.saturating_sub(stream_start.elapsed()), release_rx)
+                .await;
         });
         let stream = HandlerPermitStream {
             inner: body.into_data_stream(),

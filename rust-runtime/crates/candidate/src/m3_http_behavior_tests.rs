@@ -960,7 +960,7 @@ async fn stalled_stream_client_releases_the_upstream_slot_at_the_deadline() {
         .await;
     assert_eq!(first.status(), StatusCode::OK);
     // Hold `first` unread: its producer fills the channel and stalls
-    // until its 900 ms deadline (plus the bounded terminal grace)
+    // until its 900 ms deadline
     // releases the slot, all while the body stays held.
     tokio::time::sleep(Duration::from_millis(1400)).await;
     let (status, text) = tokio::time::timeout(
@@ -1120,6 +1120,193 @@ async fn stalled_provider_mid_stream_ends_at_the_budget_deadline() {
             .single_lookup("Hello world", "local", "primary-model")
             .await,
         None
+    );
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn stream_limit_interrupts_silent_provider_before_request_budget() {
+    let provider = serve(|_| async {
+        Reply::Steps(vec![
+            (Duration::ZERO, sse_head()),
+            (Duration::from_secs(30), vec![]),
+        ])
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(
+            provider.port,
+            None,
+            &[("BT_REQUEST_DEADLINE_SECONDS", "15")],
+        ),
+        Some(Duration::from_millis(150)),
+    )
+    .await;
+    let (_, text) = tokio::time::timeout(
+        Duration::from_secs(2),
+        fixture.call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text":"Hello world"})),
+        ),
+    )
+    .await
+    .expect("a pending read must respect the shorter stream limit");
+    assert_deadline_frame(&sse_frames(&text));
+    assert_eq!(
+        fixture
+            .single_lookup("Hello world", "local", "primary-model")
+            .await,
+        None
+    );
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn dropping_a_body_releases_the_single_provider_slot_before_deadline() {
+    let provider = serve(|body| async move {
+        if body.to_string().contains("Waiting") {
+            return Reply::Steps(vec![
+                (Duration::ZERO, sse_head()),
+                (Duration::from_secs(30), vec![]),
+            ]);
+        }
+        let mut reply = sse_head();
+        reply.extend(sse_event("Done"));
+        reply.extend(sse_finish());
+        Reply::Steps(vec![(Duration::ZERO, reply)])
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(
+            provider.port,
+            None,
+            &[
+                ("BT_REQUEST_DEADLINE_SECONDS", "15"),
+                ("BT_MAX_UPSTREAM_INFLIGHT", "1"),
+                ("BT_UPSTREAM_QUEUE_TIMEOUT", "5"),
+            ],
+        ),
+        None,
+    )
+    .await;
+    let held = fixture
+        .raw_call("POST", "/translate/stream", Some(json!({"text":"Waiting"})))
+        .await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while provider.requests().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(held);
+    let (_, text) = tokio::time::timeout(
+        Duration::from_secs(2),
+        fixture.call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text":"Hello world"})),
+        ),
+    )
+    .await
+    .expect("disconnect must abort a pending provider read");
+    let frames = sse_frames(&text);
+    assert_eq!(frames.last().unwrap().0.as_deref(), Some("done"));
+    assert_eq!(provider.requests().len(), 2);
+    fixture.finish().await;
+}
+
+async fn hold_storage(storage: StorageHandle) -> std::sync::mpsc::Sender<()> {
+    let (release, wait) = std::sync::mpsc::channel();
+    let (ready, started) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        storage
+            .call(move |_| {
+                let _ = ready.send(());
+                let _ = wait.recv_timeout(Duration::from_secs(8));
+                Ok(())
+            })
+            .await
+            .unwrap();
+    });
+    started.await.unwrap();
+    release
+}
+
+#[tokio::test]
+async fn stream_storage_lookup_obeys_the_deadline() {
+    let provider = serve(|_| async { Reply::Drop }).await;
+    let fixture = Fixture::new(
+        translator(provider.port, None, &[]),
+        Some(Duration::from_millis(250)),
+    )
+    .await;
+    let hold = hold_storage(fixture.storage.clone()).await;
+    let response = tokio::time::timeout(
+        Duration::from_secs(2),
+        fixture.call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text":"Hello world"})),
+        ),
+    )
+    .await;
+    drop(hold);
+    assert_deadline_frame(&sse_frames(&response.expect("lookup held stream open").1));
+    assert!(provider.requests().is_empty());
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn stream_storage_write_cannot_hold_eof_and_accepted_writes_still_finish() {
+    let arrived = Arc::new(tokio::sync::Notify::new());
+    let resume = Arc::new(tokio::sync::Notify::new());
+    let provider = serve({
+        let (arrived, resume) = (arrived.clone(), resume.clone());
+        move |_| {
+            let (arrived, resume) = (arrived.clone(), resume.clone());
+            async move {
+                arrived.notify_one();
+                resume.notified().await;
+                let mut body = sse_head();
+                body.extend(sse_event("Uno"));
+                body.extend(sse_finish());
+                Reply::Steps(vec![(Duration::ZERO, body)])
+            }
+        }
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(provider.port, None, &[]),
+        Some(Duration::from_millis(500)),
+    )
+    .await;
+    let response = fixture
+        .raw_call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text":"Hello world"})),
+        )
+        .await;
+    tokio::time::timeout(Duration::from_secs(2), arrived.notified())
+        .await
+        .unwrap();
+    let hold = hold_storage(fixture.storage.clone()).await;
+    resume.notify_one();
+    let bytes =
+        tokio::time::timeout(Duration::from_secs(2), to_bytes(response.into_body(), 4096)).await;
+    drop(hold);
+    let text = String::from_utf8(bytes.expect("write held stream open").unwrap().to_vec()).unwrap();
+    let frames = sse_frames(&text);
+    assert_eq!(frames[0].1["delta"], "Uno");
+    assert_eq!(frames[1].1["translated"], "Uno");
+    assert_eq!(
+        fixture
+            .single_lookup("Hello world", "local", "primary-model")
+            .await
+            .as_deref(),
+        Some("Uno")
     );
     fixture.finish().await;
 }

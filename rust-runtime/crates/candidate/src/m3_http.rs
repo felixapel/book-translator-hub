@@ -33,9 +33,10 @@ use uuid::Uuid;
 
 const STATS_TTL: Duration = Duration::from_secs(5);
 
-/// Bounded window past the stream deadline for delivering the terminal
-/// frame to a receiver that is actively draining the channel.
-const TERMINAL_DELIVERY_GRACE: Duration = Duration::from_millis(250);
+/// Carry the producer's start to the handler so neither side can reset
+/// the delivery deadline when the response is handed to the HTTP server.
+#[derive(Clone, Copy)]
+pub(crate) struct StreamStart(pub Instant);
 
 pub struct M3State {
     pub translator: Arc<Translator>,
@@ -73,7 +74,8 @@ impl M3State {
     /// the body are bounded by this duration from the stream start.
     pub(crate) fn stream_total(&self) -> Duration {
         self.stream_total_override.unwrap_or_else(|| {
-            Duration::from_secs_f64(self.translator.settings.request_deadline + 60.0)
+            Duration::try_from_secs_f64(self.translator.settings.request_deadline + 60.0)
+                .unwrap_or(Duration::MAX)
         })
     }
 }
@@ -338,14 +340,16 @@ fn sse(body: Body) -> Response {
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/event-stream; charset=utf-8"),
     );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert("X-Accel-Buffering", HeaderValue::from_static("no"));
     response
 }
 
-fn fixed_sse(frames: Vec<Bytes>) -> Response {
+fn fixed_sse(start: Instant, frames: Vec<Bytes>) -> Response {
     let stream = futures_util::stream::iter(frames.into_iter().map(Ok::<_, Infallible>));
-    sse(Body::from_stream(stream))
+    let mut response = sse(Body::from_stream(stream));
+    response.extensions_mut().insert(StreamStart(start));
+    response
 }
 
 /// Aborts the producer when the response body is dropped (client gone).
@@ -403,58 +407,89 @@ impl DeltaSink for StreamSink {
 }
 
 pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Response {
+    let start = Instant::now();
     let r = fields(&data);
     let text = python_strip(data.get("text").and_then(Value::as_str).unwrap_or("")).to_owned();
     let id = ctx.id.to_string();
     if text.is_empty() {
-        return fixed_sse(vec![
-            frame(None, vec![("delta", json!("")), ("cached", json!(false))]),
-            frame(
-                Some("done"),
-                vec![
-                    ("translated", json!("")),
-                    ("cached", json!(false)),
-                    ("elapsed_ms", json!(0)),
-                    ("request_id", json!(id)),
-                ],
-            ),
-        ]);
+        return fixed_sse(
+            start,
+            vec![
+                frame(None, vec![("delta", json!("")), ("cached", json!(false))]),
+                frame(
+                    Some("done"),
+                    vec![
+                        ("translated", json!("")),
+                        ("cached", json!(false)),
+                        ("elapsed_ms", json!(0)),
+                        ("request_id", json!(id)),
+                    ],
+                ),
+            ],
+        );
     }
     if r.source == r.target {
-        return fixed_sse(vec![
-            frame(None, vec![("delta", json!(text)), ("cached", json!(false))]),
-            frame(
-                Some("done"),
-                vec![
-                    ("translated", json!(text)),
-                    ("cached", json!(false)),
-                    ("skipped", json!("source==target")),
-                    ("elapsed_ms", json!(0)),
-                    ("request_id", json!(id)),
-                ],
-            ),
-        ]);
+        return fixed_sse(
+            start,
+            vec![
+                frame(None, vec![("delta", json!(text)), ("cached", json!(false))]),
+                frame(
+                    Some("done"),
+                    vec![
+                        ("translated", json!(text)),
+                        ("cached", json!(false)),
+                        ("skipped", json!("source==target")),
+                        ("elapsed_ms", json!(0)),
+                        ("request_id", json!(id)),
+                    ],
+                ),
+            ],
+        );
     }
     let translator = ctx.m3.translator.clone();
-    let glossary = translator.matching_glossary(&request_glossary(&ctx, &r.book).await, &text);
-    if let Some(hit) = cache_lookup(&ctx, &text, &r, &glossary).await {
-        ctx.metrics.record(0.0, 1, 0, false);
-        ctx.m3.invalidate_stats();
-        return fixed_sse(vec![
-            frame(None, vec![("delta", json!(hit)), ("cached", json!(true))]),
-            frame(
-                Some("done"),
+    let total = ctx.m3.stream_total();
+    let lookup = async {
+        let glossary = translator.matching_glossary(&request_glossary(&ctx, &r.book).await, &text);
+        let hit = cache_lookup(&ctx, &text, &r, &glossary).await;
+        (glossary, hit)
+    };
+    let Ok((glossary, hit)) =
+        tokio::time::timeout(total.saturating_sub(start.elapsed()), lookup).await
+    else {
+        ctx.metrics.record(elapsed_ms(start) as f64, 0, 1, true);
+        ctx.metrics.outcome("translation_failed");
+        return fixed_sse(
+            start,
+            vec![frame(
+                Some("error"),
                 vec![
-                    ("translated", json!(hit)),
-                    ("cached", json!(true)),
-                    ("elapsed_ms", json!(0)),
+                    ("error", json!("stream_deadline_exceeded")),
+                    ("error_code", json!("stream_deadline_exceeded")),
                     ("request_id", json!(id)),
                 ],
-            ),
-        ]);
+            )],
+        );
+    };
+    if let Some(hit) = hit {
+        ctx.metrics.record(0.0, 1, 0, false);
+        ctx.m3.invalidate_stats();
+        return fixed_sse(
+            start,
+            vec![
+                frame(None, vec![("delta", json!(hit)), ("cached", json!(true))]),
+                frame(
+                    Some("done"),
+                    vec![
+                        ("translated", json!(hit)),
+                        ("cached", json!(true)),
+                        ("elapsed_ms", json!(0)),
+                        ("request_id", json!(id)),
+                    ],
+                ),
+            ],
+        );
     }
     let budget = translator.budget();
-    let start = Instant::now();
     // Two slots: a buffered delta plus headroom so the terminal frame
     // can land behind it for a draining client.
     let (tx, rx) = mpsc::channel::<Bytes>(2);
@@ -479,25 +514,24 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
         let mut sink = StreamSink {
             tx: tx.clone(),
             start,
-            total: m3.stream_total(),
+            total,
             cap: settings.max_upstream_response_bytes,
             bytes: 0,
             full: String::new(),
             backend: "local".into(),
         };
-        let outcome = m3
-            .translator
-            .translate_stream(
+        let remaining = sink.total.saturating_sub(start.elapsed());
+        let outcome = match tokio::time::timeout(
+            remaining,
+            m3.translator.translate_stream(
                 &text, &r.source, &r.target, &budget, r.allow, &glossary, &mut sink,
-            )
-            .await
-            .and_then(|()| {
-                if start.elapsed() > sink.total {
-                    Err(TranslateError::Sink(SinkStop::Deadline))
-                } else {
-                    Ok(())
-                }
-            });
+            ),
+        )
+        .await
+        {
+            Ok(result) if start.elapsed() < sink.total => result,
+            _ => Err(TranslateError::Sink(SinkStop::Deadline)),
+        };
         let elapsed = elapsed_ms(start);
         let error = |code: &str| {
             frame(
@@ -530,7 +564,12 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
                         &sink.backend,
                         &model,
                     ) {
-                        cache_write(&ctx, vec![(text.clone(), complete.clone(), scope)], &r).await;
+                        // Waiting for persistence is best effort. Dropping the
+                        // receiver leaves an accepted SQLite transaction intact.
+                        let write =
+                            cache_write(&ctx, vec![(text.clone(), complete.clone(), scope)], &r);
+                        let _ = tokio::time::timeout(total.saturating_sub(start.elapsed()), write)
+                            .await;
                     }
                     frame(
                         Some("done"),
@@ -590,13 +629,14 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
                 }
             }
         };
-        // The terminal frame gets bounded delivery like deltas, plus a
-        // short grace past the deadline so a draining receiver can free
-        // the channel slot and still receive it. A stalled receiver
-        // delays this task by at most the grace, never indefinitely.
+        // A ready receiver can still get the deadline error. A full
+        // channel must never buy more time after the deadline.
         let remaining = sink.total.saturating_sub(start.elapsed());
-        let wait = remaining.max(TERMINAL_DELIVERY_GRACE);
-        let _ = tokio::time::timeout(wait, tx.send(last)).await;
+        if remaining.is_zero() {
+            let _ = tx.try_send(last);
+        } else {
+            let _ = tokio::time::timeout(remaining, tx.send(last)).await;
+        }
     });
     let guard = AbortOnDrop(task.abort_handle());
     let stream = futures_util::stream::unfold((rx, guard), |(mut rx, guard)| async move {
@@ -604,7 +644,9 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
             .await
             .map(|bytes| (Ok::<_, Infallible>(bytes), (rx, guard)))
     });
-    sse(Body::from_stream(stream))
+    let mut response = sse(Body::from_stream(stream));
+    response.extensions_mut().insert(StreamStart(start));
+    response
 }
 
 pub async fn translate_batch(ctx: Context<'_>, data: Map<String, Value>) -> Response {
