@@ -14,12 +14,7 @@ use std::time::Instant;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
-    sync::Mutex,
 };
-
-/// The provider resolver slots are a process-wide pool. Tests that read them
-/// (hostname posts) or drain them must not overlap.
-static RESOLVER_LOCK: Mutex<()> = Mutex::const_new(());
 
 const OK_BODY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
 

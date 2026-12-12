@@ -17134,6 +17134,11 @@ fn idna2008_encode(s: &str) -> Option<String> {
     (result.len() <= limit).then_some(result)
 }
 
+/// The provider resolver slots are a process-wide pool. Tests that read them
+/// (hostname posts) or drain them must not overlap.
+#[cfg(test)]
+static RESOLVER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(test)]
 #[path = "transport_behavior_tests.rs"]
 mod behavior_tests;
@@ -17909,6 +17914,7 @@ mod tests {
     /// scoped loopback URL never connects.
     #[tokio::test]
     async fn unpinned_scoped_literal_drops_scope_and_fails() {
+        let _serial = RESOLVER_LOCK.lock().await;
         let slots = Arc::new(Semaphore::new(2));
         let resolved = bounded_resolve_socket_addrs("fe80::1%lo", 9, None, &slots)
             .await
@@ -18135,6 +18141,7 @@ mod tests {
     /// into the Host header.
     #[tokio::test]
     async fn requests_stage_classes_match_reference() {
+        let _serial = RESOLVER_LOCK.lock().await;
         let b = budget(Duration::from_secs(5));
         // `prepare_cookies` plain ValueError -> LocationValue.
         for url in [
