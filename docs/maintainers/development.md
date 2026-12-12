@@ -230,3 +230,20 @@ the toolbar and observers are removed. Test native login and, for OIDC, perform
 the version-specific browser check before treating it as supported. Do not use
 private book text in evidence.
 
+
+## Secret scanning
+
+Run `sh scripts/scan-secrets.sh` in a full Linux amd64 checkout. Both forges
+fetch complete history for this gate. The script checks the scanner digest,
+requires a synthetic positive control and scans additions on all local refs,
+including first-parent merge diffs. Inline skip comments are ignored.
+Gitleaks counts commits with added text. Compare its total with the distinct
+commits with positive additions in
+`git log --all --full-history --diff-merges=first-parent --root --numstat`.
+Empty commits, deletions and binary-only changes have no text additions.
+
+Keep results redacted. Review the introducing diff privately. Only an exact
+commit, path, detector and line fingerprint of a verified false positive may
+be added to `.gitleaksignore`. Require independent review for changes to
+the scanner, exceptions and workflow. Treat any genuine credential as exposed
+and arrange revocation and replacement with its owner before remediation.
