@@ -270,6 +270,30 @@ impl Fixture {
         (status, String::from_utf8(bytes.to_vec()).unwrap())
     }
 
+    /// Like `call`, but returns the response without reading its body, so a
+    /// test can hold a streaming body unread (a stalled client).
+    async fn raw_call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> axum::response::Response {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("X-BT-Token", TOKEN);
+        if body.is_some() {
+            builder = builder.header("Content-Type", "application/json");
+        }
+        let mut request = builder
+            .body(Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(Peer("127.0.0.1:12345".parse().unwrap())));
+        self.app.clone().oneshot(request).await.unwrap()
+    }
+
     async fn json(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
         let (status, text) = self.call(method, path, body).await;
         (status, serde_json::from_str(&text).unwrap_or(Value::Null))
@@ -864,5 +888,238 @@ async fn shared_api_contract_checks_admission_and_json_types() {
         }
     }
     assert!(provider.requests().is_empty());
+    fixture.finish().await;
+}
+
+// ---------------------------------------------------------------------------
+// E. Stalled clients and saturated streams (H11)
+// ---------------------------------------------------------------------------
+
+/// A sink send to a full channel must fail at the stream deadline instead
+/// of blocking the producer (and its upstream permit) forever.
+#[tokio::test]
+async fn stalled_sink_send_times_out_at_the_stream_deadline() {
+    let (tx, mut rx) = mpsc::channel::<Bytes>(1);
+    let mut sink = StreamSink {
+        tx,
+        start: Instant::now(),
+        total: Duration::from_millis(200),
+        cap: 1024,
+        bytes: 0,
+        full: String::new(),
+        backend: "local".into(),
+    };
+    sink.deliver("Uno".into(), "local").await.unwrap();
+    let started = Instant::now();
+    let outcome =
+        tokio::time::timeout(Duration::from_secs(2), sink.deliver("Dos".into(), "local")).await;
+    assert_eq!(
+        outcome,
+        Ok(Err(SinkStop::Deadline)),
+        "the blocked send must end at the deadline, not hang"
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(rx.try_recv().is_ok(), "the first frame stays buffered");
+    assert!(rx.try_recv().is_err(), "the refused delta was not sent");
+}
+
+/// H11: a client that holds the SSE body without reading stalls the
+/// producer on a full channel. The producer and its single upstream slot
+/// must be released at the stream deadline anyway, so a later stream on
+/// the same single-slot translator completes while the first body is
+/// still held unread.
+#[tokio::test]
+async fn stalled_stream_client_releases_the_upstream_slot_at_the_deadline() {
+    let provider = serve(|_| async {
+        let mut body = sse_head();
+        for i in 0..10 {
+            body.extend(sse_event(&format!("D{i} ")));
+        }
+        body.extend(sse_finish());
+        Reply::Steps(vec![(Duration::ZERO, body)])
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(
+            provider.port,
+            None,
+            &[
+                ("BT_MAX_UPSTREAM_INFLIGHT", "1"),
+                ("BT_UPSTREAM_QUEUE_TIMEOUT", "5"),
+            ],
+        ),
+        Some(Duration::from_millis(900)),
+    )
+    .await;
+    let first = fixture
+        .raw_call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text": "Hello world"})),
+        )
+        .await;
+    assert_eq!(first.status(), StatusCode::OK);
+    // Hold `first` unread: its producer fills the channel and stalls
+    // until its 900 ms deadline (plus the bounded terminal grace)
+    // releases the slot, all while the body stays held.
+    tokio::time::sleep(Duration::from_millis(1400)).await;
+    let (status, text) = tokio::time::timeout(
+        Duration::from_secs(6),
+        fixture.call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text": "Hello world"})),
+        ),
+    )
+    .await
+    .expect("the second stream must complete once the stalled deadline releases the slot");
+    assert_eq!(status, StatusCode::OK);
+    let frames = sse_frames(&text);
+    assert_eq!(
+        frames.last().map(|(event, _)| event.as_deref()),
+        Some(Some("done")),
+        "{text}"
+    );
+    // The held body now drains to its buffered frame and ends: the
+    // producer is gone, so nothing more can arrive on it.
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(2),
+        axum::body::to_bytes(first.into_body(), 1 << 20),
+    )
+    .await
+    .expect("the held body must end after the producer deadline");
+    let frames = sse_frames(core::str::from_utf8(&bytes.unwrap()).unwrap());
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert_eq!(frames[0], (None, json!({"delta": "D0 ", "cached": false})));
+    assert_eq!(frames[1], (None, json!({"delta": "D1 ", "cached": false})));
+    fixture.finish().await;
+}
+
+/// H11: handler capacity is bounded by the response body. Holding eight
+/// SSE bodies unread must not retain all eight handler slots past the
+/// stream deadline: `/ping` is served while the bodies are still held.
+#[tokio::test]
+async fn held_stream_bodies_release_handler_capacity_at_the_deadline() {
+    let provider = serve(|_| async {
+        let mut body = sse_head();
+        body.extend(sse_event("Uno"));
+        body.extend(sse_event("Dos"));
+        body.extend(sse_event("Tres"));
+        body.extend(sse_finish());
+        Reply::Steps(vec![(Duration::ZERO, body)])
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(provider.port, None, &[]),
+        Some(Duration::from_millis(300)),
+    )
+    .await;
+    let mut held = Vec::new();
+    for _ in 0..8 {
+        let response = fixture
+            .raw_call(
+                "POST",
+                "/translate/stream",
+                Some(json!({"text": "Hello world"})),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        held.push(response);
+    }
+    let (status, _) =
+        tokio::time::timeout(Duration::from_secs(5), fixture.json("GET", "/ping", None))
+            .await
+            .expect("handler slots must be released at the deadline while bodies stay held");
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(held.len(), 8, "the bodies were never read or dropped");
+    drop(held);
+    fixture.finish().await;
+}
+
+/// H11 guard: a normally drained stream still completes with deltas and
+/// the `done` frame, and caches its result.
+#[tokio::test]
+async fn normal_sse_stream_completes_with_done_frame() {
+    let provider = serve(|_| async {
+        let mut body = sse_head();
+        body.extend(sse_event("Uno"));
+        body.extend(sse_event("Dos"));
+        body.extend(sse_finish());
+        Reply::Steps(vec![(Duration::ZERO, body)])
+    })
+    .await;
+    let fixture = Fixture::new(translator(provider.port, None, &[]), None).await;
+    let (status, text) = fixture
+        .call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text": "Hello world"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let frames = sse_frames(&text);
+    assert_eq!(frames.len(), 3, "{text}");
+    assert_eq!(frames[0], (None, json!({"delta": "Uno", "cached": false})));
+    assert_eq!(frames[1], (None, json!({"delta": "Dos", "cached": false})));
+    let (event, data) = &frames[2];
+    assert_eq!(event.as_deref(), Some("done"));
+    assert_eq!(data["translated"], "UnoDos");
+    assert_eq!(data["backend"], "local");
+    assert_eq!(
+        fixture
+            .single_lookup("Hello world", "local", "primary-model")
+            .await,
+        Some("UnoDos".to_owned())
+    );
+    fixture.finish().await;
+}
+
+/// H11: a provider that stalls mid-stream (headers and one delta sent,
+/// then silence) ends the stream at the one absolute budget deadline
+/// for provider reads, with the budget error frame and no cache write.
+#[tokio::test]
+async fn stalled_provider_mid_stream_ends_at_the_budget_deadline() {
+    let provider = serve(|_| async {
+        let mut first = sse_head();
+        first.extend(sse_event("Uno"));
+        Reply::Steps(vec![
+            (Duration::ZERO, first),
+            (Duration::from_secs(3600), Vec::new()),
+        ])
+    })
+    .await;
+    let fixture = Fixture::new(
+        translator(
+            provider.port,
+            None,
+            &[("BT_REQUEST_DEADLINE_SECONDS", "0.4")],
+        ),
+        None,
+    )
+    .await;
+    let (status, text) = tokio::time::timeout(
+        Duration::from_secs(5),
+        fixture.call(
+            "POST",
+            "/translate/stream",
+            Some(json!({"text": "Hello world"})),
+        ),
+    )
+    .await
+    .expect("a stalled provider must end the stream at the budget deadline");
+    assert_eq!(status, StatusCode::OK);
+    let frames = sse_frames(&text);
+    assert_eq!(frames.len(), 2, "{text}");
+    assert_eq!(frames[0], (None, json!({"delta": "Uno", "cached": false})));
+    let (event, data) = &frames[1];
+    assert_eq!(event.as_deref(), Some("error"));
+    assert_eq!(data["error"], "work_budget_exhausted");
+    assert_eq!(data["reason"], "deadline");
+    assert_eq!(
+        fixture
+            .single_lookup("Hello world", "local", "primary-model")
+            .await,
+        None
+    );
     fixture.finish().await;
 }

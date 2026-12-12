@@ -33,6 +33,10 @@ use uuid::Uuid;
 
 const STATS_TTL: Duration = Duration::from_secs(5);
 
+/// Bounded window past the stream deadline for delivering the terminal
+/// frame to a receiver that is actively draining the channel.
+const TERMINAL_DELIVERY_GRACE: Duration = Duration::from_millis(250);
+
 pub struct M3State {
     pub translator: Arc<Translator>,
     pub generation: String,
@@ -62,6 +66,15 @@ impl M3State {
     }
     pub(crate) fn invalidate_stats(&self) {
         *self.stats.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+    /// The one absolute allowance for a whole stream: provider work is
+    /// bounded by the request budget, and every channel delivery
+    /// (deltas and the terminal frame) plus the handler slot held by
+    /// the body are bounded by this duration from the stream start.
+    pub(crate) fn stream_total(&self) -> Duration {
+        self.stream_total_override.unwrap_or_else(|| {
+            Duration::from_secs_f64(self.translator.settings.request_deadline + 60.0)
+        })
     }
 }
 
@@ -372,10 +385,19 @@ impl DeltaSink for StreamSink {
                 None,
                 vec![("delta", json!(delta)), ("cached", json!(false))],
             );
-            self.tx
-                .send(frame)
-                .await
-                .map_err(|_| SinkStop::Disconnected)
+            // Bounded delivery: a client that stops reading fills the
+            // channel, and the send must end at the stream deadline so
+            // the producer task and its upstream slot are released
+            // instead of being retained by the stalled receiver.
+            let remaining = self.total.saturating_sub(self.start.elapsed());
+            if remaining.is_zero() {
+                return Err(SinkStop::Deadline);
+            }
+            match tokio::time::timeout(remaining, self.tx.send(frame)).await {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(_)) => Err(SinkStop::Disconnected),
+                Err(_) => Err(SinkStop::Deadline),
+            }
         })
     }
 }
@@ -433,7 +455,9 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
     }
     let budget = translator.budget();
     let start = Instant::now();
-    let (tx, rx) = mpsc::channel::<Bytes>(1);
+    // Two slots: a buffered delta plus headroom so the terminal frame
+    // can land behind it for a draining client.
+    let (tx, rx) = mpsc::channel::<Bytes>(2);
     let task_ctx = (
         ctx.m3.clone(),
         ctx.storage.clone(),
@@ -455,9 +479,7 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
         let mut sink = StreamSink {
             tx: tx.clone(),
             start,
-            total: m3
-                .stream_total_override
-                .unwrap_or_else(|| Duration::from_secs_f64(settings.request_deadline + 60.0)),
+            total: m3.stream_total(),
             cap: settings.max_upstream_response_bytes,
             bytes: 0,
             full: String::new(),
@@ -568,7 +590,13 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
                 }
             }
         };
-        let _ = tx.send(last).await;
+        // The terminal frame gets bounded delivery like deltas, plus a
+        // short grace past the deadline so a draining receiver can free
+        // the channel slot and still receive it. A stalled receiver
+        // delays this task by at most the grace, never indefinitely.
+        let remaining = sink.total.saturating_sub(start.elapsed());
+        let wait = remaining.max(TERMINAL_DELIVERY_GRACE);
+        let _ = tokio::time::timeout(wait, tx.send(last)).await;
     });
     let guard = AbortOnDrop(task.abort_handle());
     let stream = futures_util::stream::unfold((rx, guard), |(mut rx, guard)| async move {
