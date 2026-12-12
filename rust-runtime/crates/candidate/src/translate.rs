@@ -748,7 +748,7 @@ impl Translator {
                 )
                 .await
             {
-                Ok(text) => return Ok((text, p.spec.cache_namespace.clone())),
+                Ok(text) => return Ok((text, p.cache_identity())),
                 Err(Err(b)) => return Err(b.into()),
                 Err(Ok(error)) => {
                     let stop = !error.fallback;
@@ -849,7 +849,8 @@ impl Translator {
                     .await
                 {
                     Ok(translated) => {
-                        sink.deliver(translated, &p.spec.cache_namespace)
+                        let identity = p.cache_identity();
+                        sink.deliver(translated, &identity)
                             .await
                             .map_err(TranslateError::Sink)?;
                         return Ok(());
@@ -1077,7 +1078,8 @@ impl Translator {
             std::mem::take(leading) + &delta
         };
         *yielded = true;
-        sink.deliver(delta, &p.spec.cache_namespace)
+        let identity = p.cache_identity();
+        sink.deliver(delta, &identity)
             .await
             .map_err(StreamFailure::Sink)
     }
@@ -1881,7 +1883,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let namespace = translator.providers.primary.spec.cache_namespace.clone();
+        let namespace = translator.providers.primary.cache_identity();
         assert_eq!(sink.0, vec![("Texto sintético.".to_owned(), namespace)]);
         let seen = server.await.unwrap();
         assert_eq!(seen.len(), 1);

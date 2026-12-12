@@ -116,6 +116,17 @@ impl Provider {
     pub fn name(&self) -> &str {
         &self.spec.provider_id
     }
+    /// Exact cache identity binding namespace to model. A plain namespace
+    /// cannot name the serving model when primary and fallback share one
+    /// with distinct models, so cache scopes carry this versioned form;
+    /// plain-namespace rows are preserved but never probed again.
+    pub fn cache_identity(&self) -> String {
+        format!(
+            "{}#{}",
+            self.spec.cache_namespace,
+            &sha256_hex(self.model.as_bytes())[..20]
+        )
+    }
     pub fn locality(&self) -> &'static str {
         if self.spec.local { "local" } else { "remote" }
     }
@@ -610,9 +621,7 @@ impl Providers {
                 },
                 local_url,
             )?;
-            if fallback.spec.cache_namespace == primary.spec.cache_namespace
-                && fallback.model == primary.model
-            {
+            if fallback.cache_identity() == primary.cache_identity() {
                 return Err(ProviderConfigError::Duplicate.into());
             }
             Some(fallback)
@@ -633,6 +642,16 @@ impl Providers {
         providers
     }
     pub fn model_for(&self, namespace: &str) -> &str {
+        if namespace == self.primary.cache_identity() {
+            return &self.primary.model;
+        }
+        if let Some(f) = &self.fallback
+            && namespace == f.cache_identity()
+        {
+            return &f.model;
+        }
+        // Legacy plain namespace: distinct providers resolve; an ambiguous
+        // shared namespace defaults to the primary (legacy callers only).
         if namespace == self.primary.spec.cache_namespace {
             return &self.primary.model;
         }
@@ -640,6 +659,21 @@ impl Providers {
             Some(f) if f.spec.cache_namespace == namespace => &f.model,
             _ => &self.primary.model,
         }
+    }
+    /// Plain provider namespace for a cache identity (public attribution).
+    /// Unknown values pass through unchanged.
+    pub fn public_name(&self, identity: &str) -> String {
+        let primary_identity = self.primary.cache_identity();
+        if identity == primary_identity {
+            return self.primary.spec.cache_namespace.clone();
+        }
+        if let Some(f) = &self.fallback {
+            let fallback_identity = f.cache_identity();
+            if identity == fallback_identity {
+                return f.spec.cache_namespace.clone();
+            }
+        }
+        identity.to_owned()
     }
 }
 

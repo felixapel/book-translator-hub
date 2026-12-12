@@ -10,9 +10,10 @@ sockets are used; no external provider or deployment state is touched.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import copy
 from datetime import datetime, timedelta, timezone
+import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -32,6 +33,7 @@ from tools.parity.reference import exchange
 from tools.parity.source import reference_source
 
 FIXTURE = Path(__file__).resolve().parents[2] / 'tests/parity/fixtures/reference-m3-scenarios.json'
+MODEL_KEYS = FIXTURE.with_name('model-bound-m3-keys.json')
 TOKEN = 'synthetic-m3-token-0123456789abcdef'
 SETTINGS = {
     'LLM_PROVIDER', 'LLM_MODEL', 'LLM_API_KEY', 'LLM_FALLBACK_PROVIDER', 'LLM_FALLBACK_MODEL',
@@ -215,10 +217,11 @@ def _stop(process, label):
 
 
 @contextmanager
-def reference_engine(settings, provider_port):
+def reference_engine(settings, provider_port, *, maintenance=None):
     if sys.version_info[:2] != (3, 11):
         raise RuntimeError('the frozen reference requires Python 3.11')
-    with reference_source() as source_root, tempfile.TemporaryDirectory(prefix='bth-m3-ref-') as directory:
+    source = reference_source() if maintenance is None else nullcontext(maintenance)
+    with source as source_root, tempfile.TemporaryDirectory(prefix='bth-m3-ref-') as directory:
         data = Path(directory) / 'private'
         data.mkdir(mode=0o700)
         with socket.socket() as listener, tempfile.TemporaryFile() as log:
@@ -649,11 +652,47 @@ def _compare(name, expected, actual):
         raise AssertionError(f'{name}: observation count differs')
 
 
+def model_bound_observations(scenario, keys):
+    """Project only the cache identity change. Keep the v2.5.3 corpus immutable."""
+    expected = copy.deepcopy(scenario['observations'])
+    for step in expected:
+        for row in step.get('rows', []):
+            key, model = keys[row[0]]
+            row[0] = key
+            row[8] += '#' + hashlib.sha256(model.encode()).hexdigest()[:20]
+            row[9] = model
+        if 'rows' in step:
+            step['rows'].sort()  # SELECT ... ORDER BY cache_key
+    return expected
+
+
+def record_model_keys(scenarios, maintenance):
+    """Derive candidate keys from the corrected Python runtime, never from Rust."""
+    keys = {}
+
+    def engine(settings, port):
+        return reference_engine(settings, port, maintenance=maintenance)
+
+    for scenario in scenarios:
+        if not any(step.get('rows') for step in scenario['observations']):
+            continue
+        observed = run_scenario(scenario, engine)
+        for before, after in zip(scenario['observations'], observed, strict=True):
+            for old in before.get('rows', []):
+                new, = [row for row in after['rows']
+                        if row[1:8] == old[1:8] and row[10:] == old[10:]]
+                keys[old[0]] = [new[0], new[9]]
+        _compare(scenario['name'], model_bound_observations(scenario, keys), observed)
+    return keys
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--record', action='store_true', help='observe the frozen reference and print the fixture')
     mode.add_argument('--check', action='store_true', help='re-observe the reference and compare to the fixture')
+    mode.add_argument('--record-model-keys', type=Path, metavar='PYTHON_CHECKOUT',
+                      help='run a trusted corrected maintenance checkout and print the model-key delta')
     mode.add_argument('--candidate', type=Path, help='replay the fixture against a candidate binary')
     parser.add_argument('--only', help='run one named scenario')
     parser.add_argument('--fixture', type=Path, default=FIXTURE, help='observation file to replay')
@@ -667,7 +706,12 @@ def main():
                           'scenarios': scenarios}, ensure_ascii=False, indent=1, sort_keys=True))
         return
     fixture = json.loads(args.fixture.read_text())
+    if args.record_model_keys:
+        keys = record_model_keys(fixture['scenarios'], args.record_model_keys.resolve(strict=True))
+        print(json.dumps(keys, indent=2, sort_keys=True))
+        return
     binary = args.candidate.resolve(strict=True) if args.candidate else None
+    keys = json.loads(MODEL_KEYS.read_text()) if binary else None
     for scenario in fixture['scenarios']:
         if args.only and scenario['name'] != args.only:
             continue
@@ -677,9 +721,11 @@ def main():
             def engine(settings, provider_port):
                 return candidate_engine(binary, settings, provider_port)
         actual = run_scenario(scenario, engine)
-        _compare(scenario['name'], scenario['observations'], actual)
+        expected = model_bound_observations(scenario, keys) if binary else scenario['observations']
+        _compare(scenario['name'], expected, actual)
         print(f"{scenario['name']}: match")
-    print(('candidate' if binary else 'reference') + ' M3 scenarios match the frozen observations')
+    print('candidate M3 scenarios match the model-bound observations' if binary
+          else 'reference M3 scenarios match the frozen observations')
 
 
 if __name__ == '__main__':

@@ -175,13 +175,14 @@ async fn cache_lookup(
         &translator.matching_glossary(glossary, text),
     );
     for p in translator.providers.eligible(r.allow) {
+        let identity = p.cache_identity();
         let Some(scope) = scope(
             ctx,
             &r.book,
             &r.chapter,
             &contract,
             contract.context_hash.clone(),
-            &p.spec.cache_namespace,
+            &identity,
             &p.model,
         ) else {
             continue;
@@ -302,7 +303,7 @@ pub async fn translate(ctx: Context<'_>, data: Map<String, Value>) -> Response {
     ) {
         cache_write(&ctx, vec![(text.clone(), translated.clone(), scope)], &r).await;
     }
-    Json(json!({"translated": translated, "cached": false, "elapsed_ms": elapsed, "backend": backend, "request_id": id}))
+    Json(json!({"translated": translated, "cached": false, "elapsed_ms": elapsed, "backend": translator.providers.public_name(&backend), "request_id": id}))
         .into_response()
 }
 
@@ -514,7 +515,10 @@ pub async fn translate_stream(ctx: Context<'_>, data: Map<String, Value>) -> Res
                         vec![
                             ("translated", json!(complete)),
                             ("cached", json!(false)),
-                            ("backend", json!(sink.backend)),
+                            (
+                                "backend",
+                                json!(translator.providers.public_name(&sink.backend)),
+                            ),
                             ("elapsed_ms", json!(elapsed)),
                             ("request_id", json!(id)),
                         ],
@@ -685,6 +689,7 @@ async fn translate_paragraphs(
     for (group, contract) in groups.iter().zip(&contracts) {
         let mut accepted = None;
         for p in translator.providers.eligible(r.allow) {
+            let identity = p.cache_identity();
             let mut items = Vec::new();
             for (ordinal, &index) in group.iter().enumerate() {
                 let context = contract.segment_context(ordinal);
@@ -694,14 +699,14 @@ async fn translate_paragraphs(
                     &r.chapter,
                     contract,
                     context.clone(),
-                    &p.spec.cache_namespace,
+                    &identity,
                     &p.model,
                 ) else {
                     return Err(BatchFailure::Storage);
                 };
                 let key = (
                     paragraphs[index].clone(),
-                    p.spec.cache_namespace.clone(),
+                    identity.clone(),
                     p.model.clone(),
                     context,
                     contract.prompt_hash.clone(),
@@ -800,7 +805,7 @@ async fn translate_paragraphs(
                 backends[index] = if item.provider.is_empty() {
                     "unknown".into()
                 } else {
-                    item.provider.clone()
+                    translator.providers.public_name(&item.provider)
                 };
                 error_codes[index] = item.error_code;
                 retry_after[index] = item.retry_after;

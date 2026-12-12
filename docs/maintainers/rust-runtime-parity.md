@@ -777,6 +777,16 @@ rustls with the bundled webpki root set.
   `python3 -m tools.parity.m3_scenarios --candidate rust-runtime/target/release/bth-candidate`
   (CI runs the replay through `scripts/ci-rust-candidate-smoke.sh`, which
   drops root because the candidate refuses to serve as root).
+  The candidate uses [model-bound cache keys](../../tests/parity/fixtures/model-bound-m3-keys.json)
+  from the corrected Python maintenance implementation at `c689fdf`. The
+  original reference and its checks stay unchanged. Each synthetic old key maps
+  to a new key and the actual producing model. Five fallback rows change
+  attribution. Provider identity includes the model digest. All other columns,
+  public responses, provider calls and metrics retain the comparisons above.
+  Old ambiguous rows stay on disk and miss until replaced or aged out.
+  To reproduce this delta, run
+  `python3.11 -m tools.parity.m3_scenarios --record-model-keys /path/to/trusted-python-checkout`
+  with the pinned Python dependencies and compare stdout to the key fixture.
 - The candidate also checks metadata request media type before the body
   limit (except cleanup, which reads the raw body first), invalidates the
   statistics snapshot after successful glossary mutations, and preserves

@@ -461,10 +461,9 @@ async fn exhausted_resolver_slots_are_retryable_and_fallback_eligible() {
         .await;
     drop(held);
     let (text, namespace) = result.expect("fallback serves the request");
-    assert_eq!(
-        (text.as_str(), namespace.as_str()),
-        ("desde el respaldo", "local")
-    );
+    assert_eq!(text, "desde el respaldo");
+    assert_eq!(translator.providers.public_name(&namespace), "local");
+    assert_eq!(translator.providers.model_for(&namespace), "fallback-model");
     // Two primary attempts (retryable) plus the fallback attempt.
     assert_eq!(translator.calls.snapshot()["attempts"], 3);
     assert_eq!(budget.snapshot().0, 3);
