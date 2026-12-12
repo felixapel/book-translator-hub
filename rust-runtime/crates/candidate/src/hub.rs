@@ -70,7 +70,7 @@ const KAVITA_CERTIFIED_CONTRACTS: [(&str, &str); 2] = [
     ("0.9.0.2", "kavita-0.9.0.2-epub-v1"),
     ("0.9.1.4", "kavita-0.9.1.4-epub-v1"),
 ];
-const PROVIDER_OVERRIDES: [(&str, &str); 11] = [
+const PROVIDER_OVERRIDES: [(&str, &str); 12] = [
     ("LLM_PROVIDER", "LLM_PROVIDER"),
     ("LLM_MODEL", "LLM_MODEL"),
     ("LLM_API_KEY", "LLM_API_KEY"),
@@ -85,6 +85,7 @@ const PROVIDER_OVERRIDES: [(&str, &str); 11] = [
     ),
     ("LLM_FALLBACK_CUSTOM_API_KEY", "LLM_FALLBACK_CUSTOM_API_KEY"),
     ("LOCAL_URL", "BT_LOCAL_URL"),
+    ("LOCAL_ALLOWED_IPV6", "BT_LOCAL_ALLOWED_IPV6"),
 ];
 const PROCESS_KEYS: &[&str] = &[
     "HOME",
@@ -149,6 +150,7 @@ const PROCESS_KEYS: &[&str] = &[
     "LLM_FALLBACK_CUSTOM_ENDPOINT",
     "LLM_FALLBACK_CUSTOM_API_KEY",
     "BT_LOCAL_URL",
+    "BT_LOCAL_ALLOWED_IPV6",
 ];
 const PROVIDERS: [&str; 10] = [
     "local",
@@ -638,6 +640,10 @@ fn provider_environment(env: &Environ, reader: &str) -> Environ {
 }
 
 fn validate_provider_environment(environment: &Environ, reader: &str) -> Result<(), HubError> {
+    if let Err(error) = crate::provider::parse_local_ipv6(var(environment, "BT_LOCAL_ALLOWED_IPV6"))
+    {
+        return fail(format!("{reader} {error}"));
+    }
     validate_provider_role(environment, reader, "LLM_", false)?;
     validate_provider_role(environment, reader, "LLM_FALLBACK_", true)
 }

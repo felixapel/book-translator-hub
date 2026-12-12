@@ -402,8 +402,11 @@ async fn dripped_body_stops_at_the_absolute_deadline() {
 }
 
 fn translator_with_loopback_roles(primary: Endpoint, fallback: Endpoint) -> Translator {
+    // A named provider exercises the built-in resolver pool. Local roles
+    // now vet addresses before transport using a dedicated bounded pool.
     let env: Environment = [
-        ("LLM_PROVIDER", "local"),
+        ("LLM_PROVIDER", "openai"),
+        ("LLM_API_KEY", "synthetic"),
         ("LLM_MODEL", "primary-model"),
         ("LLM_FALLBACK_PROVIDER", "local"),
         ("LLM_FALLBACK_MODEL", "fallback-model"),
@@ -474,9 +477,9 @@ async fn exhausted_resolver_slots_are_retryable_and_fallback_eligible() {
     // The same exhaustion with no fallback is a plain provider failure.
     let primary_only = Providers::parse(
         &[
-            ("LLM_PROVIDER", "local"),
+            ("LLM_PROVIDER", "openai"),
+            ("LLM_API_KEY", "synthetic"),
             ("LLM_MODEL", "primary-model"),
-            ("BT_LOCAL_URL", "http://127.0.0.1:1/v1/chat/completions"),
         ]
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))

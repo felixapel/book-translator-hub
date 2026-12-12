@@ -876,6 +876,7 @@ pub(crate) fn worker_environment(env: &Environment) -> Environment {
         "LLM_FALLBACK_CUSTOM_ENDPOINT",
         "LLM_FALLBACK_CUSTOM_API_KEY",
         "BT_LOCAL_URL",
+        "BT_LOCAL_ALLOWED_IPV6",
         "LOCAL_LLM_URL",
         "LOCAL_URL",
         "VLLM_URL",

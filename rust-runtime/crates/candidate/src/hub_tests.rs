@@ -84,6 +84,17 @@ fn config(changes: &[(&str, &str)]) -> HubConfig {
     HubConfig::from_environment(&environment).unwrap()
 }
 
+#[test]
+fn hub_rejects_malformed_local_ipv6_grants_before_starting_any_reader() {
+    for name in ["BT_LOCAL_ALLOWED_IPV6", "BT_KAVITA_LOCAL_ALLOWED_IPV6"] {
+        let mut env = dual_environment();
+        env.insert(name.into(), "2001:db8::1/64".into());
+        assert!(HubConfig::from_environment(&env).is_err());
+        env.insert(name.into(), "2001:db8::1".into());
+        assert!(HubConfig::from_environment(&env).is_ok());
+    }
+}
+
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

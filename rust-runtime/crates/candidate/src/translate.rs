@@ -254,9 +254,13 @@ fn transient(status: u16) -> bool {
     matches!(status, 408 | 500 | 502 | 503 | 504)
 }
 
-/// Reference locality warning rule: every resolved answer is global.
-fn only_public(addresses: &[IpAddr]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|a| python_is_global(*a))
+/// Require the entire answer set to stay on the operator-approved network.
+fn approved_local(addresses: &[IpAddr], approved: Option<std::net::Ipv6Addr>) -> bool {
+    !addresses.is_empty()
+        && addresses.iter().all(|ip| match ip.to_canonical() {
+            IpAddr::V4(v4) => v4.is_private() || v4.is_loopback(),
+            IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || Some(v6) == approved,
+        })
 }
 
 /// Retry/fallback policy for an HTTP error status: `(retryable,
@@ -333,6 +337,7 @@ pub struct Translator {
     pub providers: Providers,
     upstream: Arc<Semaphore>,
     custom_dns: Arc<Semaphore>,
+    local_dns: Arc<Semaphore>,
     pub calls: CallStats,
     health: Mutex<Option<HealthSnapshot>>,
 }
@@ -345,6 +350,7 @@ impl Translator {
                 settings.max_upstream_inflight.min(Semaphore::MAX_PERMITS),
             )),
             custom_dns: Arc::new(Semaphore::new(2)),
+            local_dns: Arc::new(Semaphore::new(8)),
             settings,
             providers,
             calls: CallStats::default(),
@@ -376,7 +382,7 @@ impl Translator {
                 // by `_bounded_getaddrinfo` around `ResolutionError`) from a
                 // resolved-but-non-public endpoint (a configuration error).
                 // Both abort startup at module import in the reference.
-                self.vet_custom(provider, None)
+                self.vet_endpoint(provider, None)
                     .await
                     .map_err(|failure| match failure {
                         Failure::CustomDns(message) => message,
@@ -388,9 +394,8 @@ impl Translator {
         Ok(())
     }
 
-    /// Reference `initialize_provider_configuration` privacy check: warn
-    /// (never fail) when a distinct local endpoint resolves only to public
-    /// addresses. Remote providers are not resolved; DNS failure is quiet.
+    /// DNS may be unavailable at startup. Each attempt vets and pins its
+    /// own complete answer set before opening a connection.
     pub async fn locality_warnings(&self) -> Vec<String> {
         let mut seen: Vec<&str> = Vec::new();
         let mut warnings = Vec::new();
@@ -405,30 +410,17 @@ impl Translator {
                 continue;
             }
             seen.push(&p.spec.url);
-            let endpoint = &p.spec.endpoint;
-            let addresses = match literal_host(endpoint) {
-                Some(ip) => vec![ip],
-                None => {
-                    match bounded_resolve(&endpoint.host, endpoint.port, None, &self.custom_dns)
-                        .await
-                    {
-                        Ok(addresses) => addresses,
-                        Err(_) => continue,
-                    }
-                }
-            };
-            if only_public(&addresses) {
-                warnings.push(format!(
-                    "BT_LOCAL_URL host {} resolves only to public addresses; the reader still \
-                     labels this provider local and uses it as a fallback without remote consent",
-                    endpoint.host
-                ));
+            if self.vet_endpoint(p, None).await.is_err() {
+                warnings.push(
+                    "BT_LOCAL_URL blocked until every address is approved for local translation"
+                        .into(),
+                );
             }
         }
         warnings
     }
 
-    async fn vet_custom(
+    async fn vet_endpoint(
         &self,
         p: &Provider,
         budget: Option<&WorkBudget>,
@@ -439,17 +431,27 @@ impl Translator {
                 &p.spec.endpoint.host,
                 p.spec.endpoint.port,
                 budget,
-                &self.custom_dns,
+                if p.spec.local {
+                    &self.local_dns
+                } else {
+                    &self.custom_dns
+                },
             )
             .await
             .map_err(|e| match e {
                 ResolveError::Budget(b) => Failure::Budget(b),
+                _ if p.spec.local => Failure::CustomConfig,
                 ResolveError::Failed => Failure::CustomDns("upstream DNS failed"),
                 ResolveError::TimedOut => Failure::CustomDns("upstream DNS timed out"),
                 ResolveError::Capacity => Failure::CustomDns("upstream DNS capacity exhausted"),
             })?,
         };
-        if addresses.is_empty() || addresses.iter().any(|a| !python_is_global(*a)) {
+        let valid = if p.spec.local {
+            approved_local(&addresses, self.providers.local_allowed_ipv6)
+        } else {
+            !addresses.is_empty() && addresses.iter().all(|a| python_is_global(*a))
+        };
+        if !valid {
             return Err(Failure::CustomConfig);
         }
         Ok(dedupe(&addresses))
@@ -578,8 +580,8 @@ impl Translator {
         recorded: &mut bool,
     ) -> Result<String, Failure> {
         budget.reserve_attempt(&format!("{user}{system}"), max_tokens)?;
-        let pinned = if p.name() == CUSTOM_PROVIDER_ID {
-            Some(self.vet_custom(p, Some(budget)).await?)
+        let pinned = if p.spec.local || p.name() == CUSTOM_PROVIDER_ID {
+            Some(self.vet_endpoint(p, Some(budget)).await?)
         } else {
             None
         };
@@ -962,9 +964,9 @@ impl Translator {
         CallStats::bump(&self.calls.attempts);
         *recorded = true;
         let cap = self.settings.max_upstream_response_bytes;
-        let pinned = if p.name() == CUSTOM_PROVIDER_ID {
+        let pinned = if p.spec.local || p.name() == CUSTOM_PROVIDER_ID {
             Some(
-                self.vet_custom(p, Some(budget))
+                self.vet_endpoint(p, Some(budget))
                     .await
                     .map_err(StreamFailure::from)?,
             )
@@ -1992,54 +1994,70 @@ mod tests {
         assert_eq!(server.await.unwrap().len(), 1);
     }
 
-    #[tokio::test]
-    async fn local_endpoint_locality_only_warns_for_all_public_answers() {
-        let warnings = |primary: &'static str, fallback: Option<&'static str>| async move {
-            let mut pairs = vec![
-                ("LLM_PROVIDER", "local"),
-                ("LLM_MODEL", "synthetic-model"),
-                ("BT_LOCAL_URL", primary),
-            ];
-            if let Some(fallback) = fallback {
-                pairs.extend([
-                    ("LLM_FALLBACK_PROVIDER", fallback),
-                    ("LLM_FALLBACK_MODEL", "synthetic-fallback"),
-                    ("LLM_FALLBACK_API_KEY", "synthetic-key"),
-                ]);
-            }
-            let env: crate::config::Environment = pairs
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect();
-            Translator::new(
-                TranslatorSettings::parse(&env).unwrap(),
-                Providers::parse(&env).unwrap(),
-            )
-            .locality_warnings()
-            .await
-        };
-        assert_eq!(
-            warnings("http://8.8.8.8:8000/v1/chat/completions", None).await,
-            vec![
-                "BT_LOCAL_URL host 8.8.8.8 resolves only to public addresses; the reader still \
-                 labels this provider local and uses it as a fallback without remote consent"
-                    .to_owned()
-            ]
-        );
-        // Private, loopback (resolved locally) and an IPv6 literal LAN host stay
-        // quiet; the remote fallback is not reported (see the role test below).
-        for quiet in [
-            "http://10.0.0.5:8000/v1/chat/completions",
-            "http://localhost:8000/v1/chat/completions",
-            "http://[fd00::5]:8000/v1/chat/completions",
-        ] {
-            assert!(warnings(quiet, Some("openai")).await.is_empty(), "{quiet}");
-        }
-        // Mixed private and public answers stay quiet; only all-public warns.
+    #[test]
+    fn local_resolution_requires_every_address_to_be_approved() {
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        assert!(!only_public(&[ip("192.168.0.122"), ip("2a01:4f8::1")]));
-        assert!(only_public(&[ip("8.8.8.8"), ip("2a01:4f8::1")]));
-        assert!(!only_public(&[]));
+        let approved = "2a01:4f8::1".parse().unwrap();
+        assert!(approved_local(
+            &[
+                ip("127.0.0.1"),
+                ip("10.1.1.1"),
+                ip("fd12::1"),
+                ip("::1"),
+                ip("::ffff:192.168.1.1"),
+                ip("172.31.0.1")
+            ],
+            None
+        ));
+        assert!(approved_local(&[ip("2a01:4f8::1")], Some(approved)));
+        assert!(!approved_local(&[], None));
+        for other in [
+            "8.8.8.8",
+            "100.64.0.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "::ffff:8.8.8.8",
+            "2a01:4f8::2",
+            "fe80::1",
+            "ff00::1",
+        ] {
+            assert!(!approved_local(
+                &[ip("192.168.0.1"), ip(other)],
+                Some(approved)
+            ));
+        }
+        for invalid in ["::1", "2a01:4f8::/32", "1.1.1.1", "2002::1", "invalid"] {
+            let env = [("BT_LOCAL_ALLOWED_IPV6".to_owned(), invalid.to_owned())]
+                .into_iter()
+                .collect();
+            assert!(Providers::parse(&env).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn local_destination_is_pinned_before_post_and_stream() {
+        let translator = locality_translator(&[
+            (
+                "BT_LOCAL_URL",
+                "http://[2a01:4f8::1]:8000/v1/chat/completions",
+            ),
+            ("BT_LOCAL_ALLOWED_IPV6", "2a01:4f8::1"),
+        ]);
+        assert_eq!(
+            translator
+                .vet_endpoint(&translator.providers.primary, None)
+                .await
+                .ok()
+                .unwrap(),
+            vec!["2a01:4f8::1".parse::<IpAddr>().unwrap()]
+        );
+        let denied =
+            locality_translator(&[("BT_LOCAL_URL", "http://8.8.8.8:8000/v1/chat/completions")]);
+        assert!(matches!(
+            denied.vet_endpoint(&denied.providers.primary, None).await,
+            Err(Failure::CustomConfig)
+        ));
+        assert_eq!(denied.locality_warnings().await.len(), 1);
     }
 
     fn locality_translator(pairs: &[(&str, &str)]) -> Translator {
@@ -2067,15 +2085,13 @@ mod tests {
                 "http://[2606:4700:4700::1111]:8000/v1/chat/completions",
             ),
         ]);
-        assert_eq!(
-            translator.locality_warnings().await,
-            vec![
-                "BT_LOCAL_URL host 2606:4700:4700::1111 resolves only to public addresses; the \
-                 reader still labels this provider local and uses it as a fallback without remote \
-                 consent"
-                    .to_owned()
-            ]
-        );
+        assert_eq!(translator.locality_warnings().await.len(), 1);
+        assert!(matches!(
+            translator
+                .vet_endpoint(translator.providers.fallback.as_ref().unwrap(), None)
+                .await,
+            Err(Failure::CustomConfig)
+        ));
         // Remote roles are never resolved or reported, even at a public address.
         let mut remote = locality_translator(&[
             ("LLM_PROVIDER", "openai"),
@@ -2095,7 +2111,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unresolvable_local_host_is_quiet_and_does_not_block_startup() {
+    async fn unresolvable_local_host_is_blocked_even_when_resolver_is_saturated() {
         let translator = locality_translator(&[
             ("LLM_PROVIDER", "local"),
             ("LLM_MODEL", "synthetic-model"),
@@ -2104,16 +2120,22 @@ mod tests {
                 "http://llm.example.test:8000/v1/chat/completions",
             ),
         ]);
-        // With both bounded resolver slots busy the lookup cannot complete.
+        // With all bounded resolver slots busy the lookup cannot complete.
         let _held = translator
-            .custom_dns
+            .local_dns
             .clone()
-            .acquire_many_owned(translator.custom_dns.available_permits() as u32)
+            .acquire_many_owned(translator.local_dns.available_permits() as u32)
             .await
             .unwrap();
-        assert_eq!(translator.custom_dns.available_permits(), 0);
+        assert_eq!(translator.local_dns.available_permits(), 0);
         let started = Instant::now();
-        assert!(translator.locality_warnings().await.is_empty());
+        assert_eq!(translator.locality_warnings().await.len(), 1);
+        assert!(matches!(
+            translator
+                .vet_endpoint(&translator.providers.primary, None)
+                .await,
+            Err(Failure::CustomConfig)
+        ));
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
