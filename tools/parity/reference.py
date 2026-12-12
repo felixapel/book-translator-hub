@@ -173,7 +173,7 @@ class Provider(BaseHTTPRequestHandler):
 
 
 def exchange(port, token, method, path, payload=None, *, origin=False, timing=False,
-             raw_body=None, content_type=None):
+             raw_body=None, content_type=None, timeout=10):
     headers = {'X-BT-Token': token} if token else {}
     if origin:
         headers['Origin'] = 'https://reader.example.test' if origin is True else origin
@@ -184,7 +184,7 @@ def exchange(port, token, method, path, payload=None, *, origin=False, timing=Fa
     elif content_type is not None:
         headers['Content-Type'] = content_type
     body_to_send = raw_body if raw_body is not None else None if payload is None else json.dumps(payload)
-    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
     try:
         connection.request(method, path, body=body_to_send,
                            headers=headers)
