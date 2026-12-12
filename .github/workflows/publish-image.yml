@@ -7,6 +7,10 @@ on:
         description: Existing annotated release tag, for example v2.2.1
         required: true
         type: string
+      release_approval:
+        description: Base64 signed Gitea approval for the exact tag and mirror policy
+        required: true
+        type: string
       release_sha:
         description: Exact 40-character commit SHA peeled from that tag
         required: true
@@ -25,6 +29,7 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    if: github.repository == 'felixapel/book-translator-hub' && github.ref == 'refs/heads/main' && github.ref_protected
     outputs:
       version: ${{ steps.identity.outputs.version }}
       release_sha: ${{ steps.identity.outputs.release_sha }}
@@ -32,7 +37,7 @@ jobs:
       - name: Check out trusted release policy
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           path: trusted
           fetch-depth: 1
           persist-credentials: false
@@ -50,6 +55,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_APPROVAL: ${{ inputs.release_approval }}
+          GITEA_RELEASE_SIGNER: ${{ vars.GITEA_RELEASE_SIGNER }}
+          GITEA_SYNC_APP_ID: ${{ vars.GITEA_SYNC_APP_ID }}
+          GITEA_MIRROR_RULESET_IDS: ${{ vars.GITEA_MIRROR_RULESET_IDS }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 - "$RELEASE_TAG" "$RELEASE_SHA" <<'PY'
@@ -65,11 +75,11 @@ jobs:
           PY
           VERSION="${RELEASE_TAG#v}"
           test "$VERSION" = "$(tr -d '\n' < candidate/VERSION)"
-          test "$RELEASE_SHA" = "$(git -C candidate rev-parse HEAD^{commit})"
+          test "$RELEASE_SHA" = "$(git -C candidate rev-parse 'HEAD^{commit}')"
           git -C candidate fetch --no-tags origin \
             '+refs/heads/main:refs/remotes/origin/main'
           python3 trusted/scripts/release_preflight.py \
-            --repository candidate \
+            --require-approval --repository candidate \
             --tag "$RELEASE_TAG" \
             --sha "$RELEASE_SHA" \
             --main-ref refs/remotes/origin/main \
@@ -103,6 +113,7 @@ jobs:
   publish:
     needs: validate
     runs-on: ubuntu-latest
+    environment: ghcr-release
     permissions:
       contents: read
       packages: write
@@ -125,7 +136,7 @@ jobs:
           test "$RELEASE_SHA" = "${{ inputs.release_sha }}"
           test "$VERSION" = "${RELEASE_TAG#v}"
           test "$VERSION" = "$(tr -d '\n' < candidate/VERSION)"
-          test "$RELEASE_SHA" = "$(git -C candidate rev-parse HEAD^{commit})"
+          test "$RELEASE_SHA" = "$(git -C candidate rev-parse 'HEAD^{commit}')"
           printf 'VERSION=%s\nRELEASE_SHA=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_ENV"
 
       - name: Refuse an existing immutable version tag anonymously
@@ -170,7 +181,7 @@ jobs:
           python3 -c 'import re,sys; raise SystemExit(0 if re.fullmatch(r"sha256:[0-9a-f]{64}", sys.argv[1]) else 1)' "$DIGEST"
           GHCR_DIGEST="$IMAGE@$DIGEST"
           printf 'GHCR_DIGEST=%s\n' "$GHCR_DIGEST" >> "$GITHUB_ENV"
-          printf 'Published `%s`\n' "$GHCR_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published %s\n' "$GHCR_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove registry credentials before verification
         run: docker logout ghcr.io
