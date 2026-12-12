@@ -1023,3 +1023,17 @@ fn ip_is_loopback_scope_rules_match_python_ipaddress() {
         assert_eq!(ip_is_loopback(rejected), None, "{rejected}");
     }
 }
+
+#[test]
+fn shutdown_includes_worker_storage_and_reap_grace() {
+    for (raw, watchdog) in [("90", 120), ("600.5", 631), ("0600", 630), ("6e2", 630)] {
+        let cfg = config(&[("BT_REQUEST_DEADLINE_SECONDS", raw)]);
+        let grace = production_timing(&cfg).stop_grace;
+        // HTTP drain plus storage shutdown, child exit and forced reap.
+        assert!(
+            grace > Duration::from_secs(watchdog + 60 + 30 + 10 + 10),
+            "{raw}: {grace:?}"
+        );
+        assert_eq!(grace, Duration::from_secs(watchdog + 120));
+    }
+}

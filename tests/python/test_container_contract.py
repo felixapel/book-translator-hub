@@ -309,6 +309,12 @@ class ContainerContractTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertEqual(completed.stdout, expected)
 
+    def test_split_proxy_drains_before_the_api_stops(self):
+        compose = (ROOT / "docker-compose.yml").read_text()
+        proxy = compose.split("  book-translator-proxy:", 1)[1]
+        self.assertIn("stop_signal: SIGQUIT", proxy)
+        self.assertIn("stop_grace_period: 300s", proxy)
+
     def test_entrypoint_worker_timeout_tracks_the_request_deadline(self):
         entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
         start = entrypoint.index(
@@ -326,10 +332,13 @@ class ContainerContractTests(unittest.TestCase):
                 (None, "120"),
                 ("90", "120"),
                 ("300", "330"),
+                ("600.5", "631"),
+                ("0600", "630"),
+                ("6e2", "630"),
+                ("6_00", "630"),
                 # The app accepts these spellings as decimal (env_float),
                 # but POSIX shells read leading-zero integers as octal;
-                # they must keep the stock floor instead of aborting the
-                # entrypoint with an arithmetic syntax error.
+                # small values still keep the stock floor.
                 ("090", "120"),
                 ("08", "120"),
                 ("09", "120"),

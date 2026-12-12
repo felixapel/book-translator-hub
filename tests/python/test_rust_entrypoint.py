@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 SUBSTITUTIONS = (
+    ("python -c 'from hub_runtime import entrypoint_worker_timeout; print(entrypoint_worker_timeout())'", "/app/bth-candidate worker-timeout"),
     # The production engine selector, exported before any Rust command runs.
     ("set -eu\numask 027\n", "set -eu\numask 027\nexport BT_RUNTIME_ENGINE=rust\n"),
     ("    exec python /app/hub_runtime.py\n", "    exec /app/bth-hub\n"),

@@ -11,6 +11,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from btctl_compose import (
+    _matches_compose_artifact,
+    _split_stop_seconds,
     InstallError,
     _container_environment,
     _container_networks,
@@ -196,7 +198,7 @@ class ProviderReconfigurer:
             expected_document = render_compose(
                 config, plan, state.install_id
             )
-            if document != expected_document:
+            if not _matches_compose_artifact(document, expected_document):
                 raise InstallError("active Compose document does not match the plan")
         try:
             current_environment = _parse_raw_environment(
@@ -312,7 +314,7 @@ class ProviderReconfigurer:
         if any(labels.get(key) != value for key, value in expected.items()):
             raise InstallError("refusing to remove an API container with foreign ownership")
         if current.get("State", {}).get("Status") == "running":
-            self.docker.stop_container(name)
+            self.docker.stop_container(name, _split_stop_seconds(config))
         self.docker.remove_container(name)
 
     def _start_api(
@@ -327,6 +329,7 @@ class ProviderReconfigurer:
             private_name = str(plan.resources["private_network"]["name"])
             self.docker.create_container(
                 ContainerSpec(
+                    stop_seconds=_split_stop_seconds(config),
                     role="api",
                     name=api_name,
                     image=config.image,
@@ -451,7 +454,7 @@ class ProviderReconfigurer:
                 raise InstallError(
                     "active Compose document is not trustworthy"
                 ) from exc
-            if document != render_compose(config, plan, state.install_id):
+            if not _matches_compose_artifact(document, render_compose(config, plan, state.install_id)):
                 raise InstallError("active Compose document does not match the plan")
         api_name = str(plan.resources["api"]["name"])
         container = self.docker.inspect_container(api_name)

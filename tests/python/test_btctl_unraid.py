@@ -229,7 +229,8 @@ class FakeDocker:
                     with closing(sqlite3.connect(database)) as connection:
                         connection.execute("PRAGMA user_version = 2")
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop_container", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -327,6 +328,7 @@ class DockerCLIContractTests(unittest.TestCase):
     def test_raw_create_passes_private_env_file_without_secret_or_shell(self):
         spec = ContainerSpec(
             role="api",
+            stop_seconds=781,
             name="cwa-translate-api",
             image="local/cwa-translate:2.2.0-abcdef012345",
             env_file=Path("/private/state/api.env"),
@@ -345,6 +347,13 @@ class DockerCLIContractTests(unittest.TestCase):
         self.assertIsInstance(arguments, list)
         self.assertEqual(arguments[0], "docker")
         self.assertIn("--env-file", arguments)
+        self.assertEqual(arguments[arguments.index("--stop-timeout") + 1], "781")
+        self.assertNotIn("--stop-signal", arguments)
+        from dataclasses import replace
+        with mock.patch("subprocess.run", return_value=completed) as proxy:
+            DockerCLI().create_container(replace(spec, role="proxy", data_dir=None))
+        proxy_argv = proxy.call_args.args[0]
+        self.assertEqual(proxy_argv[proxy_argv.index("--stop-signal") + 1], "SIGQUIT")
         self.assertIn("--user", arguments)
         self.assertIn("101:102", arguments)
         self.assertIn("/private/state/api.env", arguments)

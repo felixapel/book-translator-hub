@@ -9,6 +9,7 @@ except ImportError:
 import ipaddress
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -825,6 +826,7 @@ class InstallConfig:
     # identity in from_mapping; only a journaled ADR-025 switch (or the
     # engine-label reader for an existing install) may override it.
     engine: str = "python"
+    request_deadline_seconds: str = ""
 
     @classmethod
     def from_mapping(
@@ -1017,6 +1019,16 @@ class InstallConfig:
                 )
         if edge_network and edge_network == reader_network:
             raise ConfigError("BT_EDGE_NETWORK and BT_READER_NETWORK must be separate")
+
+        deadline_name = "BT_REQUEST_DEADLINE_SECONDS"
+        request_deadline = _clean_value(values.get(deadline_name, ""), deadline_name, allow_empty=True)
+        if request_deadline:
+            try:
+                seconds = float(request_deadline)
+            except ValueError:
+                raise ConfigError(f"{deadline_name} must be a positive number") from None
+            if not math.isfinite(seconds) or seconds <= 0:
+                raise ConfigError(f"{deadline_name} must be a positive number")
 
         batch_size = _bounded_integer(
             values.get("BT_BATCH_SIZE"),
@@ -1267,6 +1279,7 @@ class InstallConfig:
             llm_model=llm_model,
             local_url=local_url,
             local_allowed_ipv6=allowed_ipv6,
+            request_deadline_seconds=request_deadline,
             llm_api_key=llm_api_key,
             llm_custom_endpoint=llm_custom_endpoint,
             llm_custom_api_key=llm_custom_api_key,
@@ -1332,6 +1345,8 @@ class InstallConfig:
             "BT_BATCH_MAX_TOKENS": str(self.batch_max_tokens),
             "BT_MAX_BATCH_PARAGRAPHS": str(self.max_batch_paragraphs),
         }
+        if self.request_deadline_seconds:
+            values["BT_REQUEST_DEADLINE_SECONDS"] = self.request_deadline_seconds
         if self.local_allowed_ipv6:
             values["BT_LOCAL_ALLOWED_IPV6"] = self.local_allowed_ipv6
         if self.install_profile == "compose-existing":
@@ -1417,6 +1432,8 @@ class InstallConfig:
             "local_url": self.local_url,
             "has_api_key": bool(self.llm_api_key),
         }
+        if self.request_deadline_seconds:
+            common["request_deadline_seconds"] = self.request_deadline_seconds
         if self.llm_custom_endpoint:
             common.update(
                 {

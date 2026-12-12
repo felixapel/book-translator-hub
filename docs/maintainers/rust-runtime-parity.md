@@ -1221,6 +1221,18 @@ it.
   - **Packages:** the image carries newer pinned CA-bundle and tzdata
     packages than the v2 Python base layer.
 - **Supervision:**
+  - The default 90-second request deadline gives 180 seconds for HTTP
+    drain, 30 seconds for SQLite shutdown and 10 seconds for worker exit.
+    A forced kill has a further 10 seconds for reaping. The hub and
+    combined supervisors allow 240 seconds and managed Docker stops
+    allow 270 seconds. Both engines derive the watchdog from the ceiling
+    of the request deadline plus 30 seconds, with a 120-second floor.
+    The sample Compose files use a fixed 300 seconds. Increase the sample
+    stop periods when raising the deadline beyond 120 seconds.
+  - During shutdown a slow client can lose its final event after the
+    stream deadline. An accepted database operation still finishes in
+    the storage worker. The production contract test sends SIGTERM
+    mid-stream and checks SQLite integrity and the cache after restart.
   - A stalled worker gets SIGKILL.
   - After three rapid worker failures, the supervisor stops with exit 78
     instead of respawning.

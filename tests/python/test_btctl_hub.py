@@ -97,7 +97,8 @@ class TopologyDocker:
     def inspect_container(self, name):
         return self.containers.get(name)
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -260,6 +261,7 @@ class HubBtctlTests(unittest.TestCase):
 
         self.assertEqual(set(document["services"]), {"hub"})
         service = document["services"]["hub"]
+        self.assertEqual(service["stop_grace_period"], "270s")
         self.assertNotIn("environment", service)
         self.assertEqual(
             service["env_file"],
@@ -925,7 +927,7 @@ class HubBtctlTests(unittest.TestCase):
                 docker.start_container.assert_not_called()
                 docker.remove_container.assert_called_once_with(config.install_name)
                 # Cleanup stops gracefully (nested hub budget) before removal.
-                docker.stop_container.assert_called_once_with(config.install_name, 240)
+                docker.stop_container.assert_called_once_with(config.install_name, 270)
                 installed = installer.install(config, plan, root)
             self.assertEqual(installed.status, "installed")
             self.assertEqual(docker.create_hub_container.call_count, 2)
@@ -1776,6 +1778,9 @@ class HubBtctlTests(unittest.TestCase):
             docker = TopologyDocker()
             cwa_state = split_source(root, "cwa", docker)
             kavita_state = split_source(root, "kavita", docker)
+            for container in docker.containers.values():
+                if container["Id"].endswith("-api-id"):
+                    container["Config"] = {"Env": ["BT_REQUEST_DEADLINE_SECONDS=6e2"]}
             migration = HubTopologyMigration(docker)
             installed = HubState.new(
                 install_id="51234567-89ab-4cde-8123-0123456789ab",
@@ -1794,6 +1799,7 @@ class HubBtctlTests(unittest.TestCase):
                 )
 
             self.assertEqual(result, installed)
+            self.assertEqual(sorted(docker.stop_budgets.values()), [270, 270, 780, 780])
             self.assertEqual(
                 (Path(config.data_dir) / "cwa" / "cwa.marker").read_text(), "cwa"
             )
@@ -2070,7 +2076,7 @@ class HubBtctlTests(unittest.TestCase):
             self.assertLess(operations.index("stop"), operations.index("remove"))
             stop_call = next(call for call in docker.calls if call[0] == "stop")
             self.assertEqual(stop_call[1], config.install_name)
-            self.assertEqual(stop_call[2], 240)
+            self.assertEqual(stop_call[2], 270)
 
     def test_hub_uninstall_retries_partial_key_removal_and_state_write_failure(self):
         # A crash after unlinking one key, or after unlinking both but before

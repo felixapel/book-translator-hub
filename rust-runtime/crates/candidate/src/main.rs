@@ -172,6 +172,15 @@ async fn main() -> ExitCode {
         [command, value] if command == "check-networks" => return check_networks(value),
         [command] if command == "healthcheck" => return healthcheck().await,
         [command] if command == "init-storage" => return init_storage(),
+        [command] if command == "worker-timeout" => {
+            // The API validates malformed settings by name at startup.
+            let raw = std::env::var("BT_REQUEST_DEADLINE_SECONDS").unwrap_or_default();
+            let seconds = bth_candidate::config::python_float(&raw)
+                .filter(|n| n.is_finite() && *n > 0.0)
+                .unwrap_or(90.0);
+            println!("{}", (seconds + 30.0).ceil().max(120.0) as u64);
+            return ExitCode::SUCCESS;
+        }
         [command] if command == "probe-providers" => {
             return ExitCode::from(admin::probe_providers(&admin::process_environment()).await);
         }

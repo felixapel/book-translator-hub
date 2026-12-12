@@ -23,6 +23,8 @@ from btctl_engine import (
     switch_in_progress,
 )
 from btctl_compose import (
+    _matches_compose_artifact,
+    _split_stop_seconds,
     ComposeAdopter,
     ComposeInstaller,
     InstallCommitPending,
@@ -81,7 +83,7 @@ _HISTORICAL_CA_LATEST_IMAGE = (
 class LifecycleDocker(DockerProbeBase, Protocol):
     def remove_container(self, name: str) -> None: ...
     def remove_network(self, name: str) -> None: ...
-    def stop_container(self, name: str) -> None: ...
+    def stop_container(self, name: str, timeout_seconds: int = 30) -> None: ...
     def start_container(self, name: str) -> None: ...
     def probe_providers(self, container: str) -> None: ...
     def probe_image_version(self, image_id: str, expected_version: str) -> None: ...
@@ -341,7 +343,7 @@ class DeploymentDoctor:
                     )
                 except (ConfigError, json.JSONDecodeError) as exc:
                     raise InstallError("Compose artifact is not trustworthy") from exc
-                if actual_compose != expected_compose:
+                if not _matches_compose_artifact(actual_compose, expected_compose):
                     raise InstallError("Compose artifact does not match the plan")
                 if state.schema_version == 3:
                     expected_env = {
@@ -588,7 +590,7 @@ class RuntimeUninstaller:
             container = self.docker.inspect_container(name)
             if container is not None:
                 if container.get("State", {}).get("Status") == "running":
-                    self.docker.stop_container(name)
+                    self.docker.stop_container(name, _split_stop_seconds(config))
                 resource["stopped"] = True
                 store.save(current)
                 self.docker.remove_container(name)

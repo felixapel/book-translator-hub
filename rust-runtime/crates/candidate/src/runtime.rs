@@ -45,16 +45,24 @@ const BACKLOG: i32 = 2048;
 
 /// The supervisor watchdog: `max(120, ceil(deadline + 30))` (the
 /// entrypoint's `--timeout` / hub `_worker_timeout` rule).
-fn watchdog_budget(request_deadline: f64) -> Duration {
+pub(crate) fn watchdog_budget(request_deadline: f64) -> Duration {
     Duration::from_secs_f64((request_deadline + 30.0).ceil().max(120.0))
 }
 
 /// Graceful drain for admitted work on shutdown: the watchdog budget
 /// plus the 60 s stream-total allowance, so a busy worker drains its
 /// longest admitted request instead of being cut at a fixed 30 s.
-fn worker_drain_budget(request_deadline: f64) -> Duration {
+pub(crate) fn worker_drain_budget(request_deadline: f64) -> Duration {
     watchdog_budget(request_deadline) + Duration::from_secs(60)
 }
+
+/// HTTP finishes before StorageWorker::shutdown starts. Leave time to
+/// checkpoint and exit before resorting to a forced kill.
+pub(crate) fn worker_stop_budget(drain: Duration) -> Duration {
+    drain + crate::storage_worker::SHUTDOWN + Duration::from_secs(10)
+}
+
+pub(crate) const REAP_GRACE: Duration = Duration::from_secs(10);
 
 const RESTART_DELAY: Duration = Duration::from_millis(250);
 const RAPID_FAILURE_WINDOW: Duration = Duration::from_secs(30);
@@ -289,7 +297,7 @@ async fn stop_child(child: &mut Child, drain: Duration) -> io::Result<()> {
     }
     // The worker drains within `drain`; allow a reap margin past it
     // before the explicit, logged forced kill.
-    let budget = drain + Duration::from_secs(10);
+    let budget = worker_stop_budget(drain);
     match timeout(budget, child.wait()).await {
         Ok(result) => {
             if result?.success() {
@@ -304,10 +312,7 @@ async fn stop_child(child: &mut Child, drain: Duration) -> io::Result<()> {
                 budget.as_secs()
             );
             let _ = child.start_kill();
-            if timeout(Duration::from_secs(10), child.wait())
-                .await
-                .is_err()
-            {
+            if timeout(REAP_GRACE, child.wait()).await.is_err() {
                 eprintln!("candidate event=forced_kill_timeout");
             }
             Err(io::Error::other("candidate worker exceeded graceful drain"))
@@ -321,9 +326,8 @@ enum WorkerExit {
     Stop,
 }
 
-/// `worker_timeout`: the entrypoint's whole-second rule for the api and all
-/// roles (`serve --timeout`); otherwise `max(120, ceil(deadline + 30))`, the
-/// hub's `_worker_timeout`.
+/// The image may request a longer watchdog, never a shorter one than
+/// required by the validated request deadline.
 pub async fn supervise(
     config: CandidateConfig,
     env: Environment,
@@ -346,8 +350,9 @@ pub async fn supervise(
         None
     };
     let mut stop = StopSignals::new()?;
-    let watchdog =
-        worker_timeout.unwrap_or_else(|| watchdog_budget(config.policy.request_deadline));
+    let watchdog = worker_timeout
+        .unwrap_or_default()
+        .max(watchdog_budget(config.policy.request_deadline));
     let mut rapid_failures = 0u8;
     let child_env = worker_environment(&env);
     loop {
@@ -634,6 +639,7 @@ mod shutdown_budget_tests {
         for deadline in [1.0, 90.0, 600.0] {
             let watchdog = watchdog_budget(deadline);
             let drain = worker_drain_budget(deadline);
+            assert!(worker_stop_budget(drain) > drain + crate::storage_worker::SHUTDOWN);
             assert!(drain > watchdog, "deadline {deadline}");
             assert!(
                 drain.as_secs_f64() > deadline + 60.0,

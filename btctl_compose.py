@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Protocol, TypeVar
 
+from hub_runtime import docker_stop_seconds
 from btctl_auth import render_authentik_edge
 from btctl_engine import archive_stale_engine_journal, engine_policy_error
 from btctl_core import (
@@ -406,7 +407,7 @@ class ComposeDocker(DockerProbeBase, Protocol):
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None: ...
     def compose_validate(self, document: Path, project: str) -> None: ...
     def compose_up(self, document: Path, project: str) -> None: ...
-    def compose_down(self, document: Path, project: str) -> None: ...
+    def compose_down(self, document: Path, project: str, timeout_seconds: int = 20) -> None: ...
 
 
 def _labels(config: InstallConfig, role: str, install_id: str) -> dict[str, str]:
@@ -508,6 +509,23 @@ def _compose_proxy_environment(config: InstallConfig) -> dict[str, str]:
     }
 
 
+def _matches_compose_artifact(actual: object, expected: dict) -> bool:
+    """Accept an exact current document or the complete pre-grace format."""
+    if actual == expected:
+        return True
+    previous = copy.deepcopy(expected)
+    for service in previous["services"].values():
+        if "stop_grace_period" not in service:
+            return False
+        del service["stop_grace_period"]
+        service.pop("stop_signal", None)
+    return actual == previous
+
+
+def _split_stop_seconds(config: InstallConfig) -> int:
+    return docker_stop_seconds(config.api_environment())
+
+
 def render_compose(
     config: InstallConfig,
     plan: DeploymentPlan,
@@ -601,6 +619,9 @@ def render_compose(
             {"target": 8080, "published": config.proxy_port, "protocol": "tcp"}
         ]
 
+    if not _inline_environment:
+        api["stop_grace_period"] = proxy["stop_grace_period"] = f"{_split_stop_seconds(config)}s"
+        proxy["stop_signal"] = "SIGQUIT"
     networks: dict[str, object] = {
         "private": {
             "name": plan.resources["private_network"]["name"],
@@ -1269,7 +1290,7 @@ class ComposeInstaller:
                 raise
             if start_attempted:
                 try:
-                    self.docker.compose_down(document_path, config.install_name)
+                    self.docker.compose_down(document_path, config.install_name, _split_stop_seconds(config))
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(_bounded_error("compose", cleanup_exc))
             if start_attempted and not cleanup_errors:

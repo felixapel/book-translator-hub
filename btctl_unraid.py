@@ -16,6 +16,7 @@ from typing import Callable, Protocol
 from xml.sax.saxutils import escape
 
 from btctl_compose import (
+    _split_stop_seconds,
     ComposeInstaller,
     InstallCommitPending,
     InstallError,
@@ -67,6 +68,7 @@ TEMPLATE_ROOT = Path(__file__).parent / "deploy" / "unraid"
 
 @dataclass(frozen=True, slots=True)
 class ContainerSpec:
+    stop_seconds: int
     role: str
     name: str
     image: str
@@ -88,6 +90,7 @@ class UnraidDocker(DockerProbeBase, Protocol):
     def create_container(self, spec: ContainerSpec) -> None: ...
     def connect_network(self, network: str, container: str) -> None: ...
     def start_container(self, name: str) -> None: ...
+    def stop_container(self, name: str, timeout_seconds: int = 30) -> None: ...
     def remove_container(self, name: str) -> None: ...
     def remove_network(self, name: str) -> None: ...
 
@@ -337,6 +340,7 @@ class UnraidInstaller:
         attempted_roles.append(("api", api_name))
         self.docker.create_container(
             ContainerSpec(
+                stop_seconds=_split_stop_seconds(config),
                 role="api",
                 name=api_name,
                 image=image_id or config.image,
@@ -361,6 +365,7 @@ class UnraidInstaller:
         attempted_roles.append(("proxy", proxy_name))
         self.docker.create_container(
             ContainerSpec(
+                stop_seconds=_split_stop_seconds(config),
                 role="proxy",
                 name=proxy_name,
                 image=image_id or config.image,
@@ -580,6 +585,8 @@ class UnraidInstaller:
                         and container.get("Config", {}).get("Image") == config.image
                         and all(labels.get(key) == value for key, value in expected.items())
                     ):
+                        if container.get("State", {}).get("Status") == "running":
+                            self.docker.stop_container(name, _split_stop_seconds(config))
                         self.docker.remove_container(name)
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(

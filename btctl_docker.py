@@ -1075,6 +1075,8 @@ class DockerCLI:
             "create",
             "--name",
             spec.name,
+            "--stop-timeout",
+            str(spec.stop_seconds),
             "--network",
             spec.primary_network,
             "--env-file",
@@ -1089,6 +1091,8 @@ class DockerCLI:
             "--restart",
             "unless-stopped",
         ]
+        if spec.role == "proxy":
+            arguments.extend(["--stop-signal", "SIGQUIT"])
         if spec.network_alias:
             arguments.extend(["--network-alias", spec.network_alias])
         if spec.role == "api":
@@ -1134,6 +1138,8 @@ class DockerCLI:
             "create",
             "--name",
             spec.name,
+            "--stop-timeout",
+            str(spec.stop_seconds),
             "--network",
             spec.primary_network,
             "--env-file",

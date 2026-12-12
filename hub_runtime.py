@@ -174,6 +174,15 @@ def _worker_timeout(environment: Mapping[str, str]) -> int:
     return max(120, math.ceil(deadline + 30))
 
 
+def entrypoint_worker_timeout() -> int:
+    """Parse decimal, exponent and padded seconds without shell arithmetic."""
+    try:
+        return _worker_timeout(os.environ)
+    except HubConfigError:
+        # Keep startup validation in the API, which reports invalid inputs by name.
+        return _worker_timeout({})
+
+
 def graceful_timeout_seconds(environment: Mapping[str, str]) -> int:
     """Gunicorn drain allowance after SIGTERM, above the worker timeout.
 
@@ -186,7 +195,8 @@ def graceful_timeout_seconds(environment: Mapping[str, str]) -> int:
 
 def supervisor_stop_seconds(environment: Mapping[str, str]) -> int:
     """One overall budget for the supervisor to reap signalled children."""
-    return graceful_timeout_seconds(environment) + 30
+    # Rust drains storage after HTTP, then allows exit and forced reap.
+    return graceful_timeout_seconds(environment) + 60
 
 
 def docker_stop_seconds(environment: Mapping[str, str]) -> int:
@@ -740,7 +750,7 @@ def _stop_processes(
         except OSError:
             pass
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=max(0.0, deadline + 10 - time.monotonic()))
         except subprocess.TimeoutExpired:
             print(f"[hub] event=forced_kill_timeout name={label}", file=sys.stderr)
 

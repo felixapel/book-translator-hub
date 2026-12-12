@@ -1280,7 +1280,7 @@ pub const PRODUCTION_TIMING: Timing = Timing {
 
 /// Bounded reap allowance after a forced kill (SIGKILL) before giving
 /// up on the handle and reporting it.
-const REAP_GRACE: Duration = Duration::from_secs(10);
+const REAP_GRACE: Duration = crate::runtime::REAP_GRACE;
 
 /// Production supervision timing with the nested stop budget: the
 /// overall stop grace sits above each reader API child's worker drain
@@ -1296,8 +1296,8 @@ fn production_timing(config: &HubConfig) -> Timing {
                 .environment
                 .get("BT_REQUEST_DEADLINE_SECONDS")
                 .map_or(90.0, |raw| python_float(raw).unwrap_or(90.0));
-            let watchdog = Duration::from_secs_f64((deadline + 30.0).ceil().max(120.0));
-            watchdog + Duration::from_secs(90)
+            let drain = crate::runtime::worker_drain_budget(deadline);
+            crate::runtime::worker_stop_budget(drain) + REAP_GRACE + Duration::from_secs(10)
         })
         .max()
         .unwrap_or(PRODUCTION_TIMING.stop_grace);
@@ -1369,7 +1369,8 @@ async fn stop_processes(running: &mut [Running], grace: Duration) {
                 grace.as_secs()
             ));
             let _ = entry.child.start_kill();
-            if timeout(REAP_GRACE, entry.child.wait()).await.is_err() {
+            let reap = (deadline + REAP_GRACE).saturating_duration_since(std::time::Instant::now());
+            if timeout(reap, entry.child.wait()).await.is_err() {
                 log(&format!(
                     "[hub] event=forced_kill_timeout name={}",
                     entry.name

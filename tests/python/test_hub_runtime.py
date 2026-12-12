@@ -477,19 +477,19 @@ class HubConfigTests(unittest.TestCase):
             supervisor_stop_seconds,
         )
 
-        for deadline in ("90", "600"):
+        for deadline in ("90", "600", "600.5", "0600", "6e2"):
             env = {"BT_REQUEST_DEADLINE_SECONDS": deadline}
             worker = _worker_timeout(env)
             graceful = graceful_timeout_seconds(env)
             supervisor = supervisor_stop_seconds(env)
             docker = docker_stop_seconds(env)
             self.assertLess(worker, graceful)
-            self.assertLess(graceful, supervisor)
+            self.assertGreater(supervisor, graceful + 30 + 10 + 10)
             self.assertLess(supervisor, docker)
         default = {}
         self.assertEqual(graceful_timeout_seconds(default), 180)
-        self.assertEqual(supervisor_stop_seconds(default), 210)
-        self.assertEqual(docker_stop_seconds(default), 240)
+        self.assertEqual(supervisor_stop_seconds(default), 240)
+        self.assertEqual(docker_stop_seconds(default), 270)
 
     def test_process_specs_carry_the_graceful_timeout(self):
         specs = process_specs(HubConfig.from_environment(dual_reader_environment()))

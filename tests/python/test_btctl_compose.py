@@ -219,7 +219,8 @@ class FakeDocker:
         if self.fail_probe:
             raise InstallError("runtime SQLite probe failed")
 
-    def compose_down(self, document, project):
+    def compose_down(self, document, project, timeout_seconds=20):
+        self.down_budget = timeout_seconds
         self.calls.append(("compose_down", str(document), project))
         payload = json.loads(Path(document).read_text(encoding="utf-8"))
         for service in payload["services"].values():
@@ -291,6 +292,22 @@ class ComposeRenderTests(unittest.TestCase):
         self.identity = ReleaseIdentity.from_checkout(
             version="2.2.0", sha="d" * 40, clean=True
         )
+
+    def test_compose_stop_grace_follows_the_managed_request_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inputs = values(Path(directory))
+            for raw, seconds in (("600.5", 781), ("6e2", 780), ("0600", 780)):
+                inputs["BT_REQUEST_DEADLINE_SECONDS"] = raw
+                config = InstallConfig.from_mapping(inputs, self.identity)
+                self.assertEqual(config.api_environment()["BT_REQUEST_DEADLINE_SECONDS"], raw)
+                document = render_compose(config, DeploymentPlan.from_config(config), "test")
+                self.assertEqual(document["services"]["proxy"]["stop_signal"], "SIGQUIT")
+                for service in document["services"].values():
+                    self.assertEqual(service["stop_grace_period"], f"{seconds}s")
+            for invalid in ("0", "nan", "inf", "wrong"):
+                inputs["BT_REQUEST_DEADLINE_SECONDS"] = invalid
+                with self.assertRaisesRegex(ValueError, "BT_REQUEST_DEADLINE_SECONDS"):
+                    InstallConfig.from_mapping(inputs, self.identity)
 
     def test_inline_edge_trust_is_projected_to_proxy_only_for_each_reader(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -607,6 +624,7 @@ class ComposeInstallTests(unittest.TestCase):
 
             private_name = str(plan.resources["private_network"]["name"])
             self.assertIn("compose_down", [call[0] for call in docker.calls])
+            self.assertEqual(docker.down_budget, 270)
             self.assertNotIn(private_name, docker.networks)
             self.assertFalse((root / "state" / "state.json").exists())
 
@@ -797,7 +815,8 @@ class ComposeInstallTests(unittest.TestCase):
             plan = DeploymentPlan.from_config(config)
             docker = FakeDocker(fail_health=True)
 
-            def fail_cleanup(document, project):
+            def fail_cleanup(document, project, timeout_seconds):
+                self.assertEqual(timeout_seconds, 270)
                 docker.calls.append(("compose_down", str(document), project))
                 raise InstallError("compose cleanup failed")
 

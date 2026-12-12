@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from btctl_compose import (
+    _split_stop_seconds,
     ComposeInstaller,
     InstallError,
     _compose_api_environment,
@@ -60,6 +61,7 @@ from btctl_core import (
 from btctl_docker import runtime_image_contract
 from btctl_engine import EngineJournalStore, TARGET_ACTIVE, is_fresh_v3_install
 from btctl_hub import (
+    _hub_docker_stop_seconds,
     HubInstallConfig,
     HubInstaller,
     HubPlan,
@@ -395,11 +397,11 @@ class _SplitRuntime(_Runtime):
             ):
                 raise InstallError("private network ownership evidence has drifted")
 
-    def stop(self, plan) -> None:
+    def stop(self, config, plan) -> None:
         for _role, name in self.roles(plan):
             container = self.docker.inspect_container(name)
             if container is not None and container.get("State", {}).get("Status") == "running":
-                self.docker.stop_container(name)
+                self.docker.stop_container(name, _split_stop_seconds(config))
 
     def restart_stopped(self, plan) -> None:
         for _role, name in reversed(self.roles(plan)):
@@ -549,11 +551,11 @@ class _HubRuntime(_Runtime):
         ):
             raise InstallError("hub container ownership evidence has drifted")
 
-    def stop(self, plan) -> None:
+    def stop(self, config, plan) -> None:
         name = str(plan.resources["hub"]["name"])
         container = self.docker.inspect_container(name)
         if container is not None and container.get("State", {}).get("Status") == "running":
-            self.docker.stop_container(name)
+            self.docker.stop_container(name, _hub_docker_stop_seconds(config))
 
     def restart_stopped(self, plan) -> None:
         name = str(plan.resources["hub"]["name"])
@@ -925,7 +927,7 @@ class EngineSwitch:
             raise
 
         try:
-            runtime.stop(prior_plan)
+            runtime.stop(prior_config, prior_plan)
             advance("stopped")
             switch_snapshot = self._snapshot(
                 prior_image_id, data_dir, attempt_dir, "switch-data", None)
@@ -1071,7 +1073,7 @@ class EngineSwitch:
         data_dir = Path(config.data_dir)
         before = _entries(switch_snapshot["source"])
         try:
-            runtime.stop(target_plan)
+            runtime.stop(config, target_plan)
             current = self._snapshot(
                 helper, data_dir, attempt_dir, "rollback-data",
                 None if restore_snapshot else switch_snapshot["tables"],

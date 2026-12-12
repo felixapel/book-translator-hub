@@ -12,7 +12,7 @@ use tokio::sync::{Semaphore, oneshot};
 
 type Job = Box<dyn FnOnce(&mut Store) + Send + 'static>;
 const CAPACITY: usize = 8; // active plus queued jobs, no greater than eight handlers
-const SHUTDOWN: Duration = Duration::from_secs(30);
+pub(crate) const SHUTDOWN: Duration = Duration::from_secs(30);
 struct Admission {
     accepting: bool,
     sender: mpsc::SyncSender<Job>,
@@ -305,8 +305,17 @@ mod tests {
             handle.enqueue(|_| Ok(())),
             Err(StoreError::Closed)
         ));
+        // Simulate expiry of HTTP drain with a synchronous job still in
+        // progress. Shutdown waits within its own, additional allowance.
+        let shutdown = worker.shutdown();
+        tokio::pin!(shutdown);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut shutdown)
+                .await
+                .is_err()
+        );
         release_tx.send(()).unwrap();
-        worker.shutdown().await.unwrap();
+        shutdown.await.unwrap();
         first.await.unwrap().unwrap();
         for answer in queued {
             assert_eq!(answer.await.unwrap().unwrap().as_deref(), Some("texto"));

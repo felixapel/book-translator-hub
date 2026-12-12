@@ -77,7 +77,7 @@ services:
     cpus: 2.0
     restart: unless-stopped
     # Above the entrypoint's bounded stop budget (gunicorn graceful
-    # drain 180s < supervisor budget 210s at the 90s request deadline
+    # drain 180s < supervisor budget 240s at the 90s request deadline
     # above). Raise together with BT_REQUEST_DEADLINE_SECONDS.
     stop_grace_period: 300s
     networks:
@@ -90,6 +90,8 @@ services:
           - translator-api
 
   book-translator-proxy:
+    stop_signal: SIGQUIT
+    stop_grace_period: 300s
     image: cwa-ebook-translate-plugin:local
     environment:
       - BT_ROLE=proxy

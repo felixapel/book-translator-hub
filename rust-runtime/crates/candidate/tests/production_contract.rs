@@ -526,6 +526,124 @@ fn serve_runs_on_the_reference_port_and_layout_without_a_marker() {
 }
 
 #[test]
+fn entrypoint_watchdog_accepts_the_same_deadline_literals_as_the_runtime() {
+    for (raw, expected) in [
+        ("600.5", "631"),
+        ("6e2", "630"),
+        ("0600", "630"),
+        ("6_00", "630"),
+    ] {
+        let env = Environment::from([("BT_REQUEST_DEADLINE_SECONDS".into(), raw.into())]);
+        let out = command(BIN, &env).arg("worker-timeout").output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), expected);
+    }
+}
+
+#[test]
+fn term_drains_an_admitted_stream_and_restart_reads_its_committed_result() {
+    let scratch = Scratch::new(0o700);
+    let provider = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = free_port();
+    let mut env = production_env(&scratch.data(), port);
+    env.insert(
+        "BT_LOCAL_URL".into(),
+        format!(
+            "http://{}/v1/chat/completions",
+            provider.local_addr().unwrap()
+        ),
+    );
+    let mut served = Served(command(BIN, &env).arg("serve").spawn().unwrap());
+    wait_ready(port);
+    let limit = Duration::from_secs(8);
+    let api = (Ipv4Addr::LOCALHOST, port);
+    let request = || {
+        let mut client = std::net::TcpStream::connect(api).unwrap();
+        client.set_read_timeout(Some(limit)).unwrap();
+        let body = r#"{"text":"shutdown fixture"}"#;
+        write!(client, "POST /translate/stream HTTP/1.1\r\nHost: localhost\r\nX-BT-Token: synthetic-production-token\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        BufReader::new(client)
+    };
+    let mut client = request();
+    provider.set_nonblocking(true).unwrap();
+    let end = Instant::now() + limit;
+    let mut upstream = loop {
+        if let Ok((stream, _)) = provider.accept() {
+            break stream;
+        }
+        assert!(Instant::now() < end, "provider never received work");
+        thread::sleep(Duration::from_millis(10));
+    };
+    upstream.set_read_timeout(Some(limit)).unwrap();
+    let mut reader = BufReader::new(upstream.try_clone().unwrap());
+    let mut length = 0usize;
+    loop {
+        let mut line = String::new();
+        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+        if let Some(raw) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = raw.trim().parse().unwrap();
+        }
+        if line == "\r\n" {
+            break;
+        }
+    }
+    reader.read_exact(&mut vec![0; length]).unwrap();
+    drop(reader);
+    upstream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"uno\"}}]}\n\n").unwrap();
+    let mut response = String::new();
+    while !response.contains("uno") {
+        assert_ne!(client.read_line(&mut response).unwrap(), 0, "{response}");
+    }
+    let pid = rustix::process::Pid::from_raw(served.0.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    // Do not finish the provider response until the worker has disabled admission.
+    let end = Instant::now() + limit;
+    while std::net::TcpStream::connect(api).is_ok() {
+        assert!(Instant::now() < end, "worker did not stop admission");
+        thread::sleep(Duration::from_millis(10));
+    }
+    upstream
+        .write_all(
+            b"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        )
+        .unwrap();
+    drop(upstream);
+    drop(provider);
+    client.read_to_string(&mut response).unwrap();
+    assert!(response.contains("event: done"), "{response}");
+    let end = Instant::now() + limit;
+    while served.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < end, "supervisor failed to close");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(served.0.wait().unwrap().success());
+    let db = rusqlite::Connection::open_with_flags(
+        scratch.data().join("translations.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    drop(db);
+    let restarted = Served(command(BIN, &env).arg("serve").spawn().unwrap());
+    wait_ready(port);
+    let mut cached = String::new();
+    request().read_to_string(&mut cached).unwrap();
+    let terminal = cached
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|payload| serde_json::from_str::<Value>(payload).unwrap())
+        .find(|data| data.get("translated").is_some())
+        .expect("cached terminal event");
+    assert_eq!(terminal["cached"], true);
+    assert_eq!(terminal["translated"], "uno");
+    stop(restarted);
+}
+
+#[test]
 fn serve_timeout_is_whole_seconds_from_the_entrypoint_only() {
     let scratch = Scratch::new(0o700);
     let env = production_env(&scratch.data(), free_port());

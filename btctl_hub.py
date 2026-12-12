@@ -26,6 +26,8 @@ from btctl_engine import (
 )
 
 from btctl_compose import (
+    _container_environment,
+    _matches_compose_artifact,
     InstallCommitPending,
     InstallError,
     _publish_install,
@@ -483,6 +485,7 @@ def render_hub_compose(
         for network, key in network_keys.items()
     }
     service = {
+        "stop_grace_period": f"{_hub_docker_stop_seconds(config)}s",
         "image": config.image,
         "pull_policy": "never",
         "container_name": config.install_name,
@@ -571,6 +574,7 @@ def _write_private_environment(path: Path, values: Mapping[str, str]) -> None:
 
 @dataclass(frozen=True, slots=True)
 class HubContainerSpec:
+    stop_seconds: int
     name: str
     image: str
     env_file: Path
@@ -878,6 +882,7 @@ class HubInstaller:
         first = config.runtime.readers[0]
         self.docker.create_hub_container(
             HubContainerSpec(
+                stop_seconds=_hub_docker_stop_seconds(config),
                 name=config.install_name,
                 image=image_id or config.image,
                 env_file=environment_path,
@@ -1225,8 +1230,8 @@ class HubDoctor:
                     raise InstallError(
                         "hub Compose artifact is not trustworthy"
                     ) from exc
-                if actual_compose != render_hub_compose(
-                    config, plan, holder["state"].install_id
+                if not _matches_compose_artifact(
+                    actual_compose, render_hub_compose(config, plan, holder["state"].install_id)
                 ):
                     raise InstallError("hub Compose artifact has drifted")
 
@@ -1841,7 +1846,12 @@ class HubTopologyMigration:
                 for reader, source in sources.items():
                     for role in ("proxy", "api"):
                         if statuses[reader][role] == "running":
-                            self.docker.stop_container(str(source[f"{role}_name"]))
+                            name = str(source[f"{role}_name"])
+                            container = self.docker.inspect_container(name)
+                            if container is None or container.get("Id") != source[f"{role}_id"]:
+                                raise InstallError("migration source container identity drifted")
+                            seconds = docker_stop_seconds(_container_environment(container))
+                            self.docker.stop_container(name, seconds)
                 for reader, source in sources.items():
                     source_data = Path(str(source["data_dir"]))
                     evidence = copied.get(reader)

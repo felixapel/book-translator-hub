@@ -147,7 +147,8 @@ class EngineDocker(DataHelpers, FakeDocker):
             if self.fail_rust_health and self.images[image]["Config"]["Labels"].items() >= RUST.items():
                 raise InstallError("health check failed")
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop_container", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -224,6 +225,7 @@ class SplitEngineSwitchTests(unittest.TestCase):
     def test_switch_rollback_and_forward_again_retain_data_keys_and_identity(self):
         key = (self.data / "reader_session_key").read_bytes()
         state = self.switch()
+        self.assertEqual(sorted(self.docker.stop_budgets.values()), [270, 270])
         self.assertEqual(state.install_id, self.installed.install_id)
         self.assertTrue(state.image.endswith("-rust"))
         self.assertEqual(state.revision, TARGET.sha)
@@ -863,7 +865,8 @@ class HubEngineDocker(DataHelpers):
     def probe_sqlite(self, _container, _path):
         pass
 
-    def stop_container(self, _name):
+    def stop_container(self, _name, timeout_seconds=30):
+        self.stop_budget = timeout_seconds
         self.hub["State"]["Status"] = "exited"
 
     def start_container(self, _name):
@@ -1050,8 +1053,9 @@ class HubEngineSwitchTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            prior = HubInstallConfig.from_mapping(hub_values(root), PRIOR)
-            target = HubInstallConfig.from_mapping(hub_values(root), TARGET)
+            inputs = dict(hub_values(root), BT_REQUEST_DEADLINE_SECONDS="600.5")
+            prior = HubInstallConfig.from_mapping(inputs, PRIOR)
+            target = HubInstallConfig.from_mapping(inputs, TARGET)
             docker = HubEngineDocker()
             installed = HubInstaller(docker).install(prior, HubPlan.from_config(prior), root)
             data = Path(prior.data_dir)
@@ -1061,6 +1065,7 @@ class HubEngineSwitchTests(unittest.TestCase):
             prior_bytes = state_path.read_bytes()
 
             switched = EngineSwitch(docker).switch(target, root, engine="rust")
+            self.assertEqual(docker.stop_budget, 781)
             self.assertEqual(switched.install_id, installed.install_id)
             self.assertTrue(switched.image.endswith("-rust"))
             self.assertEqual(switched.resources["hub"]["image_id"], docker.hub["Image"])

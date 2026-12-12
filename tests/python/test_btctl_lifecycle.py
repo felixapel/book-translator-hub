@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import shutil
 import sqlite3
@@ -43,7 +44,8 @@ class LifecycleDocker(FakeDocker):
     def probe_image_version(self, image_id, expected_version):
         self.calls.append(("probe_image_version", image_id, expected_version))
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop_container", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -79,6 +81,30 @@ class LifecycleTests(unittest.TestCase):
         state = ComposeInstaller(docker).install(config, plan, root)
         docker.networks[plan.resources["private_network"]["name"]]["Internal"] = True
         return config, plan, docker, state
+
+    def test_pre_grace_compose_document_stays_valid_but_partial_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            configured = dict(values(root), BT_REQUEST_DEADLINE_SECONDS="600.5")
+            config = InstallConfig.from_mapping(configured, self.identity)
+            plan = DeploymentPlan.from_config(config)
+            docker = LifecycleDocker()
+            ComposeInstaller(docker).install(config, plan, root)
+            docker.networks[plan.resources["private_network"]["name"]]["Internal"] = True
+            path = Path(config.state_dir) / "deployment.compose.json"
+            document = json.loads(path.read_text())
+            services = document["services"]
+            self.assertEqual(services["api"]["stop_grace_period"], "781s")
+            del services["api"]["stop_grace_period"]
+            path.write_text(json.dumps(document))
+            self.assertFalse(DeploymentDoctor(docker).run(config, plan).ok)
+            del services["proxy"]["stop_grace_period"]
+            del services["proxy"]["stop_signal"]
+            path.write_text(json.dumps(document))
+            report = DeploymentDoctor(docker).run(config, plan)
+            self.assertTrue(report.ok, report.checks)
+            RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(sorted(docker.stop_budgets.values()), [781, 781])
 
     def migration_fixture(self, root: Path, *, read_write: bool = True):
         config = InstallConfig.from_mapping(values(root), self.identity)
