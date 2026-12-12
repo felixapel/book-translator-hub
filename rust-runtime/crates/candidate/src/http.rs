@@ -21,11 +21,14 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
+use futures_util::Stream;
 use serde_json::{Map, Value, json, value::RawValue};
 use std::{
     collections::BTreeMap,
     error::Error,
+    pin::Pin,
     sync::{Arc, OnceLock},
+    task::{Context, Poll},
     time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
@@ -124,6 +127,27 @@ fn common_headers(
                 header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
                 HeaderValue::from_static("true"),
             );
+        }
+    }
+}
+
+/// Signals handler-permit release when a streaming body finishes or is
+/// dropped (client disconnect). Dropping the sender — explicitly on
+/// end-of-stream, or with the stream itself — resolves the releaser.
+struct HandlerPermitStream<S> {
+    inner: S,
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl<S: Stream + Unpin> Stream for HandlerPermitStream<S> {
+    type Item = S::Item;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match Pin::new(&mut self.inner).poll_next(cx) {
+            Poll::Ready(None) => {
+                self.release.take();
+                Poll::Ready(None)
+            }
+            other => other,
         }
     }
 }
@@ -288,12 +312,29 @@ async fn middleware_entry(
         .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"))
     {
         // A streaming response occupies its handler slot until the body
-        // ends or the client disconnects, as a reference gthread worker does.
+        // ends or the client disconnects, as a reference gthread worker
+        // does — but never past the one stream deadline. The permit
+        // moves to a bounded releaser task: it is dropped when the body
+        // signals completion/disconnect, or when the deadline passes,
+        // so a body held without reads cannot retain the slot forever.
         let body = std::mem::take(response.body_mut());
-        let stream = futures_util::StreamExt::map(body.into_data_stream(), move |chunk| {
-            let _held = &permit;
-            chunk
+        let bound = state
+            .m3
+            .as_ref()
+            .map(|m3| m3.stream_total())
+            .unwrap_or_else(|| {
+                Duration::try_from_secs_f64(state.config.request_deadline + 60.0)
+                    .unwrap_or(Duration::MAX)
+            });
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _ = tokio::time::timeout(bound, release_rx).await;
         });
+        let stream = HandlerPermitStream {
+            inner: body.into_data_stream(),
+            release: Some(release_tx),
+        };
         *response.body_mut() = Body::from_stream(stream);
     }
     crate::diag::log_request(

@@ -545,7 +545,19 @@ impl Translator {
             return Err(Failure::Value);
         }
         let mut payload = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
+        loop {
+            // One absolute deadline for provider reads: each wait is
+            // bounded by the budget's remaining time, which only
+            // shrinks, so drip-fed chunks cannot extend the call.
+            let remaining = budget.remaining();
+            if remaining.is_zero() {
+                return Err(Failure::Budget(BudgetExceeded("deadline")));
+            }
+            let chunk = match tokio::time::timeout(remaining, response.chunk()).await {
+                Ok(result) => result?,
+                Err(_) => return Err(Failure::Budget(BudgetExceeded("deadline"))),
+            };
+            let Some(chunk) = chunk else { break };
             budget.ensure_active()?;
             if payload.len() + chunk.len() > cap {
                 return Err(Failure::Value);
@@ -962,7 +974,12 @@ impl Translator {
         } else {
             None
         };
-        let timeout = Duration::from_secs(self.settings.timeout);
+        // The connect/header phase shares the budget's one absolute
+        // deadline instead of getting a fresh per-call timeout.
+        let timeout = Duration::from_secs(self.settings.timeout).min(budget.remaining());
+        if timeout.is_zero() {
+            return Err(StreamFailure::Budget(BudgetExceeded("deadline")));
+        }
         let mut response = self
             .start_request(
                 p,
@@ -988,10 +1005,20 @@ impl Translator {
                 Some(line) => line,
                 None if ended => break,
                 None => {
-                    let chunk = response
-                        .chunk()
-                        .await
-                        .map_err(|e| StreamFailure::from(Failure::from(e)))?;
+                    // Bound each provider read by the budget's absolute
+                    // remaining time; a stalled or drip-fed provider
+                    // ends the attempt (and releases its upstream
+                    // slot) at the deadline.
+                    let remaining = budget.remaining();
+                    if remaining.is_zero() {
+                        return Err(StreamFailure::Budget(BudgetExceeded("deadline")));
+                    }
+                    let chunk = match tokio::time::timeout(remaining, response.chunk()).await {
+                        Ok(result) => result.map_err(|e| StreamFailure::from(Failure::from(e)))?,
+                        Err(_) => {
+                            return Err(StreamFailure::Budget(BudgetExceeded("deadline")));
+                        }
+                    };
                     budget.ensure_active().map_err(StreamFailure::Budget)?;
                     match chunk {
                         Some(chunk) => {
