@@ -276,6 +276,12 @@ pub struct Store {
     options: StoreOptions,
     pending: HashMap<String, u64>,
     pending_total: u64,
+    /// Buffered hit accounting stays bounded while flushes keep failing:
+    /// at most ten flush thresholds of counts are retained, further hits
+    /// are shed (and logged) until a flush recovers.
+    pending_cap: u64,
+    shed_logged: bool,
+    retry_hits_at: Option<Instant>,
     writes_since_prune: i64,
 }
 fn file_mode(group: bool) -> u32 {
@@ -365,12 +371,16 @@ impl Store {
             tx.commit()?;
         }
         secure_files(root, options.operator_group)?;
+        let pending_cap = options.hit_flush_threshold.saturating_mul(10);
         Ok(Self {
             conn,
             root: root.to_owned(),
             options,
             pending: HashMap::new(),
             pending_total: 0,
+            pending_cap,
+            shed_logged: false,
+            retry_hits_at: None,
             writes_since_prune: 0,
         })
     }
@@ -495,10 +505,51 @@ impl Store {
         self.queue_hit(key, now)
     }
     fn queue_hit(&mut self, key: String, now: OffsetDateTime) -> Result<()> {
-        *self.pending.entry(key).or_default() += 1;
-        self.pending_total += 1;
-        if self.pending_total >= self.options.hit_flush_threshold {
-            self.flush_hits(now)?;
+        let shed = self.pending_total >= self.pending_cap;
+        if !shed {
+            *self.pending.entry(key).or_default() += 1;
+            self.pending_total += 1;
+        }
+        if shed && !self.shed_logged {
+            eprintln!(
+                "WARNING cache hit accounting full at {}. Dropping extra counters.",
+                self.pending_cap
+            );
+            self.shed_logged = true;
+        }
+        if self.pending_total < self.options.hit_flush_threshold
+            || self.retry_hits_at.is_some_and(|at| Instant::now() < at)
+        {
+            return Ok(());
+        }
+        // The serialized storage worker must not block other requests behind
+        // a writer merely to persist hit counters.
+        self.conn.busy_timeout(Duration::ZERO)?;
+        let result = self.flush_hits(now);
+        self.conn.busy_timeout(Duration::from_secs(5))?;
+        if let Err(error) = result {
+            use rusqlite::ErrorCode::*;
+            match &error {
+                StoreError::Sql(e)
+                    if matches!(
+                        e.sqlite_error_code(),
+                        Some(
+                            DatabaseBusy
+                                | DatabaseLocked
+                                | ReadOnly
+                                | DiskFull
+                                | SystemIoFailure
+                                | CannotOpen
+                                | AuthorizationForStatementDenied
+                                | PermissionDenied
+                        )
+                    ) =>
+                {
+                    self.retry_hits_at = Some(Instant::now() + Duration::from_secs(1));
+                    eprintln!("WARNING cache hit flush deferred: {error}");
+                }
+                _ => return Err(error),
+            }
         }
         Ok(())
     }
@@ -520,6 +571,8 @@ impl Store {
             .map_err(|_| validation("cache hit count exceeds integer range"))?;
         self.pending.clear();
         self.pending_total = 0;
+        self.shed_logged = false;
+        self.retry_hits_at = None;
         Ok(total)
     }
     pub fn put_many(&mut self, entries: &[CacheEntry<'_>], now: OffsetDateTime) -> Result<()> {
@@ -890,4 +943,114 @@ pub fn restore_backup(source_root: &Path, dest_root: &Path, group: bool) -> Resu
         return Err(StoreError::Schema("backup integrity check failed"));
     }
     copy_snapshot(&source, source_root, dest_root, group)
+}
+
+#[cfg(test)]
+mod flush_failure_tests {
+    use super::*;
+    use crate::persistence::ScopeInput;
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scope() -> CacheScope {
+        CacheScope::try_from(ScopeInput {
+            tenant: "user:42".into(),
+            book_id: "book:7".into(),
+            chapter_id: "chapter:3".into(),
+            context_hash: "ctx-a".into(),
+            provider: "local".into(),
+            model: "gemma4-12b".into(),
+            prompt_hash: "prompt-a".into(),
+            protocol_version: "cwa-translate-segments/v1".into(),
+        })
+        .unwrap()
+    }
+
+    /// A transient write failure during hit-counter flushing must
+    /// not fail reads that already found a valid translation. Buffered
+    /// counters stay bounded, explicit flushes stay visible, and recovery
+    /// persists exactly the buffered counts once.
+    #[test]
+    fn hit_flush_failure_never_fails_reads_and_recovers() {
+        let root = Scratch(
+            std::env::temp_dir().join(format!("bth-storage-flush-test-{}", uuid::Uuid::new_v4())),
+        );
+        let options = StoreOptions {
+            ttl_days: 30,
+            max_entries: 1000,
+            hit_flush_threshold: 3,
+            operator_group: false,
+            harden_existing: false,
+        };
+        fs::create_dir(&root.0).unwrap();
+        fs::set_permissions(&root.0, fs::Permissions::from_mode(0o700)).unwrap();
+        let now = OffsetDateTime::now_utc();
+        let mut store = Store::open(&root.0, options, now).unwrap();
+        let scope = scope();
+        store
+            .put_many(
+                &[CacheEntry {
+                    text: "hello",
+                    source: "English",
+                    target: "Spanish",
+                    translation: "hola",
+                    scope: &scope,
+                }],
+                now,
+            )
+            .unwrap();
+
+        store.conn.execute_batch("PRAGMA query_only=ON").unwrap();
+        for _ in 0..100 {
+            assert_eq!(
+                store
+                    .get("hello", "English", "Spanish", &scope, true, now)
+                    .unwrap()
+                    .as_deref(),
+                Some("hola")
+            );
+        }
+        // Buffered counters cap at ten times the flush threshold.
+        assert_eq!(store.pending_total, 30);
+        assert!(
+            store.flush_hits(now).is_err(),
+            "explicit flush stays visible"
+        );
+        assert!(store.stats(now).is_err());
+
+        store.conn.execute_batch("PRAGMA query_only=OFF").unwrap();
+        assert_eq!(store.flush_hits(now).unwrap(), 30);
+        for _ in 0..3 {
+            store
+                .get("hello", "English", "Spanish", &scope, true, now)
+                .unwrap();
+        }
+        assert_eq!(store.stats(now).unwrap().total_hits, 33);
+        assert_eq!(store.flush_hits(now).unwrap(), 0);
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER bad_count BEFORE UPDATE ON translations_v2
+            BEGIN SELECT RAISE(ABORT, 'constraint'); END;",
+            )
+            .unwrap();
+        for _ in 0..2 {
+            store
+                .get("hello", "English", "Spanish", &scope, true, now)
+                .unwrap();
+        }
+        assert!(
+            store
+                .get("hello", "English", "Spanish", &scope, true, now)
+                .is_err()
+        );
+        store.conn.execute_batch("DROP TRIGGER bad_count").unwrap();
+        assert_eq!(store.flush_hits(now).unwrap(), 3);
+        store.close(now).unwrap();
+    }
 }
