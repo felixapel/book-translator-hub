@@ -575,3 +575,153 @@ async fn hung_lookups_keep_their_slots_until_they_return() {
     // Only the two slot holders ever started a lookup.
     assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
+
+// Connection reuse qualification. The comparison client is intentionally
+// confined to one authority and one already vetted loopback socket. It is
+// not an implementation of a production connection pool.
+async fn benchmark_origin(connections: usize, calls: usize) -> (u16, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        for _ in 0..connections {
+            let (mut socket, peer) = listener.accept().await.unwrap();
+            assert!(peer.ip().is_loopback());
+            socket.set_nodelay(true).unwrap();
+            for _ in 0..calls {
+                let request = read_request(&mut socket).await;
+                assert!(
+                    request
+                        .to_ascii_lowercase()
+                        .contains(&format!("\r\nhost: bench.example:{port}\r\n"))
+                );
+                assert!(request.ends_with("\r\n\r\n{}"));
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                    .await
+                    .unwrap();
+            }
+        }
+    });
+    (port, server)
+}
+
+#[tokio::test]
+async fn consecutive_calls_revalidate_authority_and_destination() {
+    // Same port and pin, different Host. A stale sender must never carry
+    // either tenant's request into the other authority's connection.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let pins = ["127.0.0.1".parse().unwrap()];
+    for host in ["first.example", "second.example"] {
+        let endpoint = Endpoint::new(Scheme::Http, host, Some(port), "/request");
+        let b = budget(Duration::from_secs(3));
+        let client = async {
+            let mut response = post(request(&endpoint, &b, Duration::from_secs(2), Some(&pins)))
+                .await
+                .unwrap();
+            assert_eq!(response.status, 200);
+            assert_eq!(response.chunk().await.unwrap().unwrap(), "{}");
+            assert!(response.chunk().await.unwrap().is_none());
+        };
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let raw = read_request(&mut socket).await.to_ascii_lowercase();
+            assert!(raw.contains(&format!("\r\nhost: {host}:{port}\r\n")));
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .await
+                .unwrap();
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(client, server)
+        })
+        .await
+        .unwrap();
+        let other_pin = ["127.0.0.2".parse().unwrap()];
+        assert!(matches!(
+            post(request(
+                &endpoint,
+                &b,
+                Duration::from_secs(1),
+                Some(&other_pin)
+            ))
+            .await,
+            Err(TransportError::Connect)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn compare_fresh_and_reused_loopback_transport() {
+    const SAMPLES: usize = 200;
+    const WARMUP: usize = 10;
+    let n = SAMPLES + WARMUP;
+    let (fresh_port, fresh_server) = benchmark_origin(n, 1).await;
+    let (warm_port, warm_server) = benchmark_origin(1, n).await;
+    let endpoint = Endpoint::new(
+        Scheme::Http,
+        "bench.example",
+        Some(fresh_port),
+        "/v1/chat/completions",
+    );
+    let pins = ["127.0.0.1".parse().unwrap()];
+    let stream = TcpStream::connect(("127.0.0.1", warm_port)).await.unwrap();
+    stream.set_nodelay(true).unwrap();
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .unwrap();
+    let connection = tokio::spawn(connection);
+    let mut fresh = Vec::new();
+    let mut reused = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        for i in 0..n {
+            let start = Instant::now();
+            let b = budget(Duration::from_secs(3));
+            let mut response = post(request(&endpoint, &b, Duration::from_secs(2), Some(&pins)))
+                .await
+                .unwrap();
+            assert_eq!(response.status, 200);
+            let mut payload = Vec::new();
+            while let Some(data) = response.chunk().await.unwrap() {
+                payload.extend_from_slice(&data);
+            }
+            assert_eq!(payload, b"{}");
+            drop(response);
+            if i >= WARMUP {
+                fresh.push(start.elapsed().as_nanos());
+            }
+
+            let start = Instant::now();
+            let req = Request::post("/v1/chat/completions")
+                .header(HOST, format!("bench.example:{warm_port}"))
+                .header(
+                    "user-agent",
+                    concat!("book-translator-rust-candidate/", env!("CARGO_PKG_VERSION")),
+                )
+                .header("accept", "*/*")
+                .header(CONTENT_LENGTH, 2)
+                .body(Full::new(Bytes::from_static(b"{}")))
+                .unwrap();
+            sender.ready().await.unwrap();
+            let reply = sender.send_request(req).await.unwrap();
+            assert_eq!(reply.status(), 200);
+            assert_eq!(reply.into_body().collect().await.unwrap().to_bytes(), "{}");
+            if i >= WARMUP {
+                reused.push(start.elapsed().as_nanos());
+            }
+        }
+        fresh_server.await.unwrap();
+        warm_server.await.unwrap();
+    })
+    .await
+    .expect("benchmark exceeded bounded runtime");
+    connection.abort();
+    for (name, mut samples) in [("fresh", fresh), ("reused", reused)] {
+        samples.sort_unstable();
+        println!(
+            "{name} n={SAMPLES} median_ns={} p95_ns={}",
+            samples[SAMPLES / 2],
+            samples[SAMPLES * 95 / 100 - 1]
+        );
+    }
+}

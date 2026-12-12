@@ -1404,3 +1404,34 @@ Caveats, honestly:
 No production deployment, build default, release tag or VERSION change is authorized by
 this guide. Acceptance evidence and review outcomes belong in the
 authoritative Gitea PR/issue, not in durable product documentation.
+
+### Provider connection reuse qualification
+
+Run the following inside `rust-runtime`. The harness uses synthetic two-byte
+HTTP bodies and a pinned loopback address. Each trial alternates a complete
+candidate POST on a fresh socket with a Hyper POST on one dedicated,
+preconnected socket. Both paths consume and check the response body. There
+are 10 warmups and 200 measured calls per path. Timing never gates a test.
+
+```sh
+cargo test --locked --release --lib compare_fresh_and_reused_loopback_transport -- --nocapture
+cargo test --locked --lib consecutive_calls_revalidate_authority_and_destination
+```
+
+Three local optimized runs on 2026-12-12 measured the following in microseconds.
+
+| Trial | Fresh median | Fresh p95 | Reused median | Reused p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 79.6 | 114.2 | 15.7 | 21.1 |
+| 2 | 76.6 | 95.9 | 15.5 | 20.7 |
+| 3 | 75.2 | 82.2 | 14.9 | 16.8 |
+
+Keep a fresh socket per provider request. This synthetic comparison omits
+TLS, DNS, model time, connection contention and idle eviction. The reused
+client also omits production destination and deadline checks. The measured
+gap of about 60 microseconds cannot establish a production benefit. The
+separate regression covers an authority change with the same destination
+and a changed pin at the same authority. Any future pool must additionally
+validate DNS and policy on checkout, scope sockets by authority and vetted
+destination, bound idle and total connections, rebind deadlines per request
+and discard incomplete or cancelled responses.
