@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Docker & supply chain: re-pinned the Alpine `nginx` package from `1.30.8-r2` to `1.30.9-r0` in `Dockerfile` and `Dockerfile.rust` (and the rust-image inventory check and contract tests in lockstep) after Alpine withdrew `1.30.8-r2` from the 3.24 repository, which broke the image builds with `nginx-1.30.9-r0: breaks: world[nginx=1.30.8-r2]`. Every other pinned Alpine package was verified still available and installable together in the same branch, so no other pin or base-image digest changed.
+- Restored clean Python and Rust runtime image builds by pinning Alpine nginx to `1.30.9-r0` after the previous package was withdrawn.
+- Updated the runtime image's SQLite library to `3.54.1-r0` to address three high-severity findings in the inherited Alpine package.
 - Hub uninstall: retain per-reader data-volume identity evidence during interrupted session-key removal and refuse ambiguous retries when retained data is unavailable or changed.
 - Engine rollback: refuse ordinary retention if a table recorded in the pre-switch snapshot has disappeared; the explicit snapshot restore remains available.
 - Lifecycle: restore schema-1 CWA doctor compatibility with the frozen inline-Compose browser-auth configuration.
