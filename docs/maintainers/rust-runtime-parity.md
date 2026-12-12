@@ -305,6 +305,14 @@ Notes on the classes:
   shares the `cookie_name_ok` predicate; the nginx extraction map
   remains template-qualified in the proxy contract).
 
+Anti-pasting guard: `python3 -m tools.parity.fixture_literals` fails when
+production candidate Rust (or a data file under its `src`) contains a recorded
+fixture observation (digest, identity, translated text, rendered config or EPUB
+member) outside the reviewed allowlist in
+`tools/parity/fixture_literals_allowlist.json`. The parity suite runs it on the
+real tree. Add a legitimate wire or spec constant to the allowlist with a
+justification; never work around the guard. It catches verbatim pastes only.
+
 ## API registry
 
 The registry starts from `server.py` and `static/translator.js`; the
@@ -744,6 +752,20 @@ publishing an application image. Measure the archive and build time, actual
 cgroup CPU/RAM limits and peak use, Docker storage (including Unraid's
 vDisk), and artifact identity. Never use the shared production builder
 cache as proof of a cold source build or remove unrelated resources.
+
+[`scripts/rust-offline-rebuild.sh`](../../scripts/rust-offline-rebuild.sh)
+retains these inputs (vendor bundle, both base images as OCI layouts and the
+pinned apk packages, with `SHA256SUMS`) and goes further than a compiler
+reconstruction: it rebuilds the whole `Dockerfile.rust` image twice on a
+network-disabled builder with the builder image's Cargo home, which holds no
+pre-seeded registry, and once online. All four binaries must be byte-identical.
+It pins `RUSTUP_TOOLCHAIN`, because `rust-toolchain.toml` otherwise makes
+rustup fetch lint components; apk packages rest on `SHA256SUMS`, not apk
+signatures. Image identity beyond the binaries is not compared. The
+manifest certifies itself unless `BTH_RETAINED_SHA256SUMS_SHA256` is set to
+the `sha256sums_sha256` value recorded when the bundle was retained; base
+layouts are only checked for linux/amd64, so that external anchor is what
+ties a reused bundle to the pinned images.
 
 ### M3 provider and translation candidate
 
