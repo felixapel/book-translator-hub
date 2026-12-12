@@ -8,6 +8,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -15,6 +18,8 @@ jobs:
       BT_COVERAGE_FAIL_UNDER: "60"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       # actions/setup-python only ships prebuilt interpreters for GitHub's
       # hosted Ubuntu images; in a minimal Gitea job container it fails with
       # "version '3.11' ... was not found for this operating system". Use the
@@ -152,6 +157,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".node-version"
@@ -176,10 +183,11 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Derive repository-scoped Docker names
         # GITHUB_RUN_ID is only unique within one repository. Include a stable
-        # repository hash before using a shared/self-hosted Docker daemon.
+        # repository hash even on a disposable worker.
         run: sh scripts/ci-docker-names.sh
       - name: Verify Docker daemon
         run: docker version
@@ -250,51 +258,25 @@ jobs:
           else
             npx playwright install --only-shell chromium
           fi
-      - name: Build image
-        run: docker build -t "$SMOKE_IMAGE" .
-      - name: Exercise independent hardened roles
-        run: ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise exact-edge nginx and native browser sessions
-        run: ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
-      - name: Exercise the managed lifecycle and migration
-        run: ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise the stock-Unraid bootstrap without host Python
-        run: ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
-      - name: Exercise the Community Applications combined profile
-        run: ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
-      - name: Exercise the universal one-container hub
-        run: ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
-      - name: Exercise the managed hub fresh and retained lifecycle
-        run: ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
-      - name: Exercise legacy and bt-admin image commands
-        run: ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
-      # ADR-024: the test-only Python-free Rust image. The v2 image above
-      # hosts the Python fixtures; the operator lifecycle smokes stay on v2
-      # because the v2 operator refuses the rust engine label.
-      - name: Build the Python-free Rust runtime image
-        run: docker build -f Dockerfile.rust --build-arg "BUILD_REVISION=$GITHUB_SHA" -t "$SMOKE_IMAGE-rust" .
-      - name: Check the Rust image inventory
-        run: ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
-      - name: Exercise the Rust image roles
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
-      - name: Exercise the Rust image Community Applications profile
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
-      - name: Exercise the Rust image universal hub
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
-      - name: Exercise the Rust image bt-admin commands
-        run: FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
-      # ADR-025: the journaled engine switch and rollback, rehearsed from the
-      # released v2.5.3 source. Both images stay built until the cleanup steps.
-      - name: Rehearse the split engine switch and rollback
-        run: ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
-      - name: Rehearse the hub engine switch and rollback
-        run: ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
-      - name: Rehearse the Community Applications digest rollback
-        run: ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"
-      - name: Remove the run-scoped Rust smoke image
-        run: docker image rm "$SMOKE_IMAGE-rust" || true
-      - name: Remove the run-scoped smoke image
-        # Self-hosted runners share one Docker daemon across runs. Workflows
-        # avoid conditionals, so failed runs rely on host-side image pruning.
-        # Cleanup must not fail a run whose gates passed; errors stay visible.
-        run: docker image rm "$SMOKE_IMAGE" || true
+      - name: Build and verify disposable image
+        run: |
+          set -eu
+          trap 'docker image rm "$SMOKE_IMAGE" "$SMOKE_IMAGE-rust" || echo "Image cleanup failed" >&2' EXIT
+          docker build -t "$SMOKE_IMAGE" .
+          ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
+          ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
+          ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
+          ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
+          ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
+          ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
+          docker build -f Dockerfile.rust --build-arg "BUILD_REVISION=$GITHUB_SHA" -t "$SMOKE_IMAGE-rust" .
+          ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+          ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
+          ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
+          ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"

@@ -90,7 +90,7 @@ class SupplyChainContractTests(unittest.TestCase):
             )
             return re.sub(
                 r"(?m)(^  docker-smoke:\n)    runs-on: "
-                r"(?:ubuntu-latest|weebdb-docker)$",
+                r"(?:ubuntu-latest|bt-pr-docker-ephemeral)$",
                 r"\1    runs-on: PROVIDER_DOCKER_RUNNER",
                 source,
             )

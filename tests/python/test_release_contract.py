@@ -327,7 +327,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         github_ci = GITHUB_CI.read_text(encoding="utf-8")
         self.assertRegex(
             gitea_ci,
-            r"(?m)^  docker-smoke:\n    runs-on: weebdb-docker$",
+            r"(?m)^  docker-smoke:\n    runs-on: bt-pr-docker-ephemeral$",
         )
         self.assertRegex(
             github_ci,
@@ -358,7 +358,10 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("path: trusted", workflow)
         self.assertIn("path: candidate", workflow)
         self.assertIn("python3 trusted/scripts/release_preflight.py", workflow)
-        self.assertIn("timeout 60 git -C candidate fetch", workflow)
+        self.assertIn("timeout 60 git -C candidate fetch --no-tags ../trusted", workflow)
+        self.assertIn("path: trusted\n          fetch-depth: 0", workflow)
+        self.assertIn("'+HEAD:refs/remotes/origin/main'", workflow)
+        self.assertNotIn("git -C candidate fetch --no-tags origin", workflow)
         for job in ("backend", "frontend", "docker-smoke"):
             self.assertRegex(
                 workflow,
@@ -441,12 +444,12 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                             "--status committed", "--status rolled_back --prior"):
             self.assertIn(requirement, rehearsal)
 
-    def test_release_docker_smoke_uses_the_host_runner_and_scoped_names(self):
+    def test_release_docker_smoke_uses_an_isolated_runner_and_scoped_names(self):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
         self.assertRegex(
             workflow,
             r"(?m)^  docker-smoke:\n    needs: preflight\n"
-            r"(?:    #[^\n]*\n)*    runs-on: weebdb-docker$",
+            r"(?:    #[^\n]*\n)*    runs-on: bt-tag-docker-ephemeral$",
         )
         self.assertIn("sh scripts/ci-docker-names.sh", workflow)
         self.assertNotIn("bt-release-smoke-${{ gitea.run_id }}", workflow)
