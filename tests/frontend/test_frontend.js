@@ -1529,15 +1529,15 @@ async function assertReaderSafetyAndLanguageResolution() {
     const unknown = await captureKavitaSource(null);
     assert.strictEqual(unknown.payloads.length, 0,
         'Kavita shell html language must not be treated as book language');
-    assert.match(unknown.kavitaDom.window.document.querySelector('#bt-status-text').textContent,
-        /select a source language/i,
-        'Unknown source language must request a manual selection before translation');
     const unknownDoc = unknown.kavitaDom.window.document;
     unknownDoc.getElementById('bt-gear').click();
     unknownDoc.querySelector('[data-action="export-epub"]').click();
     assert.strictEqual(unknownDoc.querySelector('[data-export-action="translate-missing"]'), null,
         'Export completion must never bypass the source language requirement');
     assert.strictEqual(unknown.payloads.length, 0);
+    assert.match(unknown.kavitaDom.window.document.querySelector('#bt-status-text').textContent,
+        /select a source language/i,
+        'Unknown source language must request a manual selection before translation');
     unknown.kavitaDom.window.close();
 }
 
