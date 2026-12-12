@@ -78,6 +78,18 @@ class OciReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     oci_release.check(root, digest, "1.0.0", "a" * 40)
 
+    def test_local_rehearsal_uses_the_same_crane_commands_as_publication(self):
+        root = Path(__file__).resolve().parents[2]
+        script = (root / "tests/integration/oci-promotion-smoke.sh").read_text()
+        workflow = (root / ".github/workflows/publish-image.yml").read_text()
+        self.assertIn("127.0.0.1", script)
+        self.assertNotIn("ghcr.io", script)
+        self.assertNotIn("docker login", script)
+        for command in ("crane push --index", "crane copy --no-clobber",
+                        'crane digest "$IMAGE:$VERSION"'):
+            self.assertIn(command, workflow)
+            self.assertIn(command, script)
+
     def test_only_one_build_and_promotion_after_success(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/publish-image.yml").read_text()
         verify, publish = workflow.split("\n  publish:\n")

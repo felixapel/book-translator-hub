@@ -199,6 +199,12 @@ anonymous pull, attestations, scan and smoke. Restrict package writers to this
 workflow. Treat concurrent writes, missing evidence or a digest mismatch as a
 release failure. Never overwrite or recycle a published version.
 
+Run `sh tests/integration/oci-promotion-smoke.sh` with Python 3.11+ and
+crane 0.22.1 to rehearse digest preservation on a temporary loopback registry.
+The synthetic graph includes an invalid-revision check before tag creation.
+Real BuildKit output, Trivy and container smoke tests still require the isolated
+runner.
+
 ## Community Applications promotion
 
 Treat publication as a second, reversible gate after the source release:
