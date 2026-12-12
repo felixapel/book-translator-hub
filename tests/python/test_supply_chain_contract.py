@@ -251,6 +251,7 @@ class SupplyChainContractTests(unittest.TestCase):
         for name in (
             "requirements.txt",
             "requirements-audit.txt",
+            "requirements-quality.txt",
             "requirements-compile.txt",
         ):
             lock = (ROOT / "requirements" / name).read_text()
@@ -259,7 +260,11 @@ class SupplyChainContractTests(unittest.TestCase):
                 r"(?m)^([a-z0-9][a-z0-9_.-]*)==([^\s]+)([^\n]*)",
                 logical_lock,
             )
-            self.assertGreater(len(requirements), 2, f"{name}: lock is unexpectedly small")
+            if name == "requirements-quality.txt":
+                self.assertEqual([(package, version) for package, version, _ in requirements],
+                                 [("ruff", "0.17.6"), ("shellcheck-py", "0.11.0.1")])
+            else:
+                self.assertGreater(len(requirements), 2, f"{name}: lock is unexpectedly small")
             for package, _version, options in requirements:
                 self.assertIn(
                     "--hash=sha256:", options, f"{name}: {package} has no sha256 hash"
@@ -296,6 +301,7 @@ class SupplyChainContractTests(unittest.TestCase):
             self.assertIn(option, compiler)
         self.assertIn("requirements.in", compiler)
         self.assertIn("requirements-audit.in", compiler)
+        self.assertIn("requirements-quality.in", compiler)
         self.assertIn("requirements-compile.in", compiler)
         reviewed_build = re.findall(
             r"(?m)^build==([^\s]+)$",

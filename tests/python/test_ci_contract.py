@@ -63,6 +63,15 @@ class CIContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = GITHUB_CI.read_text()
 
+    def test_quality_gates_cover_maintenance_and_release(self):
+        for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
+            source = workflow.read_text()
+            for step in ("python3 scripts/check_quality.py", "npm run lint", "npm run typecheck",
+                         "python3 scripts/check_coverage.py", "requirements/requirements-quality.txt"):
+                self.assertIn(step, source, f"{workflow.name} lacks {step}")
+            self.assertNotIn("continue-on-error: true", source)
+            self.assertRegex(source, r'BT_COVERAGE_FAIL_UNDER: "8[0-9](?:\.[0-9])?"')
+
     def test_suite_database_stays_outside_the_checkout(self):
         # Discovery must import tests.python as a package so its __init__
         # redirects DB_PATH; top-level discovery wrote translations.db here.
@@ -85,7 +94,7 @@ class CIContractTests(unittest.TestCase):
                     "git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n",
                 ):
                     self.assertIn(command, source)
-                self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", source)
+                self.assertIn("BT_COVERAGE_FAIL_UNDER: \"80.5\"", source)
 
     def test_release_repeats_the_install_and_lifecycle_gates(self):
         workflow = RELEASE.read_text()

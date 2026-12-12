@@ -1,12 +1,18 @@
 """ADR-023 bt-admin invocation contract (operation equivalence: tools/parity/m45_admin.py)."""
 
+import io
+import json
 import os
+import sqlite3
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+
+import bt_admin
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "bt_admin.py"
@@ -29,6 +35,47 @@ class BtAdminInvocationTests(unittest.TestCase):
             env={"PATH": os.defpath},
             check=False,
         )
+
+    def test_hub_key_validation_is_atomic_across_both_readers(self):
+        root = self.directory / "hub"
+        root.mkdir()
+        readers = ["cwa", "kavita"]
+        keys = []
+        for name in readers:
+            folder = root / name
+            folder.mkdir()
+            key = folder / "reader_session_key"
+            key.write_bytes(b"s" * 32)
+            keys.append(key)
+        uid, gid = str(os.geteuid()), str(os.getegid())
+        self.assertEqual(bt_admin.main(["1", "prepare-hub-data", str(root), uid, gid, *readers]), 0)
+        inspect = ["1", "inspect-hub-keys", str(root), uid, *readers]
+        remove = ["1", "remove-hub-keys", str(root), *readers]
+        keys[1].chmod(0o644)
+        self.assertEqual(bt_admin.main(inspect), 3)
+        self.assertEqual(bt_admin.main(remove), 3)
+        self.assertTrue(all(key.exists() for key in keys))
+        keys[1].chmod(0o600)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(bt_admin.main(inspect), 0)
+            self.assertEqual(bt_admin.main(remove), 0)
+            self.assertEqual(bt_admin.main(remove), 0)
+            self.assertEqual(bt_admin.main(inspect), 0)
+        self.assertEqual([json.loads(line) for line in output.getvalue().splitlines()],
+                         [dict.fromkeys(readers, True), dict.fromkeys(readers, False)])
+
+    def test_probe_never_creates_a_missing_database_or_writes_to_a_healthy_one(self):
+        path = self.directory / "data.db"
+        probe = ["1", "probe-sqlite", str(path)]
+        self.assertEqual(bt_admin.main(probe), 2)
+        self.assertFalse(path.exists())
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE probe (n INTEGER)")
+        db.close()
+        before = path.read_bytes()
+        self.assertEqual(bt_admin.main(probe), 0)
+        self.assertEqual(path.read_bytes(), before)
 
     def test_image_version_reads_the_version_beside_the_executable(self):
         self.assertEqual(self.run_admin("1", "image-version", "2.5.3").returncode, 0)

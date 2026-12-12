@@ -38,3 +38,6 @@ PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL=https://pypi.org/simple \
 PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL=https://pypi.org/simple \
     "$LOCK_PYTHON" -m piptools compile "${common[@]}" --allow-unsafe \
     --output-file=requirements-compile.txt requirements-compile.in
+PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL=https://pypi.org/simple \
+    "$LOCK_PYTHON" -m piptools compile "${common[@]}" \
+    --output-file=requirements-quality.txt requirements-quality.in

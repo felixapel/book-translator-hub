@@ -39,7 +39,7 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _normalize_key(value: str) -> str:
+def _normalize_key(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError("feedback paragraph key must be a string")
     value = value.strip()

@@ -8,7 +8,9 @@
   },
   "scripts": {
     "test": "node tests/frontend/test_frontend.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lint": "eslint --max-warnings=0 static tests/frontend tests/e2e tests/integration/*.cjs playwright.config.*",
+    "typecheck": "pyright --project pyrightconfig.json"
   },
   "repository": {
     "type": "git",
@@ -24,7 +26,10 @@
   "license": "GPL-3.0-only",
   "devDependencies": {
     "@playwright/test": "1.61.1",
-    "jsdom": "30.0.1"
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "jsdom": "30.0.1",
+    "pyright": "1.1.414"
   },
   "bugs": {
     "url": "https://github.com/felixapel/book-translator-hub/issues"

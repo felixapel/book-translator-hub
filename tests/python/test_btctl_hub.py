@@ -1576,7 +1576,7 @@ class HubBtctlTests(unittest.TestCase):
                 original = migration._save_journal
                 count = 0
 
-                def fail_after_save(save_config, payload):
+                def fail_after_save(save_config, payload, original=original, interrupt=interrupt):
                     nonlocal count
                     original(save_config, payload)
                     count += 1

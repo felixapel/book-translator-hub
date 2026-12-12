@@ -1091,7 +1091,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             './scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"',
         ):
             self.assertIn(command, workflow)
-        self.assertIn("BT_COVERAGE_FAIL_UNDER: \"60\"", workflow)
+        self.assertIn("BT_COVERAGE_FAIL_UNDER: \"80.5\"", workflow)
 
     def test_release_runbook_lists_python_image_lifecycle_and_admin_smokes(self):
         runbook = (ROOT / "docs/maintainers/release.md").read_text()

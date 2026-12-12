@@ -18,7 +18,7 @@ The backend is a Flask application running in python.
    python -m pip install --require-hashes --only-binary=:all: \
      -r requirements/requirements.txt
    python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements-audit.txt
+     -r requirements/requirements-audit.txt -r requirements/requirements-quality.txt
    ```
 3. Run the development server:
    ```bash
@@ -35,7 +35,8 @@ file, so it needs no running server, no API key, and no network access:
 .venv/bin/python3 -m coverage erase
 .venv/bin/python3 -m coverage run --branch --source=. \
   --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .
-.venv/bin/python3 -m coverage report --precision=1 --show-missing --fail-under=60
+.venv/bin/python3 -m coverage report --precision=1 --show-missing --fail-under=80.5
+.venv/bin/python3 scripts/check_coverage.py
 ```
 
 Always also check syntax/compile before committing:
@@ -256,3 +257,19 @@ rollback writer can recreate a printable key and temporarily duplicate a vote.
 The next upgraded startup merges it by latest update time, preserving the
 earliest creation time. Migration does not scrub old backups, free pages or
 WAL files. Follow the normal retention policy for those artifacts.
+
+### Static checks and regression thresholds
+
+With the locked Python tools on PATH and Node dependencies installed, run
+`python3 scripts/check_quality.py`, `npm run lint` and `npm run typecheck`.
+Ruff checks Python errors, closure captures, broad exceptions and subprocess
+results. ShellCheck gates warnings and errors. The reviewed legacy baseline
+keys each finding by file, rule, source line and message. Remove entries when
+fixing old debt and review baseline changes independently. The JavaScript
+gate covers both reader scripts and test harnesses. Strict Pyright checks
+numeric configuration and feedback validation.
+
+Branch-aware coverage must reach 80.5% overall and meet the floors in
+`scripts/check_coverage.py`. Pull requests additionally require 80% of
+new executable Python lines. To reproduce the PR gate, supply the full
+base commit in `BT_COVERAGE_BASE` and keep both Git histories available.

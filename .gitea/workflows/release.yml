@@ -59,10 +59,11 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     env:
-      BT_COVERAGE_FAIL_UNDER: "60"
+      BT_COVERAGE_FAIL_UNDER: "80.5"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Python
         run: |
@@ -90,9 +91,15 @@ jobs:
       - run: python3 -m tests.python.test_translation
       - run: python3 -m tests.python.test_hardening
       - run: python3 scripts/check_docs.py
+      - run: >-
+          python3 -m pip install --break-system-packages --require-hashes --only-binary=:all: -r requirements/requirements-quality.txt
+      - run: python3 scripts/check_quality.py
       - run: python3 -m coverage erase
       - run: python3 -m coverage run --branch --source=. --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .
       - run: python3 -m coverage report --precision=1 --show-missing --fail-under="$BT_COVERAGE_FAIL_UNDER"
+      - run: python3 scripts/check_coverage.py
+        env:
+          BT_COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}
 
   frontend:
     needs: preflight
@@ -108,6 +115,8 @@ jobs:
       - run: node -c static/loader.js
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:e2e
