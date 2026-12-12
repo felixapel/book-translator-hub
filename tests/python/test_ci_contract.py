@@ -87,6 +87,7 @@ class CIContractTests(unittest.TestCase):
                 for command in (
                     "python3 -m tests.python.test_translation",
                     "python3 -m tests.python.test_hardening",
+                    "python3 tests/integration/gunicorn_maintenance.py",
                     "python3 -m coverage erase",
                     BACKEND_DISCOVERY_COMMAND,
                     COVERAGE_COMMAND,
