@@ -1564,6 +1564,38 @@ class HubBtctlTests(unittest.TestCase):
             self.assertIn(("start", "cwa-translate-test-api"), docker.calls)
             self.assertNotIn(("start", "kavita-translate-test-api"), docker.calls)
 
+    def test_retry_after_interruption_at_every_precommit_topology_journal_write(self):
+        for interrupt in (1, 2, 3, 4):
+            with self.subTest(interrupt=interrupt), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+                plan = HubPlan.from_config(config)
+                docker = TopologyDocker()
+                paths = [split_source(root, reader, docker) for reader in ("cwa", "kavita")]
+                migration = HubTopologyMigration(docker)
+                original = migration._save_journal
+                count = 0
+
+                def fail_after_save(save_config, payload):
+                    nonlocal count
+                    original(save_config, payload)
+                    count += 1
+                    if count == interrupt:
+                        raise InstallError("journal interrupted")
+
+                with mock.patch.object(migration, "_save_journal", side_effect=fail_after_save):
+                    with self.assertRaisesRegex(InstallError, "journal interrupted"):
+                        migration.migrate(config, plan, root, paths)
+                for name, container in docker.containers.items():
+                    if name.endswith(("-api", "-proxy")):
+                        self.assertEqual(container["State"]["Status"], "running")
+                installed = HubState.new(install_id="51234567-89ab-4cde-8123-0123456789ab", plan=plan)
+                with mock.patch("btctl_hub.HubInstaller.install", return_value=installed):
+                    self.assertEqual(migration.migrate(config, plan, root, paths), installed)
+                journal = migration._load_journal(config)
+                self.assertEqual(journal["status"], "committed")
+                self.assertEqual(set(journal["copied"]), {"cwa", "kavita"})
+
     def test_post_stop_journal_failure_restarts_all_original_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -296,7 +296,7 @@ nor existing translator state belongs in this rehearsal. Use the exact candidate
 checkout and separately named CWA and Kavita fixture readers, containers,
 networks, ports, state, data and backup directories.
 
-The opt-in [`topology-migration-smoke.sh`](../../scripts/topology-migration-smoke.sh)
+The [`topology-migration-smoke.sh`](../../scripts/topology-migration-smoke.sh)
 encodes the ordinary both-readers-running variant using synthetic fixtures and
 an offline provider. It requires an explicitly approved disposable Docker host,
 root, Docker Compose v2, `flock`, `seq` and a clean, root-owned candidate
@@ -308,8 +308,13 @@ checks the exact checkout identity and prerequisites before creating fixtures;
 it does not change Git trust settings. Do not use this command on
 the shared production daemon. The script uses unique names, leaves original
 revision-scoped image tags alone and removes only its own fixture resources on
-success; a failure retains the private scratch evidence for diagnosis. It is
-not yet a required CI step: qualify and record a real-daemon run first.
+success. Both CI workflows and the Gitea tag gate require this rehearsal.
+Use one fresh VM and its local Docker socket per job. The runner must be
+root or permit noninteractive sudo. Never reuse that VM or its daemon for
+another job. Destroy the VM even on failure. Retain the exit result and
+sanitized journal checks only. The manual command retains private scratch
+evidence on failure for local diagnosis. Workflow configuration alone does
+not establish that a real-daemon run passed.
 
 1. Install both split deployments through the managed operator, run `doctor`
    and seed a distinct synthetic translation, glossary entry and feedback entry

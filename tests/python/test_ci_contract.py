@@ -542,6 +542,16 @@ class CIContractTests(unittest.TestCase):
             # hyphenated script filename as a secret context.
             self.assertNotRegex(source, r"(?i)(?<![\w-])secrets\s*(?:\.|\[)")
 
+    def test_topology_qualification_rejects_non_ci_and_remote_daemons(self):
+        for ci, daemon in (("false", ""), ("true", "tcp://invalid:2375")):
+            result = subprocess.run(
+                ["sh", "scripts/ci-topology-qualification.sh", "test", "test"], cwd=ROOT,
+                env={"CI": ci, "DOCKER_HOST": daemon, "BT_TOPOLOGY_SMOKE_DISPOSABLE": "1"},
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 64)
+            self.assertIn(b"isolated CI host", result.stderr)
+
     def test_single_docker_gate_cleans_up_on_success_and_failure(self):
         gates = []
         for workflow in (GITHUB_CI, GITEA_CI, RELEASE):
@@ -570,7 +580,8 @@ class CIContractTests(unittest.TestCase):
             ))
             for gate, release in ((gates[0], False), (gates[2], True)):
                 scripts = [word for word in gate.split() if word.startswith("./scripts/")]
-                self.assertEqual(len(scripts), 17)
+                self.assertEqual(len(scripts), 18)
+                self.assertIn('BT_TOPOLOGY_SMOKE_DISPOSABLE=1 ./scripts/ci-topology-qualification.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-top"', gate)
                 for script in scripts:
                     stub(root / script)
                 for failure in ("", "docker", *(Path(script).name for script in scripts)):
@@ -588,7 +599,7 @@ class CIContractTests(unittest.TestCase):
                         self.assertEqual(calls[-1], "docker image rm bt-audit:test"
                                          + " bt-audit:test-rust")
                         if not failure:
-                            self.assertEqual(len(calls), 23 if release else 20)
+                            self.assertEqual(len(calls), 24 if release else 21)
                         else:
                             self.assertEqual(calls[-2].split()[0], failure)
 

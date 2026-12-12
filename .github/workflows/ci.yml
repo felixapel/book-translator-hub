@@ -286,6 +286,7 @@ jobs:
           FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
           FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
           FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"
+          BT_TOPOLOGY_SMOKE_DISPOSABLE=1 ./scripts/ci-topology-qualification.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-top"
           FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
           ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
           ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
