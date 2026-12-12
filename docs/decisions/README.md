@@ -30,7 +30,7 @@ discussion.
 - [ADR-023: Versioned runtime admin command and engine-qualified image identity](ADR-023-runtime-admin-image-abi.md) — accepted (2026-12-10).
 - [ADR-024: Python-free Rust runtime image and role parity](ADR-024-python-free-runtime-image.md) — accepted (2026-12-10).
 - [ADR-025: Rehearsed cross-revision engine switch and rollback](ADR-025-rehearsed-engine-switch.md) — accepted (2026-12-10).
-- [ADR-026: Gate Rust stable promotion and the v2.5 maintenance line](ADR-026-rust-release-and-maintenance-policy.md) — proposed.
+- [ADR-026: Gate Rust stable promotion and the v2.5 maintenance line](ADR-026-rust-release-and-maintenance-policy.md) — accepted (2026-12-10).
 
 New ADRs use the next number and include a single `Status` value (`Proposed`,
 `Accepted`, `Deprecated` or `Superseded`) plus an ISO date. Amendments and

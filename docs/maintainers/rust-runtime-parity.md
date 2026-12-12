@@ -1271,8 +1271,9 @@ journal records for the checkout's revision.
   provider and writes, reauthenticates and verifies cache, glossary and
   feedback independently for both readers before uninstall and after
   reinstall; the successful retry and snapshot-restoring paths are also
-  covered by mocked lifecycle tests. The bootstrap gate stays M6b, because the containerized fallback
-  refuses engine switches.
+  covered by mocked lifecycle tests. The bootstrap gate stays M6b for the `switch-engine` command
+  only, because the containerized fallback refuses `switch-engine`; fresh-install and lifecycle
+  bootstrap coverage is an M7 gate.
 
 ### Python vs Rust local measurements
 
