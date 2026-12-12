@@ -785,11 +785,11 @@
             || tr.startsWith('[ERROR');
     }
 
-    function renderMode(elements) {
+    function renderMode(elements, visible) {
         withCwaReaderAnchor(() => {
             if (ui.mode === 'bilingual') showTranslationsBilingual(elements);
             else if (ui.mode === 'translated') showTranslationsInline('translated', elements);
-        });
+        }, visible);
     }
 
     // ── i18n ───────────────────────────────────────────────────────────
@@ -2261,13 +2261,13 @@
         })).filter(rect => rect.width > 0 && rect.height > 0);
     }
 
-    function captureCwaReaderAnchor() {
+    function captureCwaReaderAnchor(visible) {
         if (READER_TYPE !== 'cwa' || restoringCwaReaderAnchor) return null;
         const iframe = getReaderIframe();
         const root = getReaderRoot();
         if (!iframe || !root) return null;
         const viewport = cwaClippingViewport(iframe);
-        const element = getVisibleParagraphs()[0];
+        const element = (visible || getVisibleParagraphs())[0];
         if (!element) return null;
         const fragments = cwaProjectedFragments(element, iframe);
         const fragmentIndex = fragments.findIndex(rect => intersectRects(rect, viewport));
@@ -2320,8 +2320,8 @@
         if (text) lastFirstVisibleHash = hashText(text);
     }
 
-    function withCwaReaderAnchor(write) {
-        const anchor = captureCwaReaderAnchor();
+    function withCwaReaderAnchor(write, visible) {
+        const anchor = captureCwaReaderAnchor(visible);
         restoringCwaReaderAnchor = true;
         try {
             return write();
@@ -3223,13 +3223,9 @@
                 if (stored) {
                     schedulePersist();
                     if (isVisible && batch[0].gen === generation) {
-                        renderMode(batch.map(b => b.el).filter(isVisibleCurrentReaderElement));
-                        // Inline text can shrink and expose another source
-                        // paragraph without an EPUB relocated event. Rebuild
-                        // only the current visible queue; do not reset the
-                        // generation or disturb a genuine navigation.
-                        if (ui.mode !== 'off' && readerRouteActive
-                                && !destinationContentPending()) translateCurrentPage();
+                        // Re-read the viewport after the network wait. Paint from
+                        // cache and refresh both queues in that same pass.
+                        translateCurrentPage(succeeded.map(item => item.el));
                     }
                 }
             }
@@ -3241,7 +3237,7 @@
         }
     }
 
-    async function translateCurrentPage() {
+    async function translateCurrentPage(completed = []) {
         if (ui.mode === 'off' || !readerRouteActive) return;
         if (syncCacheClearEpoch() || pendingCacheClear(cacheClearEpoch)) return;
         if (destinationContentPending()) return;
@@ -3276,10 +3272,21 @@
             return;
         }
 
-        const visibleEls = getVisibleParagraphs();
-        
-        // Paint any visible paragraphs that were already cached (revisited page).
-        renderMode(visibleEls);
+        let visibleEls = getVisibleParagraphs();
+        // Reuse this pass for the CWA anchor. An inline replacement may
+        // shrink enough to reveal more paragraphs without a relocation event.
+        // Measure only the newly translated elements and rescan on real reflow.
+        const visible = new Set(visibleEls);
+        const changed = ui.mode === 'translated' ? completed.filter(el => visible.has(el)) : [];
+        const before = changed.map(rectForElement);
+        renderMode(visibleEls, visibleEls);
+        if (changed.some((el, i) => {
+            const rect = rectForElement(el);
+            return rect.width !== before[i].width || rect.height !== before[i].height;
+        })) {
+            visibleEls = getVisibleParagraphs();
+            renderMode(visibleEls, visibleEls);
+        }
 
         visibleQueue = collectUncached(visibleEls).map(x => ({...x, gen: myGen}));
         
@@ -3319,10 +3326,6 @@
     function isCurrentReaderElement(el) {
         const root = getReaderRoot();
         return !!(el && el.isConnected && root && root.contains(el));
-    }
-
-    function isVisibleCurrentReaderElement(el) {
-        return isCurrentReaderElement(el) && getVisibleParagraphs().includes(el);
     }
 
     function triggerPrefetch() {
