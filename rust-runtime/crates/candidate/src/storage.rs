@@ -152,6 +152,53 @@ fn matches_shape(actual: &BTreeMap<String, (String, bool, i64)>, expected: &[Col
                 .is_some_and(|(a, b, c)| a == kind && b == notnull && c == pk)
         })
 }
+// Reserved control prefix cannot occur in a normalized client key.
+fn feedback_storage_key(tenant: &str, book: &str, key: &str) -> String {
+    format!(
+        "\x1fbtf1:{}",
+        sha256_hex(format!("{tenant}\0{book}\0{key}").as_bytes())
+    )
+}
+
+fn migrate_feedback_keys(conn: &Connection) -> Result<()> {
+    if table_shape(conn, "feedback_v1")?.is_empty() {
+        return Ok(());
+    }
+    let mut start = i64::MIN;
+    let mut select = conn.prepare(
+        "SELECT rowid,tenant_hash,book_hash,para_key FROM feedback_v1
+         WHERE rowid >= ? AND substr(para_key,1,6) != ? ORDER BY rowid LIMIT 256",
+    )?;
+    let mut insert = conn.prepare(
+        "INSERT INTO feedback_v1 (tenant_hash,book_hash,para_key,rating,created_at,updated_at)
+         SELECT tenant_hash, book_hash, ?, rating, created_at, updated_at
+         FROM feedback_v1 WHERE rowid=?
+         ON CONFLICT(tenant_hash,book_hash,para_key) DO UPDATE SET
+         rating=CASE WHEN excluded.updated_at > updated_at THEN excluded.rating ELSE rating END,
+         updated_at=max(updated_at,excluded.updated_at), created_at=min(created_at,excluded.created_at)")?;
+    let mut delete = conn.prepare("DELETE FROM feedback_v1 WHERE rowid=?")?;
+    loop {
+        let rows = select
+            .query_map(params![start, "\x1fbtf1:"], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (rowid, tenant, book, key) in &rows {
+            insert.execute(params![feedback_storage_key(tenant, book, key), rowid])?;
+            delete.execute([rowid])?;
+        }
+        if rows.len() < 256 || rows[255].0 == i64::MAX {
+            return Ok(());
+        }
+        start = rows[255].0 + 1;
+    }
+}
+
 fn check_schema_version(conn: &Connection) -> Result<()> {
     match conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? {
         0..=2 => Ok(()), // Unversioned, legacy v1 and current v2.
@@ -373,6 +420,7 @@ impl Store {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             check_schema_version(&tx)?;
             normalize_layout(&tx)?;
+            migrate_feedback_keys(&tx)?;
             tx.execute_batch(V2_SQL)?;
             tx.pragma_update(None, "user_version", 2)?;
             delete_expired(&tx, &expiry)?;
@@ -783,6 +831,8 @@ impl Store {
         }
         let tenant = sha256_hex(tenant.as_bytes());
         let book = sha256_hex(book.as_bytes());
+        let client_key = key;
+        let key = feedback_storage_key(&tenant, &book, &client_key);
         self.feedback_schema()?;
         let tx = self
             .conn
@@ -811,7 +861,7 @@ impl Store {
             params![tenant,book,key,rating,time,time])?;
         tx.commit()?;
         Ok(FeedbackEntry {
-            para_key: key,
+            para_key: client_key,
             rating,
         })
     }

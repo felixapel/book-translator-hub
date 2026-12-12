@@ -131,7 +131,24 @@ fn schema_snapshot(path: &Path) -> Value {
 }
 #[test]
 fn frozen_storage_rows_metadata_and_backup() {
-    let f: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut f: Value = serde_json::from_str(FIXTURE).unwrap();
+    // Only the stored key and resulting sort order differ from ddcaa33.
+    let votes = f["snapshot"]["tables"]["feedback_v1"]["rows"]
+        .as_array_mut()
+        .unwrap();
+    for row in votes.iter_mut() {
+        let scoped = format!(
+            "{}\0{}\0{}",
+            row[0].as_str().unwrap(),
+            row[1].as_str().unwrap(),
+            row[2].as_str().unwrap()
+        );
+        row[2] = json!(format!(
+            "\x1fbtf1:{}",
+            bth_candidate::persistence::sha256_hex(scoped.as_bytes())
+        ));
+    }
+    votes.sort_by_key(|row| row.to_string());
     let root = Scratch::new();
     let input: ScopeInput = serde_json::from_value(f["scope"].clone()).unwrap();
     let mut other = input.clone();
@@ -1616,4 +1633,39 @@ fn retention_cutoff_follows_reference_clock_and_ordering() {
         .unwrap();
     assert_eq!(hits, 1);
     store.close(stamp()).unwrap();
+}
+
+#[test]
+fn feedback_keys_are_scoped_and_legacy_votes_can_be_replaced() {
+    let root = Scratch::new();
+    let raw = "synthetic paragraph";
+    let digest = "\x1fbtf1:16a5a50b711061286b156137c329f83de93ff3ce00daebe766a864848fbec7a5";
+    let limits = MetadataLimits {
+        feedback_book: 1,
+        ..Default::default()
+    };
+    let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+    let entry = store
+        .put_feedback("tenant", "book", raw, 1, &limits, stamp())
+        .unwrap();
+    assert_eq!(entry.para_key, raw);
+    drop(store);
+    let db = rusqlite::Connection::open(root.0.join("translations.db")).unwrap();
+    let read = || {
+        db.query_row("SELECT para_key FROM feedback_v1", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(read(), digest);
+    db.execute("UPDATE feedback_v1 SET para_key=?", [raw])
+        .unwrap();
+    for _ in 0..2 {
+        let mut store = Store::open(&root.0, options(), stamp()).unwrap();
+        assert_eq!(read(), digest);
+        store
+            .put_feedback("tenant", "book", raw, -1, &limits, stamp())
+            .unwrap();
+        assert_eq!(store.feedback_summary("tenant", "book").unwrap().score, -1);
+    }
 }

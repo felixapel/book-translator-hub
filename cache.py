@@ -63,6 +63,45 @@ def _check_schema_version(conn: sqlite3.Connection) -> None:
         raise RuntimeError("unsupported cache schema version")
 
 
+# ASCII unit separator is forbidden in a normalized client key. Printable
+# strings resembling a digest can never collide with the storage namespace.
+def feedback_storage_key(tenant: str, book: str, key: str) -> str:
+    payload = f"{tenant}\0{book}\0{key}".encode("utf-8")
+    return "\x1fbtf1:" + hashlib.sha256(payload).hexdigest()
+
+
+def _migrate_feedback_keys(conn: sqlite3.Connection) -> None:
+    if not conn.execute("PRAGMA table_info(feedback_v1)").fetchone():
+        return
+    # Page by rowid under the schema write lock. An older writer may have
+    # reintroduced a printable key after rollback. Preserve the latest vote.
+    after = None
+    while True:
+        rows = conn.execute(
+            """SELECT rowid, tenant_hash, book_hash, para_key FROM feedback_v1
+               WHERE rowid >= ? AND substr(para_key,1,6) != ?
+               ORDER BY rowid LIMIT 256""",
+            (-(1 << 63) if after is None else after + 1, "\x1fbtf1:"),
+        ).fetchall()
+        for rowid, tenant, book, key in rows:
+            conn.execute(
+                """INSERT INTO feedback_v1
+                   (tenant_hash, book_hash, para_key, rating, created_at, updated_at)
+                   SELECT tenant_hash, book_hash, ?, rating, created_at, updated_at
+                   FROM feedback_v1 WHERE rowid = ?
+                   ON CONFLICT(tenant_hash, book_hash, para_key) DO UPDATE SET
+                   rating = CASE WHEN excluded.updated_at > updated_at
+                                 THEN excluded.rating ELSE rating END,
+                   updated_at = max(updated_at, excluded.updated_at),
+                   created_at = min(created_at, excluded.created_at)""",
+                (feedback_storage_key(tenant, book, key), rowid),
+            )
+            conn.execute("DELETE FROM feedback_v1 WHERE rowid = ?", (rowid,))
+        if len(rows) < 256 or rows[-1][0] == (1 << 63) - 1:
+            return
+        after = rows[-1][0]
+
+
 def connect_metadata_table(
     path: Path, table: str, initialize: Callable[[sqlite3.Connection], None],
 ) -> sqlite3.Connection:
@@ -291,6 +330,7 @@ class CacheStore:
                 conn.execute("BEGIN IMMEDIATE")
                 _check_schema_version(conn)  # Recheck under the migration write lock.
                 self._normalize_cache_tables(conn)
+                _migrate_feedback_keys(conn)
                 conn.execute(
                     """CREATE TABLE IF NOT EXISTS translations_v2 (
                         cache_key TEXT PRIMARY KEY,

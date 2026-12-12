@@ -247,3 +247,12 @@ commit, path, detector and line fingerprint of a verified false positive may
 be added to `.gitleaksignore`. Require independent review for changes to
 the scanner, exceptions and workflow. Treat any genuine credential as exposed
 and arrange revocation and replacement with its owner before remediation.
+
+### Feedback key compatibility
+
+Both engines store a scoped SHA-256 digest of each normalized feedback key.
+Database startup converts legacy keys under the migration transaction. A
+rollback writer can recreate a printable key and temporarily duplicate a vote.
+The next upgraded startup merges it by latest update time, preserving the
+earliest creation time. Migration does not scrub old backups, free pages or
+WAL files. Follow the normal retention policy for those artifacts.
