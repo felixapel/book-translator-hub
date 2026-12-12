@@ -399,6 +399,8 @@
         try { document.documentElement.dataset.btPreset = preset; } catch (e) {}
         const presetBar = document.getElementById('bt-bar');
         if (presetBar) presetBar.dataset.preset = preset;
+        applyReaderTheme(getReaderDoc());
+        updateMenuPosition();
     }
 
     let SOURCE_LANG_SETTING = bookPrefGet('bt_source_lang') || (cfg.sourceLang && cfg.sourceLang !== 'English' ? cfg.sourceLang : 'Auto');
@@ -1427,8 +1429,8 @@
             try {
                 const pos = JSON.parse(raw);
                 if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
-                    const maxX = Math.max(10, window.innerWidth - (bar.offsetWidth || 280) - 10);
-                    const maxY = Math.max(10, window.innerHeight - (bar.offsetHeight || 44) - 10);
+                    const maxX = Math.max(10, window.innerWidth / (bar.currentCSSZoom || 1) - (bar.offsetWidth || 280) - 10);
+                    const maxY = Math.max(10, window.innerHeight / (bar.currentCSSZoom || 1) - (bar.offsetHeight || 44) - 10);
                     const x = Math.max(10, Math.min(maxX, pos.x));
                     const y = Math.max(10, Math.min(maxY, pos.y));
                     bar.style.bottom = 'auto';
@@ -1458,20 +1460,22 @@
         const menu = document.getElementById('bt-menu');
         if (!bar || !menu) return;
         const rect = bar.getBoundingClientRect();
+        // DOMRects include CSS zoom, style offsets and offsetWidth do not.
+        const zoom = bar.currentCSSZoom || 1;
         const menuWidth = menu.offsetWidth || 280;
-        let left = rect.left + (rect.width / 2) - (menuWidth / 2);
-        left = Math.max(10, Math.min(window.innerWidth - menuWidth - 10, left));
+        let left = (rect.left + rect.width / 2) / zoom - (menuWidth / 2);
+        left = Math.max(10, Math.min(window.innerWidth / zoom - menuWidth - 10, left));
         menu.style.left = left + 'px';
         menu.style.transform = 'none';
 
         // The source prompt can wrap to a second row. Place the scrollable
         // dialog on the roomier side instead of pushing it off short screens.
-        const above = rect.top;
-        const below = window.innerHeight - rect.bottom;
+        const above = rect.top / zoom;
+        const below = window.innerHeight / zoom - rect.bottom / zoom;
         const available = Math.max(0, Math.max(above, below) - 20);
         menu.style.maxHeight = `min(80vh, 520px, ${available}px)`;
-        menu.style.top = above >= below ? 'auto' : (rect.bottom + 10) + 'px';
-        menu.style.bottom = above >= below ? (window.innerHeight - rect.top + 10) + 'px' : 'auto';
+        menu.style.top = above >= below ? 'auto' : (rect.bottom / zoom + 10) + 'px';
+        menu.style.bottom = above >= below ? (window.innerHeight / zoom - rect.top / zoom + 10) + 'px' : 'auto';
     }
 
     function setupBarDragEvents(bar) {
@@ -1501,10 +1505,10 @@
             if (Math.hypot(dx, dy) > 5) {
                 hasMovedDuringDrag = true;
                 if (e.cancelable) e.preventDefault();
-                const maxX = Math.max(10, window.innerWidth - bar.offsetWidth - 10);
-                const maxY = Math.max(10, window.innerHeight - bar.offsetHeight - 10);
-                const newX = Math.max(10, Math.min(maxX, barStartX + dx));
-                const newY = Math.max(10, Math.min(maxY, barStartY + dy));
+                const maxX = Math.max(10, window.innerWidth / (bar.currentCSSZoom || 1) - bar.offsetWidth - 10);
+                const maxY = Math.max(10, window.innerHeight / (bar.currentCSSZoom || 1) - bar.offsetHeight - 10);
+                const newX = Math.max(10, Math.min(maxX, (barStartX + dx) / (bar.currentCSSZoom || 1)));
+                const newY = Math.max(10, Math.min(maxY, (barStartY + dy) / (bar.currentCSSZoom || 1)));
 
                 bar.style.bottom = 'auto';
                 bar.style.left = newX + 'px';
@@ -1524,7 +1528,7 @@
 
             if (hasMovedDuringDrag) {
                 const rect = bar.getBoundingClientRect();
-                storageSet('bt_pos', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
+                storageSet('bt_pos', JSON.stringify({ x: Math.round(rect.left / (bar.currentCSSZoom || 1)), y: Math.round(rect.top / (bar.currentCSSZoom || 1)) }));
                 updateMenuPosition();
             }
         }
@@ -3257,8 +3261,8 @@
         }
         if (idoc && READER_TYPE === 'cwa') {
             ensureIframeStyles(idoc);
-            applyIframeTheme(idoc);
         }
+        applyReaderTheme(idoc);
 
         // A source language is consent-critical request context. Do not infer
         // it from the browser or reader shell; require verified book content
@@ -3336,11 +3340,19 @@
     // ── Iframe styling (parent-page CSS does not cascade into the EPUB iframe) ──
     const IFRAME_STYLE_ID = 'bt-injected-styles';
     const IFRAME_CSS = `
-:root,html{--bt-translation-color:#1565c0;--bt-translation-border:#90caf9;--bt-translation-bg:rgba(21,101,192,0.06);}
-html[data-bt-theme="dark"]{--bt-translation-color:#8ec0f9;--bt-translation-border:#1976d2;--bt-translation-bg:rgba(142,192,249,0.10);}
-html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-border:#a1887f;--bt-translation-bg:rgba(109,76,65,0.08);}
+:root,html{--bt-translation-color:#0c508e;--bt-translation-border:#4680bb;--bt-translation-bg:#eff6ff;}
+html[data-bt-theme="dark"]{--bt-translation-color:#b8d9ff;--bt-translation-border:#75a8ee;--bt-translation-bg:#172534;}
+html[data-bt-theme="sepia"]{--bt-translation-color:#603b23;--bt-translation-border:#986a46;--bt-translation-bg:#eee2cb;}
 .bt-translation{display:block;margin:0.5em 0 0.25em;padding:0.15em 0 0.15em 0.7em;border-left:3px solid var(--bt-translation-border);background:var(--bt-translation-bg);color:var(--bt-translation-color)!important;font-style:italic;font-weight:normal;line-height:1.5;}
-.bt-heading-translation{border-left:none;background:transparent;padding-left:0;font-size:0.72em;opacity:0.92;margin-top:0.3em;break-inside:avoid;page-break-inside:avoid;}
+.bt-heading-translation{border-left:none;padding-left:0;font-size:0.85em;margin-top:0.3em;break-inside:avoid;page-break-inside:avoid;}
+html[data-bt-preset="contrast"]{--bt-translation-color:#003478;}
+html[data-bt-theme="dark"][data-bt-preset="contrast"]{--bt-translation-color:white;}
+html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
+.bt-feedback{display:inline-flex;gap:4px;}
+.bt-fb-btn{border:0;border-radius:6px;min-width:24px;min-height:24px;cursor:pointer;background:var(--bt-translation-bg);color:var(--bt-translation-color);}
+.bt-fb-btn.bt-fb-active{box-shadow:inset 0 0 0 2px currentColor;}
+.bt-fb-btn:focus-visible,.bt-original-link:focus-visible{outline:2px solid currentColor;}
+@media(prefers-reduced-motion:reduce){.bt-translation,.bt-fb-btn,.bt-loading{animation:none!important;transition:none!important;}}
 .bt-center{text-align:center;}
 .bt-loading{opacity:0.6;font-style:italic;}
 .bt-original-links[role="group"]{display:inline-flex;gap:0.45em;margin-left:0.4em;font-style:normal;font-size:0.9em;}
@@ -3361,11 +3373,20 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         } catch (e) { /* cross-origin or detached doc — ignore */ }
     }
 
-    function applyIframeTheme(idoc) {
+    function applyReaderTheme(idoc) {
         try {
             if (!idoc || !idoc.body) return;
             const win = idoc.defaultView || window;
-            const m = (win.getComputedStyle(idoc.body).backgroundColor || '').match(/\d+/g);
+            let m;
+            const content = READER_TYPE === 'kavita' ? getReaderRoot() : idoc.body;
+            for (let node = content; node; node = node.parentElement) {
+                const channels = win.getComputedStyle(node).backgroundColor.match(/[\d.]+/g);
+                if (channels?.length >= 3 && Number(channels[3] ?? 1) > 0) {
+                    m = channels;
+                    break;
+                }
+            }
+            idoc.documentElement.dataset.btPreset = stylePreset;
             let theme = 'light';
             if (m && m.length >= 3) {
                 const [r, g, b] = m.map(Number);
@@ -3923,7 +3944,7 @@ html[data-bt-theme="sepia"]{--bt-translation-color:#6d4c41;--bt-translation-bord
         if (READER_TYPE === 'cwa') {
             const idoc = content.ownerDocument;
             ensureIframeStyles(idoc);
-            applyIframeTheme(idoc);
+            applyReaderTheme(idoc);
             attachIframeShortcut(idoc);
         }
         readerObserver.observe(content, { childList: true, characterData: true, subtree: true });

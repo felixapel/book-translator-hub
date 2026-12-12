@@ -7,15 +7,16 @@
 
 /* ── Theme tokens ───────────────────────────────────────────────────── */
 :root {
-    --bt-accent: #1a73e8;
+    --bt-accent: #145ab0;
     --bt-accent-2: #1565c0;
     --bt-bilingual: #0f9d58;
     --bt-translated: #f4b400;
     --bt-error: #e2483d;
     --bt-bar-bg: rgba(32, 33, 36, 0.92);
     --bt-bar-fg: #ffffff;
-    --bt-tr-color: #1565c0;     /* translation text (light theme) */
-    --bt-tr-border: #90caf9;
+    --bt-tr-color: #0c508e;     /* translation text (light theme) */
+    --bt-tr-border: #4680bb;
+    --bt-tr-bg: #eff6ff;
 }
 
 /* ── Translation paragraph (bilingual mode) ─────────────────────────── */
@@ -25,6 +26,7 @@
     padding-left: 12px;
     border-left: 3px solid var(--bt-tr-border);
     color: var(--bt-tr-color);
+    background: var(--bt-tr-bg);
     font-style: italic;
     font-weight: normal;
     line-height: 1.6;
@@ -36,22 +38,18 @@
 
 @keyframes bt-slide-in {
     from { opacity: 0; transform: translateY(-6px); }
-    to   { opacity: 0.95; transform: translateY(0); }
+    to   { opacity: 1; transform: translateY(0); }
 }
 
 /* Translated-only mode: paragraph text was replaced in place. */
 [data-original-text] { font-style: normal; }
 
-/* ── Theme adaptation (reader is usually inside an iframe; these also
-      apply when CWA sets a theme class/inline bg on the host page) ──── */
-@media (prefers-color-scheme: dark) {
-    :root { --bt-tr-color: #7cb6f7; --bt-tr-border: #1565c0; }
+/* Reader themes can differ from the browser color scheme. */
+html[data-bt-theme="dark"] {
+    --bt-tr-color: #b8d9ff; --bt-tr-border: #75a8ee; --bt-tr-bg: #172534;
 }
-#main[style*="#000"], #main[style*="#111"], body.dark-theme, body.black-theme {
-    --bt-tr-color: #8ec0f9; --bt-tr-border: #1976d2;
-}
-#main[style*="#f4ecd8"], body.sepia-theme {
-    --bt-tr-color: #6d4c41; --bt-tr-border: #a1887f;
+html[data-bt-theme="sepia"] {
+    --bt-tr-color: #603b23; --bt-tr-border: #986a46; --bt-tr-bg: #eee2cb;
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -65,8 +63,11 @@
     bottom: 22px;
     transform: translateX(-50%);
     height: auto;
-    max-height: 48px;
-    max-width: calc(100vw - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    box-sizing: border-box;
+    max-width: calc(100% - 20px);
     touch-action: none;
     z-index: 2147483000;
     display: flex;
@@ -88,9 +89,6 @@
     will-change: transform;
     transition: opacity 0.3s ease, transform 0.3s ease;
 }
-
-/* Idle-fade: when off and not hovered, dim so it doesn't distract reading. */
-#bt-bar[data-mode="off"]:not(:hover) { opacity: 0.55; }
 
 #bt-bar button {
     appearance: none;
@@ -127,7 +125,7 @@
     appearance: none;
     background: rgba(255, 255, 255, 0.10);
     color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: 14px;
     padding: 5px 10px;
     font: inherit;
@@ -198,7 +196,6 @@
 }
 @media (max-width: 660px) {
     #bt-bar[data-state="source-unknown"] #bt-status { order: 1; flex-basis: 100%; }
-    #bt-bar[data-state="source-unknown"] #bt-lang { min-width: 0; max-width: 30vw; }
 }
 
 #bt-spinner {
@@ -295,8 +292,8 @@
     left: 50%;
     bottom: 74px;
     transform: translateX(-50%);
-    min-width: 250px;
-    max-width: min(92vw, 340px);
+    width: min(calc(100% - 20px), 340px);
+    overflow-wrap: anywhere;
     max-height: min(80vh, 520px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -320,7 +317,7 @@
     display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
     padding: 6px 10px 8px; font-weight: 600; font-size: 14px;
 }
-.bt-menu-ver { font-size: 10px; font-weight: normal; opacity: 0.6; }
+.bt-menu-ver { font-size: 10px; font-weight: normal; opacity: 0.88; }
 .bt-menu-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 5px 10px; font-size: 12px; opacity: 0.85;
@@ -331,8 +328,8 @@
     padding: 5px 10px; font-size: 12px;
 }
 .bt-menu-select {
-    max-width: 175px; padding: 4px 7px; border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    min-width: 0; max-width: min(60%, 175px); padding: 4px 7px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.6);
     background: rgba(255, 255, 255, 0.10); color: #fff; font: inherit;
 }
 .bt-menu-select option { color: #111; background: #fff; }
@@ -358,19 +355,19 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
 }
 .bt-gloss-terms { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; }
 .bt-gloss-del {
-    flex: 0 0 auto; width: 22px; height: 22px; border: 0; border-radius: 6px;
+    flex: 0 0 auto; width: 26px; height: 26px; border: 0; border-radius: 6px;
     background: transparent; color: inherit; font-size: 14px; line-height: 1;
-    cursor: pointer; opacity: 0.6;
+    cursor: pointer; opacity: 0.88;
 }
 .bt-gloss-del:hover { background: rgba(255, 255, 255, 0.12); opacity: 1; }
 .bt-feedback { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: baseline; }
 .bt-fb-btn {
-    border: 0; border-radius: 6px; background: transparent; color: inherit;
-    font-size: 12px; line-height: 1; padding: 2px 4px; cursor: pointer; opacity: 0.45;
+    border: 0; border-radius: 6px;
+    font-size: 12px; line-height: 1; padding: 2px 4px; cursor: pointer;
+    color: var(--bt-tr-color); background: var(--bt-tr-bg); min-width: 24px; min-height: 24px;
 }
-.bt-fb-btn:hover { opacity: 1; background: rgba(127, 127, 127, 0.15); }
-.bt-fb-btn:focus-visible { outline: 2px solid var(--bt-bilingual); opacity: 1; }
-.bt-fb-btn.bt-fb-active { opacity: 1; background: rgba(127, 127, 127, 0.25); }
+.bt-fb-btn:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.bt-fb-btn.bt-fb-active { box-shadow: inset 0 0 0 2px currentColor; }
 .bt-original-links[role="group"] {
     display: inline-flex;
     gap: 0.45em;
@@ -386,20 +383,20 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
 .bt-gloss-form { display: flex; gap: 6px; padding: 4px 10px; }
 .bt-gloss-input {
     flex: 1 1 0; min-width: 0; padding: 5px 7px; border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.6);
     background: rgba(255, 255, 255, 0.10); color: #fff; font: inherit; font-size: 12px;
 }
-.bt-gloss-input::placeholder { color: rgba(255, 255, 255, 0.5); }
+.bt-gloss-input::placeholder { color: rgba(255, 255, 255, 0.85); opacity: 1; }
 .bt-gloss-add {
     flex: 0 0 auto; padding: 5px 12px; border: 0; border-radius: 8px;
-    background: var(--bt-bilingual); color: #fff; font: inherit; font-size: 12px;
+    background: #08733f; color: #fff; font: inherit; font-size: 12px;
     cursor: pointer;
 }
-.bt-menu-note { padding: 6px 10px; font-size: 11px; opacity: 0.65; }
+.bt-menu-note { padding: 6px 10px; font-size: 11px; opacity: 0.9; }
 .bt-menu-warning { color: #ffdca8; opacity: 0.9; line-height: 1.35; }
 .bt-switch {
     width: 34px; height: 19px; border-radius: 10px; flex: 0 0 auto;
-    background: rgba(255, 255, 255, 0.22); position: relative; transition: background 0.2s;
+    background: rgba(255, 255, 255, 0.6); position: relative; transition: background 0.2s;
 }
 .bt-switch::after {
     content: ''; position: absolute; top: 2px; left: 2px;
@@ -433,7 +430,8 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
     left: 50%; bottom: 128px;
     transform: translateX(-50%);
     z-index: 2147483003;
-    width: min(92vw, 400px);
+    box-sizing: border-box; width: min(92%, 400px);
+    max-height: calc(100% - 148px); overflow: auto;
     background: var(--bt-bar-bg);
     color: #fff;
     border-radius: 14px;
@@ -449,7 +447,7 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
 .bt-export-note { margin: 0 0 6px; opacity: 0.75; font-size: 12px; line-height: 1.4; }
 .bt-export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .bt-export-btn {
-    appearance: none; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 16px;
+    appearance: none; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 16px;
     background: rgba(255, 255, 255, 0.10); color: inherit; font: inherit; cursor: pointer;
     padding: 8px 14px;
 }
@@ -461,11 +459,22 @@ button.bt-menu-item:focus-visible { outline: 2px solid var(--bt-bilingual); }
 @media print { #bt-bar, #bt-toast, #bt-export-dialog { display: none !important; } }
 
 /* ── Compact layout for narrow viewports ──────────────────────────── */
+#bt-bar :is(button, select, [tabindex]):focus-visible,
+#bt-menu :is(button, select, input):focus-visible,
+#bt-export-dialog button:focus-visible {
+    outline: 2px solid #fff; outline-offset: -2px;
+}
+.bt-fb-btn:focus-visible, .bt-original-link:focus-visible { outline: 2px solid currentColor; }
+#bt-menu > * { flex-shrink: 0; }
+#bt-gloss-status:empty, #bt-gloss-action:empty { padding: 0; }
+#bt-lang { min-width: 0; max-width: 100%; }
+#bt-toggle { min-width: 0; }
+#bt-toggle-label { overflow: hidden; text-overflow: ellipsis; }
+
 @media (max-width: 420px) {
     #bt-bar { gap: 4px; padding: 5px 6px; font-size: 12px; }
-    #bt-status { width: 64px; }
-    #bt-toggle-label { max-width: 64px; overflow: hidden; text-overflow: ellipsis; }
-    #bt-lang { max-width: 96px; }
+    #bt-bar .bt-target-arrow { display: none; }
+    #bt-bar:not([data-state="idle"]) #bt-status { order: 1; flex-basis: 100%; justify-content: center; }
 }
 
 
@@ -480,8 +489,8 @@ html[data-bt-preset="contrast"] {
     --bt-accent: #005fcc;
     --bt-accent-2: #004aa3;
 }
-@media (prefers-color-scheme: dark) {
-    html[data-bt-preset="contrast"] { --bt-tr-color: #cfe4ff; --bt-tr-border: #cfe4ff; }
+html[data-bt-theme="dark"][data-bt-preset="contrast"] {
+    --bt-tr-color: #fff; --bt-tr-border: #cfe4ff;
 }
 html[data-bt-preset="large"] #bt-bar { font-size: 16px; }
 html[data-bt-preset="large"] .bt-translation { line-height: 1.8; }
@@ -492,11 +501,11 @@ html[data-bt-preset="large"] .bt-translation { line-height: 1.8; }
    is restated so text is visible with animations disabled. */
 @media (prefers-reduced-motion: reduce) {
     #bt-bar, #bt-bar *, #bt-menu, #bt-menu *, #bt-toast,
-    .bt-translation, .bt-translation *, .bt-loading {
+    .bt-translation, .bt-translation *, .bt-loading, .bt-fb-btn, #bt-export-dialog * {
         animation: none !important;
         transition: none !important;
     }
-    .bt-translation { opacity: 0.95; }
+    .bt-translation { opacity: 1; }
 }
 
 
