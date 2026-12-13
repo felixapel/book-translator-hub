@@ -525,6 +525,29 @@ class SmokeScriptContractTests(unittest.TestCase):
                 self.assertIn('RELEASE_OPERATOR=(python3 "$RELEASE_DIR/btctl.py" --repository "$RELEASE_DIR")', source)
                 self.assertIn("--accept-candidate-engine", source)
 
+    def test_rehearsals_read_each_cache_contract_crossing_cold_once(self):
+        expected = {
+            "engine-switch-smoke.sh": [
+                "assert_switched 1 v2 --cold v2\n",
+                "assert_prior_restored rolled-back 1 v2 rust --cold rust\n",
+            ],
+            "hub-engine-switch-smoke.sh": [
+                "assert_switched 1 v2 --cold v2\n",
+                "assert_prior_restored rolled-back 1 v2 rust --cold rust\n",
+            ],
+            "ca-digest-rollback-smoke.sh": [
+                "api_verify v2a --cold v2a\n",
+                "api_verify v2a rust --cold rust\n",
+                "api_verify v2a rust v2b --cold v2b\n",
+            ],
+        }
+        for name, crossings in expected.items():
+            with self.subTest(script=name):
+                source = (ROOT / "scripts" / name).read_text()
+                self.assertEqual(source.count("--cold"), len(crossings))
+                positions = [source.index(line) for line in crossings]
+                self.assertEqual(positions, sorted(positions))
+
     def test_split_smoke_exercises_snapshot_restore_rollback(self):
         for name in ("engine-switch-smoke.sh", "hub-engine-switch-smoke.sh"):
             with self.subTest(script=name):
@@ -718,6 +741,73 @@ class VerifyAbsentTests(unittest.TestCase):
             ])
         self.assertEqual(status, 0)
         self.assertEqual(seen, {"absent": ["rust2"], "present": ["v2", "rust"]})
+
+
+class VerifyColdTests(unittest.TestCase):
+    """A cache-contract boundary reads a tag cold once, then from the new cache."""
+
+    @staticmethod
+    def run_case(*, cached, tags, cold):
+        cached = set(cached)
+        calls = []
+
+        def api(_self, method, path, body=None):
+            if path.startswith("/glossary"):
+                return {"entries": [
+                    {"source": f"term-{tag}", "target": f"target-{tag}"} for tag in tags
+                ]}
+            if path.startswith("/feedback/summary"):
+                return {"summary": {"up": len(tags), "down": 0, "total": len(tags)}}
+            if path == "/provider-policy":
+                return {}
+            if path == "/translate/batch":
+                tag = body["paragraphs"][0].split(" ", 1)[0]
+                calls.append(tag)
+                hit = tag in cached
+                cached.add(tag)
+                return {
+                    "cached": [hit] * 2,
+                    "translations": ["translated:" + text for text in body["paragraphs"]],
+                }
+            raise AssertionError(f"unexpected api call {method} {path}")
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(tools.Client, "api", api):
+            client = tools.Client(
+                "http://app.test", "http://app.test", "ua", os.path.join(directory, "cookie"))
+            client.verify(tags, cold=cold)
+        return calls
+
+    def test_cold_tag_misses_once_then_reads_from_the_new_cache(self):
+        calls = self.run_case(cached={"rust"}, tags=["v2", "rust"], cold=["v2"])
+        self.assertEqual(calls, ["v2", "v2", "rust"])
+
+    def test_cold_tag_served_from_the_old_contract_is_refused(self):
+        with self.assertRaisesRegex(tools.SmokeFailure, "v2: crossed the cache contract"):
+            self.run_case(cached={"v2"}, tags=["v2"], cold=["v2"])
+
+    def test_cold_tag_must_be_verified(self):
+        with self.assertRaises(tools.SmokeFailure):
+            self.run_case(cached={"v2"}, tags=["v2"], cold=["rust"])
+
+    def test_warm_tags_still_require_cache_hits(self):
+        with self.assertRaisesRegex(tools.SmokeFailure, "rust: cached translation was lost"):
+            self.run_case(cached={"v2"}, tags=["v2", "rust"], cold=[])
+
+    def test_verify_command_wires_cold_tags(self):
+        seen = {}
+
+        def record(_self, tags, cold=()):
+            seen["tags"], seen["cold"] = tags, list(cold)
+
+        with mock.patch.object(tools.Client, "verify", record):
+            status = tools.main([
+                "verify", "--base", "http://app.test",
+                "--origin", "http://app.test", "--cookie-file", "unused",
+                "v2", "rust", "--cold", "v2",
+            ])
+        self.assertEqual(status, 0)
+        self.assertEqual(seen, {"tags": ["v2", "rust"], "cold": ["v2"]})
 
 
 @contextmanager

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Translation cache entries are bound to the exact producing provider and model. Entries cached by v2.5.3 stay on disk but are not served by v3, so the first request for previously cached text after upgrading (or after switching back to v2.5.3) needs a new provider call.
+
 ### Fixed
 
 - Restored clean Python and Rust runtime image builds by pinning Alpine nginx to `1.30.9-r0` after the previous package was withdrawn.

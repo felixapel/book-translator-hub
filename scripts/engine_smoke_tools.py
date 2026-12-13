@@ -24,6 +24,7 @@ import stat
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 
 BOOK_ID = "engine-switch-book"
 CHAPTER_ID = "chapter-1"
@@ -455,10 +456,17 @@ class Client:
             f"{tag}: unexpected translations {translations!r}",
         )
 
-    def verify(self, tags: list[str]) -> None:
-        """Every ``tag`` still reads back: cached translation, glossary, feedback."""
+    def verify(self, tags: list[str], cold: Sequence[str] = ()) -> None:
+        """Every ``tag`` still reads back: cached translation, glossary, feedback.
+
+        ``cold`` tags were cached only under the other side of the v2.5.3/v3
+        cache contract (plain namespace vs. model-bound identity): their first
+        read must miss, never serve the other contract's row, and the second
+        must hit the entry that miss wrote.
+        """
         for tag in tags:
             require(TAG_RE.fullmatch(tag), f"invalid data tag {tag!r}")
+        require(set(cold) <= set(tags), f"cold tags {list(cold)} are not all verified")
         glossary = self.api("GET", f"/glossary?book_id={BOOK_ID}&chapter_id={CHAPTER_ID}")
         entries = {entry["source"]: entry["target"] for entry in glossary["entries"]}
         require(
@@ -471,6 +479,13 @@ class Client:
             f"feedback summary is {summary!r} for tags {tags}",
         )
         for tag in tags:
+            if tag in cold:
+                result = self.translate(tag)
+                require(
+                    result.get("cached") == [False, False],
+                    f"{tag}: crossed the cache contract but was served cached: {result.get('cached')}",
+                )
+                self._require_translations(tag, result)
             result = self.translate(tag)
             require(
                 result.get("cached") == [True, True],
@@ -549,6 +564,8 @@ def _parser() -> argparse.ArgumentParser:
     write.add_argument("tag")
     verify = client_command("verify")
     verify.add_argument("tags", nargs="+")
+    verify.add_argument("--cold", action="append", default=[],
+                        help="tag first read across the v2.5.3/v3 cache contract")
 
     journal = commands.add_parser("journal-check")
     journal.add_argument("path")
@@ -598,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "write":
             _client(args).write(args.tag)
         elif args.command == "verify":
-            _client(args).verify(args.tags)
+            _client(args).verify(args.tags, args.cold)
         elif args.command == "journal-check":
             journal = journal_check(args.path, args.status, args.attempt)
             _print(journal["attempt"])

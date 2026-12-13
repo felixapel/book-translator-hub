@@ -213,6 +213,12 @@ runtime image never changes uninstall's owned-runtime removal,
 is reported by `doctor` as a failed `image` check, and refuses
 `reconfigure` before mutation; see [engine selection](../install/btctl.md#runtime-engine-selection).
 
+Cached translations survive every switch and rollback, but v2.5.3 keys
+them by provider namespace and v3 by namespace and model. The first read
+of a cached paragraph after crossing that boundary, in either direction,
+is a fresh provider call; the other version's rows stay on disk and are
+served again after switching back.
+
 A v3 checkout converts an unjournaled v2 install only through
 `switch-engine --engine rust --accept-candidate-engine`. Without
 `--accept-candidate-engine` the CLI refuses, writes no journal and

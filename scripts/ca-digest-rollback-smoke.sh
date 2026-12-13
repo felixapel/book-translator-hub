@@ -301,7 +301,9 @@ tools inventory-require "$WORK_DIR/inventory-baseline.json" ./translations.db ./
 # -- v2 -> Rust -----------------------------------------------------------------
 
 start_app "$RUST_IMAGE_ID"
-api_verify v2a
+# v2.5.3 keys cache rows by plain provider namespace; v3 binds the model
+# (namespace#sha256(model)). Each side reads the other's rows cold once.
+api_verify v2a --cold v2a
 api_write rust
 api_verify v2a rust
 assert_data_unchanged
@@ -309,7 +311,7 @@ assert_data_unchanged
 # -- Rust -> v2 (digest rollback) -------------------------------------------------
 
 start_app "$RELEASED_IMAGE_ID"
-api_verify v2a rust
+api_verify v2a rust --cold rust
 api_write v2b
 api_verify v2a rust v2b
 assert_data_unchanged
@@ -317,7 +319,7 @@ assert_data_unchanged
 # -- v2 -> Rust again -----------------------------------------------------------
 
 start_app "$RUST_IMAGE_ID"
-api_verify v2a rust v2b
+api_verify v2a rust v2b --cold v2b
 assert_data_unchanged
 
 echo "Community Applications digest rollback v2.5.3 -> rust -> v2.5.3 -> rust by image ID: OK"

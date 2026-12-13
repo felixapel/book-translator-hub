@@ -398,7 +398,9 @@ capture_baseline
 
 "${CANDIDATE_OPERATOR[@]}" switch-engine --env "$ENV_FILE" --engine rust \
     --accept-candidate-engine --yes --json >/dev/null
-assert_switched 1 v2
+# v2.5.3 keys cache rows by plain provider namespace; v3 binds the model
+# (namespace#sha256(model)). Each side reads the other's rows cold once.
+assert_switched 1 v2 --cold v2
 
 # -- d. write more data under Rust ---------------------------------------------
 
@@ -410,7 +412,7 @@ assert_data_unchanged
 
 "${CANDIDATE_OPERATOR[@]}" rollback-engine --env "$ENV_FILE" --yes --json >/dev/null
 test "$(journal_field prior.image_id)" = "$V2_IMAGE_ID" || fail "journal prior image is not the v2.5.3 image"
-assert_prior_restored rolled-back 1 v2 rust
+assert_prior_restored rolled-back 1 v2 rust --cold rust
 
 # -- f. forward again -----------------------------------------------------------
 

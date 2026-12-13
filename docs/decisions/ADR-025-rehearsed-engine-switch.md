@@ -194,6 +194,10 @@ snapshot remains the recovery boundary for lost or changed historical data.
   image, built from `git archive v2.5.3`. Each image is addressed by its
   immutable local image ID, the way a template pins a digest. The smoke
   asserts that cache, glossary, keys and modes survive each image change.
+  v3 binds cache entries to the producing model, so a cached paragraph is
+  read cold exactly once after crossing the v2.5.3/v3 boundary in either
+  direction and from the cache after that; the other version's rows stay
+  on disk. The switch rehearsals above assert the same.
 - **Later:** the same rehearsal against a published digest waits for the
   release policy (ADR-022), because untagged candidates have no publication
   path. Until then, a Community Applications rollback stays "restore the
