@@ -34,6 +34,7 @@ from btctl_engine import (
     cross_major_refusal,
     engine_policy_error,
     is_fresh_v3_install,
+    engine_journal_may_record_install,
     journal_records_v2_origin_for_install,
     resolve_engine,
     resolve_existing_engine,
@@ -2034,6 +2035,26 @@ class ClarificationTests(unittest.TestCase):
             self.assertFalse(
                 journal_records_v2_origin_for_install(
                     root / "missing-backups", installed.install_id
+                )
+            )
+            self.assertTrue(
+                engine_journal_may_record_install(prior.backup_dir, installed.install_id)
+            )
+            self.assertFalse(
+                engine_journal_may_record_install(
+                    prior.backup_dir, "21234567-89ab-4cde-8123-0123456789ab"
+                )
+            )
+            self.assertFalse(
+                engine_journal_may_record_install(root / "missing-backups", installed.install_id)
+            )
+            unreadable = Path(prior.backup_dir) / "engine-switch" / "other" / "journal.json"
+            unreadable.parent.mkdir(mode=0o700)
+            unreadable.write_text("{", encoding="utf-8")
+            unreadable.chmod(0o600)
+            self.assertTrue(
+                engine_journal_may_record_install(
+                    prior.backup_dir, "21234567-89ab-4cde-8123-0123456789ab"
                 )
             )
             # The current install's own journal is never archived.

@@ -51,6 +51,10 @@ IDENTITY = ReleaseIdentity(
     version="2.2.0",
     sha="0123456789abcdef0123456789abcdef01234567",
 )
+V3_IDENTITY = ReleaseIdentity(
+    version="3.0.0",
+    sha="0123456789abcdef0123456789abcdef01234567",
+)
 
 
 def hub_values(root: Path) -> dict[str, str]:
@@ -116,10 +120,11 @@ def split_source(
     docker: TopologyDocker,
     *,
     api_status: str = "running",
+    identity: ReleaseIdentity = IDENTITY,
 ) -> Path:
     source_root = root / f"split-{reader}"
     config = InstallConfig.from_mapping(
-        split_values(source_root, reader=reader), IDENTITY
+        split_values(source_root, reader=reader), identity
     )
     plan = DeploymentPlan.from_config(config)
     resources = copy.deepcopy(plan.resources)
@@ -1431,6 +1436,42 @@ class HubBtctlTests(unittest.TestCase):
             store = StateStore(source_paths[0])
             state = store.load()
             store.save(replace(state, image=state.image + "-rust"))
+            with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+                HubTopologyMigration(docker)._sources(config, source_paths)
+            self.assertFalse([call for call in docker.calls if call[0] == "stop"])
+
+    def test_v3_topology_migration_accepts_fresh_v3_rust_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3_IDENTITY)
+            docker = TopologyDocker()
+            source_paths = [
+                split_source(root, reader, docker, identity=V3_IDENTITY)
+                for reader in ("cwa", "kavita")
+            ]
+            for path in source_paths:
+                self.assertTrue(StateStore(path).load().image.endswith("-rust"))
+
+            sources = HubTopologyMigration(docker)._sources(config, source_paths)
+
+            self.assertEqual(set(sources), {"cwa", "kavita"})
+            self.assertFalse([call for call in docker.calls if call[0] == "stop"])
+
+    def test_v3_topology_migration_refuses_rust_source_with_an_engine_journal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3_IDENTITY)
+            docker = TopologyDocker()
+            source_paths = [
+                split_source(root, reader, docker, identity=V3_IDENTITY)
+                for reader in ("cwa", "kavita")
+            ]
+            # An unreadable journal could be the source's switch record: fail closed.
+            journal = Path(config.backup_dir) / "engine-switch" / "cwa-translate-test" / "journal.json"
+            journal.parent.mkdir(parents=True)
+            journal.write_text("{", encoding="utf-8")
+            journal.chmod(0o600)
+
             with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
                 HubTopologyMigration(docker)._sources(config, source_paths)
             self.assertFalse([call for call in docker.calls if call[0] == "stop"])

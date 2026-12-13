@@ -136,24 +136,6 @@ assert all(item["status"] == "ok" for item in report["checks"]), report
 '
 }
 
-assert_v2_database() {
-    local container="$1"
-    docker exec "$container" python -c '
-import sqlite3
-database = sqlite3.connect("/app/data/translations.db")
-assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-tables = {row[0] for row in database.execute(
-    "SELECT name FROM sqlite_master WHERE type=\"table\""
-)}
-assert {"translations", "translations_v2"} <= tables, tables
-row = database.execute(
-    "SELECT translated_text FROM translations WHERE cache_key=\"legacy-key\""
-).fetchone()
-assert row == ("legacy target",), row
-database.close()
-'
-}
-
 docker network create "$CWA_NETWORK" >/dev/null
 docker tag "$SMOKE_IMAGE" "$CWA_IMAGE"
 LEGACY_CONTEXT="$ROOT_DIR/v2.1.4-source"
@@ -285,9 +267,15 @@ assert_doctor "$FRESH_ENV"
 
 # Split installs regenerate their connector id, but tenants follow tenant_key.
 fresh_tenant_key="$(sha256sum "$FRESH_DATA/tenant_key" | cut -d' ' -f1)"
-rm -- "$FRESH_STATE/state.json"
-./btctl adopt --env "$FRESH_ENV" --json | python3 -c \
-    'import json,sys; assert json.load(sys.stdin)["status"] == "adopted"'
+# Adoption stays Python-only (ADR-026): a v3 checkout refuses it before any
+# state or container change.
+fresh_state_digest="$(sha256sum "$FRESH_STATE/state.json")"
+if ./btctl adopt --env "$FRESH_ENV" --json >"$ROOT_DIR/adopt.out" 2>&1; then
+    echo "a v3 checkout adopted a deployment" >&2
+    exit 1
+fi
+grep -q "adoption supports only the Python runtime engine" "$ROOT_DIR/adopt.out"
+test "$(sha256sum "$FRESH_STATE/state.json")" = "$fresh_state_digest"
 assert_doctor "$FRESH_ENV"
 ./btctl uninstall --env "$FRESH_ENV" --yes --json | python3 -c \
     'import json,sys; assert json.load(sys.stdin)["status"] == "uninstalled"'
@@ -300,9 +288,9 @@ test "$(find "$FRESH_STATE/history" -type f -name '*-uninstalled.json' | wc -l)"
 test "$(sha256sum "$FRESH_DATA/tenant_key" | cut -d' ' -f1)" = "$fresh_tenant_key"
 ./btctl uninstall --env "$FRESH_ENV" --yes --json >/dev/null
 
-# Real offline migration: an exact v2.1.4 container and v1 database become a
-# split v2.2 runtime, roll back to the healthy preserved legacy container, and
-# then re-upgrade from the journal without overwriting the v2 data target.
+# A v3 checkout never manages the exact v2.1.4 legacy source: upgrade it with
+# a v2.5 checkout, then convert with switch-engine (ADR-026). The refusal
+# comes before any migration journal, state, data or container change.
 LEGACY_DATA="$ROOT_DIR/legacy-data"
 mkdir -m 0700 "$LEGACY_DATA"
 python3 - "$LEGACY_DATA/translations.db" <<'PY'
@@ -350,29 +338,16 @@ write_environment \
     "$MIGRATION_ENV" "$MIGRATION_INSTALL" "$MIGRATION_PORT" \
     "$MIGRATION_STATE" "$MIGRATION_DATA" "$MIGRATION_BACKUP" "$LEGACY_DATA"
 
-./btctl upgrade --env "$MIGRATION_ENV" --yes --json >/dev/null
-assert_doctor "$MIGRATION_ENV"
-test "$(docker inspect "$LEGACY_CONTAINER" --format '{{.State.Status}}')" = "exited"
-assert_v2_database "${MIGRATION_INSTALL}-api"
-
-./btctl rollback --env "$MIGRATION_ENV" --yes --json | python3 -c \
-    'import json,sys; assert json.load(sys.stdin)["status"] == "rolled_back"'
+legacy_digest="$(sha256sum "$LEGACY_DATA/translations.db")"
+if ./btctl upgrade --env "$MIGRATION_ENV" --yes --json >"$ROOT_DIR/upgrade.out" 2>&1; then
+    echo "a v3 checkout upgraded the v2.1.4 legacy source" >&2
+    exit 1
+fi
+grep -q "a v3 operator refuses to manage a v2 install" "$ROOT_DIR/upgrade.out"
+test ! -e "$MIGRATION_STATE/migration-v214.json"
+test ! -e "$MIGRATION_STATE/state.json"
+test -z "$(docker ps -aq --filter "name=^${MIGRATION_INSTALL}-")"
 test "$(docker inspect "$LEGACY_CONTAINER" --format '{{.State.Status}}')" = "running"
-test "$(docker inspect "$LEGACY_CONTAINER" --format '{{.State.Health.Status}}')" = "healthy"
-test -d "$MIGRATION_DATA"
+test "$(sha256sum "$LEGACY_DATA/translations.db")" = "$legacy_digest"
 
-./btctl upgrade --env "$MIGRATION_ENV" --yes --json >/dev/null
-assert_doctor "$MIGRATION_ENV"
-test "$(docker inspect "$LEGACY_CONTAINER" --format '{{.State.Status}}')" = "exited"
-assert_v2_database "${MIGRATION_INSTALL}-api"
-python3 - "$MIGRATION_STATE/migration-v214.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-journal = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-assert journal["status"] == "upgraded", journal
-assert journal["attempt"] == 2, journal
-PY
-
-echo "btctl CWA/Kavita isolation, adopt, uninstall, reinstall, migration, rollback, and reupgrade: OK"
+echo "btctl v3 CWA/Kavita isolation, adopt refusal, uninstall, reinstall and legacy upgrade refusal: OK"

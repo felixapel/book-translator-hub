@@ -209,9 +209,8 @@ image labels, the verified image ID and the existing state shape, and the
 containerized Unraid dispatcher carries the same policy through its
 operator image with no new host Python, Git or compiler requirement for
 ordinary install (the dispatcher still refuses `switch-engine` and
-`rollback-engine`). With the current `VERSION` (the 2.x line) selection
-remains Python until the separate v3.0.0 version change. `adopt` stays
-Python-only.
+`rollback-engine`). With the current `VERSION` (the 3.x line) a fresh
+install selects Rust. `adopt` stays Python-only.
 
 Existing installs do not consult the checkout identity for their engine.
 `doctor`, `uninstall` and `reconfigure` resolve it from the install's

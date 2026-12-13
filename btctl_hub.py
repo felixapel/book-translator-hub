@@ -19,6 +19,7 @@ from typing import Mapping
 from urllib.parse import urlsplit
 from btctl_engine import (
     cross_major_refusal,
+    fresh_v3_migration_source,
     journal_records_v2_origin,
     journal_records_v2_origin_for_install,
     recorded_state,
@@ -1544,7 +1545,9 @@ class HubTopologyMigration:
                 raise InstallError("migration source state is not active")
             if not isinstance(state.image, str) or not state.image:
                 raise InstallError("migration source image identity is incomplete")
-            if state.image.endswith("-rust"):
+            if state.image.endswith("-rust") and not fresh_v3_migration_source(
+                config, state.version, state.install_id
+            ):
                 raise InstallError("topology migration requires the original Python source; run rollback-engine first")
             reader = state.reader_type
             if reader not in expected or reader in sources:

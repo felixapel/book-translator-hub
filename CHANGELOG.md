@@ -17,6 +17,7 @@ v3 makes the Python-free Rust runtime the engine for fresh managed installs. Exi
 - Versioned `bt-admin` image ABI, so the operator runs doctor, provider probes and reader-key removal inside either engine's image.
 - `btctl switch-engine` and `rollback-engine`: journaled, snapshot-backed conversion of a v2 install to Rust and back, with recovery from a failed switch. Converting from v2 still requires `--accept-candidate-engine`.
 - Stable engine selection by release identity (ADR-026 step 4): a fresh install from a v3 checkout builds and runs the Rust image. An existing install resolves its engine from its journal and recorded image, never from the environment.
+- `migrate-topology` accepts fresh v3 Rust split installs as sources for a v3 hub. Sources converted with `switch-engine` still return to Python with `rollback-engine` first. A v3 checkout refuses `adopt` and the legacy v2.1.4 `upgrade`; use a v2.5 checkout for those, then convert.
 - Release safeguards (ADR-026 steps 2–3): a fail-closed tag-family preflight, the v2.5 maintenance policy file (shipped `inactive`), and v3 tag gates that require the Rust parity, candidate, audit, image-inventory, role, browser and engine-switch qualification.
 - Reader: choose a missing source language from the toolbar; partial EPUB export lists chapter counts and asks for confirmation; distinct glossary error and retry states with drafts kept per book; readable themes, zoomed controls and keyboard focus in both readers.
 

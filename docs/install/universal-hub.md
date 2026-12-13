@@ -169,8 +169,11 @@ Rollback removes only the verified owned hub, preserves its copied data and
 restarts only source roles recorded as running before cutover:
 
 Complete `rollback-engine` first if an opt-in engine switch is recorded.
-Managed Rust split sources must also return to their original Python runtime
-before topology migration. If the topology rollback's final state or journal
+Split sources converted with `switch-engine` must also return to their
+original Python runtime before topology migration. Fresh v3 Rust split
+installs migrate directly into a v3 hub. A Rust source counts as fresh only
+when no engine-switch journal under the hub's `BT_BACKUP_DIR` may record it,
+so run the migration with the backup directory the sources used. If the topology rollback's final state or journal
 write is interrupted, rerun the same confirmed `rollback-topology` command.
 Rollback checks the recorded source containers before removing an active hub.
 A completed rollback does not restart sources again on a subsequent retry.
