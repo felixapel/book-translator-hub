@@ -22,6 +22,7 @@ SMOKE_NETWORK="${SMOKE_PREFIX}-net"
 APP_ORIGIN="http://books.example.test:8385"
 DATA_DIR=""
 WORK_DIR=""
+RELEASED_SOURCE=""
 APP_PORT=""
 RELEASED_TAG="${SMOKE_IMAGE}-v253"
 RELEASED_BUILT=0
@@ -79,6 +80,9 @@ cleanup() {
     if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
         rm -rf -- "$WORK_DIR"
     fi
+    if [ -n "$RELEASED_SOURCE" ] && [ -d "$RELEASED_SOURCE" ]; then
+        rm -rf -- "$RELEASED_SOURCE"
+    fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -102,8 +106,12 @@ if docker image inspect "$RELEASED_TAG" >/dev/null 2>&1; then
     fail "$RELEASED_TAG already exists"
 fi
 RELEASED_BUILT=1
-git -C "$ROOT_DIR" archive --format=tar v2.5.3 \
-    | docker build --pull=false --quiet --tag "$RELEASED_TAG" - >/dev/null
+# The released source no longer builds (Alpine withdrew its nginx pin); build
+# its code with only that pin replaced.
+RELEASED_SOURCE="$(mktemp -d "${TMPDIR:-/tmp}/cwa-ca-digest-release.XXXXXX")"
+git -C "$ROOT_DIR" archive --format=tar v2.5.3 | tar -x -C "$RELEASED_SOURCE"
+"$ROOT_DIR/scripts/repin-release-baseline.sh" "$RELEASED_SOURCE"
+docker build --pull=false --quiet --tag "$RELEASED_TAG" "$RELEASED_SOURCE" >/dev/null
 RELEASED_IMAGE_ID="$(docker image inspect "$RELEASED_TAG" --format '{{.Id}}')"
 [[ "$RELEASED_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "released image ID is not immutable"
 test "$(image_engine "$RELEASED_IMAGE_ID")" != rust

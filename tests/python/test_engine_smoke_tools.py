@@ -828,3 +828,38 @@ class EngineProviderFixtureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReleaseBaselineTests(unittest.TestCase):
+    """v2.5.3 pins nginx=1.30.8-r2, which Alpine withdrew; rehearsals re-pin only that."""
+
+    HELPER = ROOT / "scripts/repin-release-baseline.sh"
+
+    def run_helper(self, dockerfile_text):
+        with tempfile.TemporaryDirectory() as directory:
+            dockerfile = Path(directory) / "Dockerfile"
+            dockerfile.write_text(dockerfile_text)
+            result = subprocess.run(["sh", str(self.HELPER), directory],
+                                    capture_output=True, text=True, check=False)
+            return result, dockerfile.read_text()
+
+    def test_withdrawn_nginx_pin_is_the_only_change(self):
+        released = "RUN apk add --no-cache \\\n    nginx=1.30.8-r2 \\\n    pcre2=10.49-r0\n"
+        result, text = self.run_helper(released)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(text, released.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0"))
+        self.assertIn("re-pinned", result.stderr)
+
+    def test_baseline_without_the_withdrawn_pin_fails(self):
+        current = "RUN apk add --no-cache \\\n    nginx=1.30.9-r0 \\\n    pcre2=10.49-r0\n"
+        result, text = self.run_helper(current)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(text, current)
+
+    def test_release_rehearsals_repin_before_building_the_baseline(self):
+        for script, build in (("engine-switch-smoke.sh", 'RELEASE_REVISION="$(git -C "$RELEASE_DIR" rev-parse HEAD)"'),
+                              ("hub-engine-switch-smoke.sh", 'RELEASE_REVISION="$(git -C "$RELEASE_DIR" rev-parse HEAD)"'),
+                              ("ca-digest-rollback-smoke.sh", "docker build --pull=false --quiet --tag \"$RELEASED_TAG\"")):
+            with self.subTest(script=script):
+                source = (ROOT / "scripts" / script).read_text()
+                self.assertLess(source.index("repin-release-baseline.sh"), source.index(build))
