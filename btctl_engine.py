@@ -326,27 +326,33 @@ def engine_journal_may_record_install(backup_dir, install_id: str) -> bool:
             return True
         store = EngineJournalStore(backup_dir, entry.name)
         if not store.exists():
-            continue
+            # An empty journal directory may be an interrupted first save.
+            return True
         try:
             journal = store.load()
-        except ConfigError:
+        except (ConfigError, OSError):
             return True
         if journal["install_id"] == install_id:
             return True
     return False
 
 
-def fresh_v3_migration_source(config, version: object, install_id: str) -> bool:
+def fresh_v3_migration_source(config, state) -> bool:
     """True for a topology-migration source installed fresh from a v3 checkout.
 
-    The checkout and the recorded source are both major 3, and no engine
-    journal under the hub backup directory may record the source: an
-    ADR-025 conversion must still return to Python with rollback-engine.
+    The checkout and the recorded source are both major 3, the recorded
+    image is the Rust tag built for the recorded version and revision, and
+    no engine journal under the hub backup directory may record the source:
+    an ADR-025 conversion must still return to Python with rollback-engine.
     """
+    expected_image = (
+        f"local/{state.reader_type}-translate:{state.version}-{state.revision[:12]}-rust"
+    )
     return (
         config.identity.major_version == 3
-        and _recorded_major(version) == 3
-        and not engine_journal_may_record_install(config.backup_dir, install_id)
+        and _recorded_major(state.version) == 3
+        and state.image == expected_image
+        and not engine_journal_may_record_install(config.backup_dir, state.install_id)
     )
 
 

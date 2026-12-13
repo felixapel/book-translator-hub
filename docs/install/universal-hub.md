@@ -172,8 +172,12 @@ Complete `rollback-engine` first if an opt-in engine switch is recorded.
 Split sources converted with `switch-engine` must also return to their
 original Python runtime before topology migration. Fresh v3 Rust split
 installs migrate directly into a v3 hub. A Rust source counts as fresh only
-when no engine-switch journal under the hub's `BT_BACKUP_DIR` may record it,
-so run the migration with the backup directory the sources used. If the topology rollback's final state or journal
+when its image is the Rust tag of its recorded version and revision and no
+engine-switch journal under the hub's `BT_BACKUP_DIR` may record it. A
+converted source whose journal lives under another backup directory is not
+visible to the hub. After migration it stays stopped, and `rollback-engine`
+refuses a stopped switched runtime, so the old split cannot come back next
+to the hub. Do not start migrated sources by hand. If the topology rollback's final state or journal
 write is interrupted, rerun the same confirmed `rollback-topology` command.
 Rollback checks the recorded source containers before removing an active hub.
 A completed rollback does not restart sources again on a subsequent retry.

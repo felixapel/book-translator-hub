@@ -556,6 +556,21 @@ class SplitEngineSwitchTests(unittest.TestCase):
         self.assertEqual(builds, [call for call in self.docker.calls if call[0] == "build_image"])
         self.assertEqual(self.journal.load()["status"], "switched")
 
+    def test_rollback_refuses_a_stopped_switched_runtime_and_runs_once_started(self):
+        # A stopped switched runtime is what topology migration leaves behind;
+        # resurrecting its prior next to a hub would fork the data.
+        self.switch()
+        api = self.docker.containers["cwa-translate-test-api"]
+        api["State"]["Status"] = "exited"
+        with self.assertRaisesRegex(InstallError, "switched runtime is stopped"):
+            self.rollback()
+        self.assertEqual(self.journal.load()["status"], "switched")
+        self.assertEqual(api["Image"], self.journal.load()["target"]["image_id"])
+        # unless-stopped keeps a crashing target restarting: rollback stays available.
+        api["State"]["Status"] = "restarting"
+        restored = self.rollback()
+        self.assertEqual(restored.image, self.prior.image)
+
     def test_switch_refusals(self):
         with self.assertRaisesRegex(InstallError, "already runs"):
             EngineSwitch(self.docker).switch(self.prior, self.repository, engine="python")
@@ -2048,6 +2063,27 @@ class ClarificationTests(unittest.TestCase):
             self.assertFalse(
                 engine_journal_may_record_install(root / "missing-backups", installed.install_id)
             )
+            # An archived journal still records its install; another install's does not.
+            store = EngineJournalStore.for_config(prior)
+            archived = store.root / f"{prior.install_name}.{installed.install_id}"
+            os.replace(store.directory, archived)
+            self.assertTrue(
+                engine_journal_may_record_install(prior.backup_dir, installed.install_id)
+            )
+            self.assertFalse(
+                engine_journal_may_record_install(
+                    prior.backup_dir, "21234567-89ab-4cde-8123-0123456789ab"
+                )
+            )
+            # An empty journal directory may be an interrupted first save: fail closed.
+            empty = store.root / "interrupted"
+            empty.mkdir(mode=0o700)
+            self.assertTrue(
+                engine_journal_may_record_install(
+                    prior.backup_dir, "21234567-89ab-4cde-8123-0123456789ab"
+                )
+            )
+            empty.rmdir()
             unreadable = Path(prior.backup_dir) / "engine-switch" / "other" / "journal.json"
             unreadable.parent.mkdir(mode=0o700)
             unreadable.write_text("{", encoding="utf-8")

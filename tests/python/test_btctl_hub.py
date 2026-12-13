@@ -1457,6 +1457,21 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(set(sources), {"cwa", "kavita"})
             self.assertFalse([call for call in docker.calls if call[0] == "stop"])
 
+    def test_v3_topology_migration_refuses_a_rust_source_with_a_foreign_image_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), V3_IDENTITY)
+            docker = TopologyDocker()
+            source_paths = [
+                split_source(root, reader, docker, identity=V3_IDENTITY)
+                for reader in ("cwa", "kavita")
+            ]
+            store = StateStore(source_paths[0])
+            state = store.load()
+            store.save(replace(state, image="local/other-translate:3.0.0-rust"))
+            with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+                HubTopologyMigration(docker)._sources(config, source_paths)
+
     def test_v3_topology_migration_refuses_rust_source_with_an_engine_journal(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
