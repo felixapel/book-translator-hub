@@ -1,0 +1,5556 @@
+{
+ "scenarios": [
+  {
+   "name": "token-mode-boundaries",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "not_found",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 404
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "not_found",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 404
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "days": 30,
+       "deleted": 0
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "cached": false,
+       "elapsed_ms": 0,
+       "request_id": "<request-id>",
+       "translated": ""
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "glossary": [
+      [
+       "73f74c436800859ffb45469ae58c1e31d3bbe200e087f3f3f9ce0aa94eb2b998",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ]
+     ]
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 4
+     }
+    }
+   ],
+   "settings": {
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "token"
+   },
+   "steps": [
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ],
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "x-bt-token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "method": "DELETE",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "json": {
+      "days": 30
+     },
+     "method": "POST",
+     "path": "/cache/cleanup"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "synthetic-m4-token"
+      ]
+     ],
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": ""
+     },
+     "method": "POST",
+     "path": "/translate"
+    },
+    {
+     "op": "glossary"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "disabled-mode-anonymous-tenant-and-file-credential",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "Unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "file_token_mode": "0o600"
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "Unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "days": 5,
+       "deleted": 0
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "glossary": [
+      [
+       "15a05d4ac06203e11e7f824e25e72167763f3880aaa5673a922aced4dc814891",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ]
+     ]
+    },
+    {
+     "outcomes": {}
+    }
+   ],
+   "operator": [],
+   "settings": {
+    "BT_ALLOW_INSECURE_AUTH": "yes",
+    "BT_AUTH_MODE": "Disabled",
+    "BT_RATE_LIMIT_PER_MINUTE": "3"
+   },
+   "steps": [
+    {
+     "headers": [],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "json": {
+      "days": 30
+     },
+     "method": "POST",
+     "path": "/cache/cleanup",
+     "source": "127.0.0.2"
+    },
+    {
+     "op": "file_token"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ]
+     ],
+     "json": {
+      "days": 5
+     },
+     "method": "POST",
+     "path": "/cache/cleanup",
+     "source": "127.0.0.3"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "<file-token>"
+      ]
+     ],
+     "json": {
+      "days": 5
+     },
+     "method": "POST",
+     "path": "/cache/cleanup",
+     "source": "127.0.0.3"
+    },
+    {
+     "op": "glossary"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "forwarded-identity-edge",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Beta",
+        "target": "Beta-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "forbidden",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 403
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "forbidden",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 403
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": "",
+      "headers": {
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "provider_policy_changed",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 409
+     }
+    },
+    {
+     "glossary": [
+      [
+       "154fd901af94962b9fb96865468fd2b85e4168fafe9f7af1d7c95525245f4723",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ],
+      [
+       "c7ac130743c874681c4a4d8649ec8e2b3e224672d31e27f0be4b2b3a940c1893",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "beta",
+       "Beta-t"
+      ]
+     ]
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 6,
+      "csrf_rejected": 2
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-BT-Subject",
+     "operator"
+    ]
+   ],
+   "operator_source": "127.0.0.1",
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_AUTH_MODE": "forwarded",
+    "BT_IDENTITY_TRUSTED_PROXIES": "127.0.0.1",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "bob"
+      ],
+      [
+       "X-BT-Roles",
+       "reader, admin:x"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "Cookie",
+       "a=b"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       " alice"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice "
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "aé"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "X-BT-Roles",
+       "bad role"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "X-BT-Roles",
+       "r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "X-BT-Subject",
+       "bob"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "aé"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Beta",
+      "target": "Beta-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Gamma",
+      "target": "Gamma-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test/"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Gamma",
+      "target": "Gamma-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "method": "OPTIONS",
+     "path": "/glossary"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "alice"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Hello"
+     },
+     "method": "POST",
+     "path": "/translate"
+    },
+    {
+     "op": "glossary"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "forwarded-custom-headers-and-exact-peers",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 2
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-Auth-User",
+     "operator"
+    ]
+   ],
+   "operator_source": "127.0.0.2",
+   "settings": {
+    "BT_AUTH_MODE": "forwarded",
+    "BT_FORWARDED_ROLES_HEADER": "",
+    "BT_FORWARDED_SUBJECT_HEADER": "X-Auth-User",
+    "BT_IDENTITY_TRUSTED_PROXIES": "127.0.0.2/32, ::1/128",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "X-Auth-User",
+       "carol"
+      ],
+      [
+       "X-BT-Roles",
+       "not a role"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Subject",
+       "carol"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-Auth-User",
+       "carol"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "cwa-session-stable-tenants-and-probe-selection",
+   "observations": [
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      },
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "remember_token=eyJ1c2VyIjoiOCJ9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=opaque-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=\"quoted-opaque-ok\""
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac,theme=dark"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": null,
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.2"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        ""
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": null,
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "forbidden",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 403
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "forbidden",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 403
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": "",
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "provider_policy_changed",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 409
+     }
+    },
+    {
+     "glossary": [
+      [
+       "e19a724616e10d075c91088d327f452abf55bc9366f21c71dd82c59ab5c01505",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ]
+     ]
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 4,
+      "csrf_rejected": 2
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-BT-Token",
+     "synthetic-m4-token"
+    ],
+    [
+     "Cookie",
+     "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+    ],
+    [
+     "User-Agent",
+     "synthetic-browser/1"
+    ]
+   ],
+   "rules": [
+    {
+     "response": {
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "sig-ok"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": [
+       {}
+      ],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "opaque-ok"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "cwa_session",
+    "BT_CWA_AUTH_URL": "http://<authority>/ajax/emailstat",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=eyJ1c2VyIjoiOCJ9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=opaque-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac; remember_token=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=\"quoted-opaque-ok\""
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "other=x; session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "Cookie",
+       "theme=dark"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "theme=dark"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "path=/; session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.0.9"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       ""
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Beta",
+      "target": "Beta-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://evil.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Beta",
+      "target": "Beta-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "method": "OPTIONS",
+     "path": "/glossary"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Hello"
+     },
+     "method": "POST",
+     "path": "/translate"
+    },
+    {
+     "op": "glossary"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "cwa-session-authority-failures-and-cache",
+   "observations": [
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=c500"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=c302"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=c404"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=chtml"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cobj"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cbad"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cbig"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=clen"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cslow"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cdrip"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "authentication_unavailable",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 503
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=cflight"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "responses": [
+      {
+       "body": {
+        "entries": [],
+        "request_id": "<request-id>"
+       },
+       "headers": {},
+       "status": 200
+      },
+      {
+       "body": {
+        "entries": [],
+        "request_id": "<request-id>"
+       },
+       "headers": {},
+       "status": 200
+      },
+      {
+       "body": {
+        "error": "rate_limited",
+        "request_id": "<request-id>",
+        "retry_after": 10,
+        "retry_safe": true,
+        "scope": "auth_admission"
+       },
+       "headers": {
+        "Retry-After": "10"
+       },
+       "status": 429
+      }
+     ]
+    },
+    {
+     "outcomes": {
+      "auth_rate_limited": 1,
+      "auth_rejected": 4,
+      "auth_unavailable": 6
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-BT-Token",
+     "synthetic-m4-token"
+    ],
+    [
+     "Cookie",
+     "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+    ],
+    [
+     "User-Agent",
+     "synthetic-browser/1"
+    ]
+   ],
+   "rules": [
+    {
+     "response": {
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "sig-ok"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {},
+      "status": 500
+     },
+     "when": {
+      "contains": [
+       "c500"
+      ]
+     }
+    },
+    {
+     "response": {
+      "headers": {
+       "Location": "/login"
+      },
+      "json": {},
+      "status": 302
+     },
+     "when": {
+      "contains": [
+       "c302"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {},
+      "status": 404
+     },
+     "when": {
+      "contains": [
+       "c404"
+      ]
+     }
+    },
+    {
+     "response": {
+      "body": "[]",
+      "content_type": "text/html",
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "chtml"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "tasks": []
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cobj"
+      ]
+     }
+    },
+    {
+     "response": {
+      "body": "[{]",
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cbad"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": [
+       {
+        "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+       }
+      ],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cbig"
+      ]
+     }
+    },
+    {
+     "response": {
+      "headers": {
+       "Content-Length": "2x"
+      },
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "clen"
+      ]
+     }
+    },
+    {
+     "response": {
+      "delay": 1.2,
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cslow"
+      ]
+     }
+    },
+    {
+     "response": {
+      "drip": 0.1,
+      "json": [
+       {
+        "a": "b"
+       },
+       {
+        "c": "d"
+       }
+      ],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cdrip"
+      ]
+     }
+    },
+    {
+     "response": {
+      "delay": 0.3,
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "cflight"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "cwa_session",
+    "BT_CWA_AUTH_CACHE_TTL_SECONDS": "0.8",
+    "BT_CWA_AUTH_COOKIE_NAMES": "session,remember_token,sid",
+    "BT_CWA_AUTH_MAX_RESPONSE_BYTES": "64",
+    "BT_CWA_AUTH_TIMEOUT_SECONDS": "0.6",
+    "BT_CWA_AUTH_URL": "http://<authority>/ajax/emailstat",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=c500"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=c302"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=c404"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=chtml"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=cobj"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=cbad"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=cbig"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=clen"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=cslow"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "sid=cdrip"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "op": "sleep",
+     "seconds": 1.0
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "calls": [
+      {
+       "after": 0.0,
+       "headers": [
+        [
+         "Cookie",
+         "sid=cflight"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.1"
+      },
+      {
+       "after": 0.05,
+       "headers": [
+        [
+         "Cookie",
+         "sid=cflight"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.1"
+      },
+      {
+       "after": 0.1,
+       "headers": [
+        [
+         "Cookie",
+         "sid=cflight"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.1"
+      }
+     ],
+     "op": "parallel"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "cwa-session-proxy-binding",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "2001:db8::7"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 3
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-BT-Token",
+     "synthetic-m4-token"
+    ],
+    [
+     "Cookie",
+     "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+    ],
+    [
+     "User-Agent",
+     "synthetic-browser/1"
+    ],
+    [
+     "X-Forwarded-For",
+     "198.51.100.7"
+    ]
+   ],
+   "operator_source": "127.0.0.1",
+   "rules": [
+    {
+     "response": {
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "sig-ok"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "cwa_session",
+    "BT_CWA_AUTH_URL": "http://<authority>/ajax/emailstat",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+    "BT_TRUSTED_PROXIES": "127.0.0.1/32,10.0.0.0/8"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       "198.51.100.7"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       "198.51.100.7, 10.0.0.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       " 198.51.100.7"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       "198.51.100.7"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "X-Forwarded-For",
+       "2001:db8::7"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "reader-session-cwa-exchange-lifecycle",
+   "observations": [
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 2,
+       "reader_type": "cwa",
+       "reader_version": "4.0.6",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=2; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 2,
+       "reader_type": "cwa",
+       "reader_version": "4.0.6",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=2; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "remember_token=opaque-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 2,
+       "reader_type": "cwa",
+       "reader_version": "4.0.6",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=2; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "forbidden",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 403
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "bad_request",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 400
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "request_id": "<request-id>",
+       "status": "revoked"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Set-Cookie": "__Host-bt-session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "provider_policy_changed",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 409
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rejected": 7,
+      "csrf_rejected": 1
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "glossary": [
+      [
+       "fd9371d673ba815bb7fd6d39cdc248787cdc72c5d348bfe6613e799c908d62f3",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ]
+     ]
+    }
+   ],
+   "operator": null,
+   "operator_source": "127.0.0.1",
+   "rules": [
+    {
+     "response": {
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "sig-ok"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": [
+       {}
+      ],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "opaque-ok"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "reader_session",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+    "BT_READER_AUTH_URL": "http://<authority>/ajax/emailstat",
+    "BT_READER_CONNECTOR_ID": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "BT_READER_TYPE": "cwa",
+    "BT_READER_VERSION": "4.0.6",
+    "BT_SESSION_TTL_SECONDS": "2"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session",
+     "save": "one"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "other-browser"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>; extra=1"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Authorization",
+       "Bearer x"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOmZhbHNlfQ.sig-ok2.mac; __Host-bt-session=<one>; theme=dark"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session",
+     "save": "two"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<one>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<two>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "remember_token=opaque-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session",
+     "save": "three"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<three>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjkifQ.sig-bad.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Sec-Fetch-Site",
+       "cross-site"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "json": {
+      "x": 1
+     },
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Authorization",
+       "Bearer abc"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "theme=dark"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       "__Host-bt-session=<two>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "DELETE",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<two>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "method": "DELETE",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<three>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "source_lang": "English",
+      "target_lang": "Spanish",
+      "text": "Hello"
+     },
+     "method": "POST",
+     "path": "/translate"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<three>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "op": "outcomes"
+    },
+    {
+     "op": "sleep",
+     "seconds": 2.2
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<three>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "op": "glossary"
+    }
+   ]
+  },
+  {
+   "name": "reader-session-kavita-credentials",
+   "observations": [
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer jwt-ok"
+       ],
+       "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 300,
+       "reader_type": "kavita",
+       "reader_version": "0.9.1.4",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=300; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entry": {
+        "source": "Alpha",
+        "target": "Alpha-t"
+       },
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        ".AspNetCore.Cookies=chunks-2; .AspNetCore.CookiesC1=chunk-a; .AspNetCore.CookiesC2=chunk-b"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 300,
+       "reader_type": "kavita",
+       "reader_version": "0.9.1.4",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=300; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "entries": [
+        {
+         "source": "Alpha",
+         "target": "Alpha-t"
+        }
+       ],
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        ".AspNetCore.Cookies=oidc-ok"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "expires_in": 300,
+       "reader_type": "kavita",
+       "reader_version": "0.9.1.4",
+       "request_id": "<request-id>",
+       "status": "ok"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Cache-Control": "no-store",
+       "Pragma": "no-cache",
+       "Set-Cookie": "__Host-bt-session=<token>; Path=/; Max-Age=300; HttpOnly; SameSite=Strict; Secure",
+       "Vary": "Origin"
+      },
+      "status": 200
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer old-version"
+       ],
+       "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer zero-id"
+       ],
+       "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer bool-id"
+       ],
+       "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": [
+        "Bearer float-id"
+       ],
+       "cookie": null,
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/api/Account",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      }
+     ],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {
+       "Access-Control-Allow-Credentials": "true",
+       "Access-Control-Allow-Origin": "https://reader.example.test",
+       "Vary": "Origin"
+      },
+      "status": 401
+     }
+    },
+    {
+     "glossary": [
+      [
+       "a7f3365b1643abb6e61be12ad76046a01994c4596523b6e34d15c8bae0420577",
+       "ecda38a98aaa1787a2b08d74687b7f9414859819392c6888c50edebe60697a6b",
+       "alpha",
+       "Alpha-t"
+      ]
+     ]
+    },
+    {
+     "outcomes": {}
+    }
+   ],
+   "operator": null,
+   "operator_source": "127.0.0.1",
+   "rules": [
+    {
+     "response": {
+      "json": {
+       "id": 5,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "Bearer jwt-ok"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": 5,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "chunk-a",
+       "chunk-b"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": 5,
+       "kavitaVersion": "0.9.0.2"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "Bearer old-version"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": 0,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "Bearer zero-id"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": true,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "Bearer bool-id"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": 5.0,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "Bearer float-id"
+      ]
+     }
+    },
+    {
+     "response": {
+      "json": {
+       "id": 5,
+       "kavitaVersion": "0.9.1.4"
+      },
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "oidc-ok"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "reader_session",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+    "BT_READER_AUTH_URL": "http://<authority>/api/Account",
+    "BT_READER_CONNECTOR_ID": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "BT_READER_TYPE": "kavita",
+    "BT_READER_VERSION": "0.9.1.4"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer jwt-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Cookie",
+       "theme=dark"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session",
+     "save": "jwt"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<jwt>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Origin",
+       "https://reader.example.test"
+      ]
+     ],
+     "json": {
+      "book_id": "book-1",
+      "source": "Alpha",
+      "target": "Alpha-t"
+     },
+     "method": "POST",
+     "path": "/glossary",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.CookiesC2=chunk-b; .AspNetCore.Cookies=chunks-2; .AspNetCore.CookiesC1=chunk-a"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session",
+     "save": "oidc"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<oidc>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.Cookies=oidc-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer old-version"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer zero-id"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer bool-id"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer float-id"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer  two"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Basic jwt-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer "
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Authorization",
+       "Bearer jwt-ok"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.Cookies=oidc-ok"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.Cookies=chunks-2; .AspNetCore.CookiesC1=chunk-a"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.Cookies=chunks-17"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "headers": [
+      [
+       "Origin",
+       "https://reader.example.test"
+      ],
+      [
+       "Cookie",
+       ".AspNetCore.Cookies=oidc-ok; .AspNetCore.CookiesC1=x"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "method": "POST",
+     "path": "/session"
+    },
+    {
+     "op": "glossary"
+    },
+    {
+     "headers": [
+      [
+       "Cookie",
+       "__Host-bt-session=<jwt>"
+      ],
+      [
+       "User-Agent",
+       "synthetic-browser/1"
+      ]
+     ],
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "proxy-trust-admission-keys",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "rate_limited",
+       "request_id": "<request-id>",
+       "retry_after": 10,
+       "retry_safe": true,
+       "scope": "auth_admission"
+      },
+      "headers": {
+       "Retry-After": "10"
+      },
+      "status": 429
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "rate_limited",
+       "request_id": "<request-id>",
+       "retry_after": 10,
+       "retry_safe": true,
+       "scope": "auth_admission"
+      },
+      "headers": {
+       "Retry-After": "10"
+      },
+      "status": 429
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rate_limited": 2,
+      "auth_rejected": 8
+     }
+    }
+   ],
+   "settings": {
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "token",
+    "BT_AUTH_RATE_LIMIT_PER_MINUTE": "2",
+    "BT_TRUSTED_PROXIES": "127.0.0.1/32"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "203.0.113.9, 10.0.0.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "203.0.113.9, 10.0.0.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "203.0.113.9, 10.0.0.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "203.0.113.9, 10.0.0.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "203.0.113.9, 10.0.0.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.1.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.1.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.1.2"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       " "
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       ""
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  },
+  {
+   "name": "legacy-trust-proxy-any-peer",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "rate_limited",
+       "request_id": "<request-id>",
+       "retry_after": 10,
+       "retry_safe": true,
+       "scope": "auth_admission"
+      },
+      "headers": {
+       "Retry-After": "10"
+      },
+      "status": 429
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rate_limited": 1,
+      "auth_rejected": 3
+     }
+    }
+   ],
+   "settings": {
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "token",
+    "BT_AUTH_RATE_LIMIT_PER_MINUTE": "1",
+    "BT_TRUST_PROXY": "true"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.2.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.2.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "op": "outcomes",
+     "source": "127.0.0.10"
+    }
+   ]
+  },
+  {
+   "name": "trusted-proxy-host-alias",
+   "observations": [
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "unauthorized",
+       "request_id": "<request-id>"
+      },
+      "headers": {},
+      "status": 401
+     }
+    },
+    {
+     "authority": [],
+     "response": {
+      "body": {
+       "error": "rate_limited",
+       "request_id": "<request-id>",
+       "retry_after": 10,
+       "retry_safe": true,
+       "scope": "auth_admission"
+      },
+      "headers": {
+       "Retry-After": "10"
+      },
+      "status": 429
+     }
+    },
+    {
+     "outcomes": {
+      "auth_rate_limited": 1,
+      "auth_rejected": 3
+     }
+    }
+   ],
+   "settings": {
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MODE": "token",
+    "BT_AUTH_RATE_LIMIT_PER_MINUTE": "1",
+    "BT_TRUSTED_PROXY_HOST": "localhost",
+    "BT_TRUST_PROXY": "true"
+   },
+   "steps": [
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.3.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.3.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.1"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.4.0"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "headers": [
+      [
+       "X-BT-Token",
+       "wrong"
+      ],
+      [
+       "X-Forwarded-For",
+       "10.0.4.1"
+      ]
+     ],
+     "path": "/glossary?book_id=book-1",
+     "source": "127.0.0.2"
+    },
+    {
+     "op": "outcomes",
+     "source": "127.0.0.10"
+    }
+   ]
+  },
+  {
+   "name": "auth-inflight-admission",
+   "observations": [
+    {
+     "authority": [
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=slowa"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.1"
+       ]
+      },
+      {
+       "accept": [
+        "application/json"
+       ],
+       "authorization": null,
+       "cookie": [
+        "sid=slowb"
+       ],
+       "host": [
+        "127.0.0.1:47391"
+       ],
+       "other": [],
+       "path": "/ajax/emailstat",
+       "user-agent": [
+        "synthetic-browser/1"
+       ],
+       "x-forwarded-for": [
+        "127.0.0.2"
+       ]
+      }
+     ],
+     "responses": [
+      {
+       "body": {
+        "entries": [],
+        "request_id": "<request-id>"
+       },
+       "headers": {},
+       "status": 200
+      },
+      {
+       "body": {
+        "error": "rate_limited",
+        "request_id": "<request-id>",
+        "retry_after": 10,
+        "retry_safe": true,
+        "scope": "auth_admission"
+       },
+       "headers": {
+        "Retry-After": "10"
+       },
+       "status": 429
+      },
+      {
+       "body": {
+        "entries": [],
+        "request_id": "<request-id>"
+       },
+       "headers": {},
+       "status": 200
+      }
+     ]
+    },
+    {
+     "outcomes": {
+      "auth_rate_limited": 1
+     }
+    }
+   ],
+   "operator": [
+    [
+     "X-BT-Token",
+     "synthetic-m4-token"
+    ],
+    [
+     "Cookie",
+     "session=eyJfdXNlcl9pZCI6IjciLCJfZnJlc2giOnRydWV9.sig-ok.mac"
+    ],
+    [
+     "User-Agent",
+     "synthetic-browser/1"
+    ]
+   ],
+   "operator_source": "127.0.0.9",
+   "rules": [
+    {
+     "response": {
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "sig-ok"
+      ]
+     }
+    },
+    {
+     "response": {
+      "delay": 0.6,
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "slowa"
+      ]
+     }
+    },
+    {
+     "response": {
+      "delay": 0.6,
+      "json": [],
+      "status": 200
+     },
+     "when": {
+      "contains": [
+       "slowb"
+      ]
+     }
+    }
+   ],
+   "settings": {
+    "BT_ALLOWED_ORIGINS": "https://reader.example.test",
+    "BT_API_TOKEN": "synthetic-m4-token",
+    "BT_AUTH_MAX_INFLIGHT_PER_CLIENT": "1",
+    "BT_AUTH_MODE": "cwa_session",
+    "BT_CWA_AUTH_COOKIE_NAMES": "session,remember_token,sid",
+    "BT_CWA_AUTH_URL": "http://<authority>/ajax/emailstat",
+    "BT_PUBLIC_ORIGIN": "https://reader.example.test"
+   },
+   "steps": [
+    {
+     "calls": [
+      {
+       "headers": [
+        [
+         "Cookie",
+         "sid=slowa"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.1"
+      },
+      {
+       "after": 0.2,
+       "headers": [
+        [
+         "Cookie",
+         "sid=slowb"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.1"
+      },
+      {
+       "after": 0.2,
+       "headers": [
+        [
+         "Cookie",
+         "sid=slowb"
+        ],
+        [
+         "User-Agent",
+         "synthetic-browser/1"
+        ]
+       ],
+       "path": "/glossary?book_id=book-1",
+       "source": "127.0.0.2"
+      }
+     ],
+     "op": "parallel"
+    },
+    {
+     "op": "outcomes"
+    }
+   ]
+  }
+ ],
+ "scope": "shared loopback scripted-authority M4 scenarios; request IDs and issued session tokens validated then normalized"
+}

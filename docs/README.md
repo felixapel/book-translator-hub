@@ -36,6 +36,9 @@ requests, not in tracked Markdown.
 ## Maintain
 
 - [Development](maintainers/development.md) — local setup and validation.
+- [Rust runtime parity contract](maintainers/rust-runtime-parity.md) — Rust
+  candidate qualification evidence through the rehearsed engine switch;
+  stable promotion remains gated (ADR-026), Python is the supported default.
 - [Release](maintainers/release.md) — Gitea-authoritative release and Community
   Applications promotion procedure.
 

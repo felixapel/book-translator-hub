@@ -103,6 +103,52 @@ class ShellContractTests(unittest.TestCase):
         self.assertIn('chown 0:0 -- "$environment_snapshot"', source)
         self.assertIn('chmod 0600 -- "$environment_snapshot"', source)
 
+    def test_embedded_source_exporter_matches_dockerfile_btctl_stage(self):
+        # btctl embeds the source-exporter stage as printf lines because the
+        # stock-Unraid path cannot read Dockerfile.btctl from the host. The
+        # emitted text must match the Dockerfile.btctl stage trimmed
+        # line-by-line (blank lines and Dockerfile comments, which the
+        # printf form does not emit, are dropped; every remaining line must
+        # match exactly after stripping surrounding whitespace).
+        dockerfile_lines = (ROOT / "Dockerfile.btctl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        starts = [
+            index
+            for index, line in enumerate(dockerfile_lines)
+            if line.startswith("FROM ") and " AS source-exporter" in line
+        ]
+        self.assertEqual(len(starts), 1, "Dockerfile.btctl source-exporter stage")
+        start = starts[0]
+        ends = [
+            index
+            for index in range(start + 1, len(dockerfile_lines))
+            if dockerfile_lines[index].startswith("FROM ")
+        ]
+        self.assertTrue(ends, "source-exporter stage must end at the next FROM")
+        docker_lines = [
+            line.strip()
+            for line in dockerfile_lines[start:ends[0]]
+            if line.strip() and not line.strip().startswith("#")
+        ]
+
+        emitted = subprocess.run(
+            [
+                "/bin/bash",
+                "-c",
+                _dispatcher_functions("source_exporter_dockerfile")
+                + "\nsource_exporter_dockerfile\n",
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        emitted_lines = [
+            line.strip() for line in emitted.stdout.splitlines() if line.strip()
+        ]
+        self.assertEqual(docker_lines, emitted_lines)
+
     def test_python_without_git_selects_the_container_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             tools = Path(directory)

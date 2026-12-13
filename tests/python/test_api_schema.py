@@ -1,5 +1,8 @@
 """Boundary-schema tests that must reject invalid data before side effects."""
+import json
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -16,6 +19,22 @@ class APISchemaTests(unittest.TestCase):
 
     def tearDown(self):
         server._rate_limit_store.clear()
+
+    def test_shared_contract_rejects_malformed_values_before_provider_work(self):
+        cases = json.loads((Path(__file__).parents[1] / "api-contract.json").read_text())
+        with (tempfile.TemporaryDirectory() as work,
+              mock.patch.dict(os.environ, DB_PATH=str(Path(work) / "feedback.db")),
+              mock.patch.object(server, "RATE_LIMIT_MAX", len(cases) - 1),
+              mock.patch.object(server, "translate_text") as translate):
+            for path, body, expected in cases:
+                if body.get("text") == "<oversized>":
+                    body["text"] = "x" * 8001
+                with self.subTest(path=path, expected=expected):
+                    response = self.client.post(path, json=body)
+                    self.assertEqual(response.status_code, expected, response.get_json())
+                    if expected >= 400:
+                        self.assertIsInstance(response.get_json()["error"], str)
+            translate.assert_not_called()
 
     def test_unpaired_unicode_surrogate_never_reaches_provider(self):
         with mock.patch.object(server, "translate_text") as translate_text:

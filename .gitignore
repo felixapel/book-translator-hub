@@ -26,6 +26,10 @@ graphify-out/
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 
 # Private runtime keys (never commit)
 reader_session_key
@@ -37,6 +41,7 @@ backups/
 /data/
 
 # Secrets — never commit API keys or credentials.
+*.env
 .env
 .env.*
 !.env.example
@@ -60,3 +65,6 @@ Thumbs.db
 
 # Local Gitea API helper for Hermes-driven workflows; not part of the project.
 scripts/gitea_api*.py
+
+# Isolated Rust candidate build artifacts
+/rust-runtime/target/

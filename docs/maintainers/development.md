@@ -4,26 +4,52 @@ This guide details how to work on the `book-translator` codebase.
 
 ## Backend Development
 
-The backend is a Flask application running in python. 
+The maintained v2 runtime uses Flask on Python 3.11 and Gunicorn 27.
+Keep the hash-locked Python runtime patched throughout v2 maintenance and
+reassess interpreter support before each release. The v2.5.3 parity harness
+uses its own archived requirements, including Gunicorn 22.
+
+Run the loopback WSGI rehearsal with the current runtime lock installed.
+
+```bash
+python3 tests/integration/gunicorn_maintenance.py
+```
+
+It checks HTTP framing, forwarded scheme, streaming, graceful termination
+and replacement of a silent worker. The threaded server requires application
+deadlines for individual requests even when worker heartbeats are healthy.
 
 ### Local Setup
 
-1. Create a virtual environment:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-2. Install dependencies:
-   ```bash
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements.txt
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements-audit.txt
-   ```
-3. Run the development server:
-   ```bash
-   BT_AUTH_MODE=token BT_API_TOKEN=local-development-only python3 server.py
-   ```
+Use a fresh checkout with Git, Bash, GNU findutils, Python 3.11,
+`uv`, the Node version from `.node-version` and Chromium system libraries.
+Run the same local gates as the backend and frontend jobs with one command.
+
+```bash
+bash scripts/dev.sh
+```
+
+`bash scripts/dev.sh bootstrap` creates `.venv`, installs the three
+hash-locked Python dependency sets, runs `npm ci` and installs the pinned
+Chromium headless shell. Existing Node dependencies in this checkout are
+replaced by `npm ci`. Use `BTH_DEV_OFFLINE=1 bash scripts/dev.sh` with
+populated uv, npm and Playwright caches. Offline mode skips browser downloads.
+A missing cached browser fails the browser tests.
+
+`bash scripts/dev.sh verify` reuses the installed tools. It runs syntax
+checks, documentation, translation and hardening tests, the Gunicorn loopback
+test, quality checks, branch coverage, frontend checks and Chromium tests.
+For local changed-line coverage, set `BT_COVERAGE_BASE` to the exact base
+commit SHA. The full-suite floor is 80.5% and changed executable lines need
+80% coverage. CI also runs live dependency audits, secret scanning and
+independent Rust and container jobs. The local command does not start Docker.
+
+For individual backend commands activate the same environment.
+
+```bash
+source .venv/bin/activate
+BT_AUTH_MODE=token BT_API_TOKEN=local-development-only python3 server.py
+```
 
 ### Running Tests
 
@@ -35,7 +61,8 @@ file, so it needs no running server, no API key, and no network access:
 .venv/bin/python3 -m coverage erase
 .venv/bin/python3 -m coverage run --branch --source=. \
   --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .
-.venv/bin/python3 -m coverage report --precision=1 --show-missing --fail-under=60
+.venv/bin/python3 -m coverage report --precision=1 --show-missing --fail-under=80.5
+.venv/bin/python3 scripts/check_coverage.py
 ```
 
 Always also check syntax/compile before committing:
@@ -52,6 +79,8 @@ python3 -m unittest -v \
   tests.python.test_btctl tests.python.test_btctl_container \
   tests.python.test_btctl_compose tests.python.test_btctl_unraid \
   tests.python.test_btctl_auth tests.python.test_btctl_lifecycle \
+  tests.python.test_btctl_hub tests.python.test_btctl_engine \
+  tests.python.test_btctl_reconfigure \
   tests.python.test_docs_contract
 ```
 
@@ -123,6 +152,26 @@ binding.
 
 ## Frontend Development
 
+The synthetic reader matrix covers the page-turn and three-mode scenarios tracked
+in [Gitea #13](http://192.168.0.122:3010/felix/book-translator-hub/issues/13).
+Run `npm run test:e2e -- reader-matrix.spec.js` for both CWA and Kavita.
+The fixture uses two CSS scroll snap points. Chromium's PageDown and
+PageUp keys move the viewport in original, bilingual and translated mode.
+After each turn and mode change, the suite checks both paragraphs for
+the expected text, translation and feedback node counts, including the
+offscreen page. A second mode cycle checks cache reuse without another
+provider request. The suite also exercises one session renewal, offline
+chapter replacement with storage denied, and canceling or confirming a
+partial export. The storage test revokes access
+after authentication. Kavita still needs a working identity exchange.
+
+The [layout tests](../../tests/e2e/visibility.spec.js) count full scans on
+stable 250- and 1,000-paragraph fixtures. Timings are diagnostic only.
+The [accessibility tests](../../tests/e2e/accessibility.spec.js) measure rendered
+text contrast, focus, reduced motion and CSS zoom. These fixtures simulate host
+events. Stock reader navigation, browser-native zoom and assistive technology
+remain part of manual release qualification.
+
 The production frontend consists of `static/loader.js`,
 `static/translator.js`, and `static/translator.css`. `overlay/read.html` is a
 legacy CWA development fixture, not a production integration. CI reads the
@@ -154,21 +203,40 @@ uses a controlled immediate edge and real native exchange/translation routes
 for strong-session, navigation and fresh-session evidence. Install the same
 locked npm dependencies and Chromium before running it. Its test-only reader
 DOM is separate from physical stock-reader acceptance.
-The dedicated Gitea Docker host must have Chromium OS libraries provisioned;
+The disposable Gitea Docker VM must have Chromium OS libraries provisioned;
 without noninteractive sudo, its job downloads only the locked headless browser.
 The required browser launch fails if those libraries are missing. Containerized
 frontend jobs retain dependency installation; Docker jobs also install those
 dependencies when running as root or with existing noninteractive sudo.
 
+## Docker runner eligibility
+
+GitHub CI uses GitHub-hosted Linux. On Gitea, bind ordinary jobs to sandboxed
+`ubuntu-latest` workers without a Docker socket. Register `bt-pr-docker-ephemeral`
+for CI and `bt-tag-docker-ephemeral` for preflight-approved tags. Each worker
+gets one fresh VM and its own daemon, with no shared writable caches, host
+mounts, management credentials, cloud metadata or access to private services.
+Allow only the required forge, registry and dependency endpoints. Remove the VM
+and its disks outside the job after success, failure, cancellation or timeout.
+
+Labels do not authorize a workflow. Before enabling PRs, remove repository
+eligibility for every shared or privileged runner at all registration scopes.
+Enforce read-only repository tokens and no secrets at the forge even when a
+workflow requests more. Protect release-only workers from PR selection or
+keep them equally isolated. Test a disposable PR with an ineligible label,
+verify it never starts, then verify the approved label completes all smoke
+checks and a failed job leaves no reusable worker. Keep the Docker context
+required on protected branches. An unavailable worker must block the gate.
+
 ## Updating Dependency Locks
 
 `requirements/requirements.in` records runtime intent.
 `requirements/requirements.txt` is the reviewed production lock; every direct
-and transitive dependency is version-pinned and hashed. The auditor and lock
-compiler have independent locks in the same directory so CI does not resolve
+and transitive dependency is version-pinned and hashed. The auditor, quality tools and
+lock compiler have independent locks in the same directory so CI does not resolve
 mutable tooling at runtime.
 
-Regenerate all three locks with the currently approved compiler:
+Use the approved compiler to regenerate all four locks.
 
 ```bash
 python3.11 -m venv /tmp/cwa-lock-tools
@@ -209,3 +277,45 @@ the toolbar and observers are removed. Test native login and, for OIDC, perform
 the version-specific browser check before treating it as supported. Do not use
 private book text in evidence.
 
+
+## Secret scanning
+
+Run `sh scripts/scan-secrets.sh` in a full Linux amd64 checkout. Both forges
+fetch complete history for this gate. The script checks the scanner digest,
+requires a synthetic positive control and scans additions on all local refs,
+including first-parent merge diffs. Inline skip comments are ignored.
+Gitleaks counts commits with added text. Compare its total with the distinct
+commits with positive additions in
+`git log --all --full-history --diff-merges=first-parent --root --numstat`.
+Empty commits, deletions and binary-only changes have no text additions.
+
+Keep results redacted. Review the introducing diff privately. Only an exact
+commit, path, detector and line fingerprint of a verified false positive may
+be added to `.gitleaksignore`. Require independent review for changes to
+the scanner, exceptions and workflow. Treat any genuine credential as exposed
+and arrange revocation and replacement with its owner before remediation.
+
+### Feedback key compatibility
+
+Both engines store a scoped SHA-256 digest of each normalized feedback key.
+Database startup converts legacy keys under the migration transaction. A
+rollback writer can recreate a printable key and temporarily duplicate a vote.
+The next upgraded startup merges it by latest update time, preserving the
+earliest creation time. Migration does not scrub old backups, free pages or
+WAL files. Follow the normal retention policy for those artifacts.
+
+### Static checks and regression thresholds
+
+With the locked Python tools on PATH and Node dependencies installed, run
+`python3 scripts/check_quality.py`, `npm run lint` and `npm run typecheck`.
+Ruff checks Python errors, closure captures, broad exceptions and subprocess
+results. ShellCheck gates warnings and errors. The reviewed legacy baseline
+keys each finding by file, rule, source line and message. Remove entries when
+fixing old debt and review baseline changes independently. The JavaScript
+gate covers both reader scripts and test harnesses. Strict Pyright checks
+numeric configuration and feedback validation.
+
+Branch-aware coverage must reach 80.5% overall and meet the floors in
+`scripts/check_coverage.py`. Pull requests additionally require 80% of
+new executable Python lines. To reproduce the PR gate, supply the full
+base commit in `BT_COVERAGE_BASE` and keep both Git histories available.

@@ -1,0 +1,37 @@
+[package]
+name = "bth-candidate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+subtle.workspace = true
+ipnet.workspace = true
+url.workspace = true
+socket2.workspace = true
+rustix.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+time.workspace = true
+rusqlite.workspace = true
+getrandom.workspace = true
+zip.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+flate2.workspace = true
+# Already in Cargo.lock via idna_adapter (url); used directly for the
+# reference IDNA codecs' NFC/NFKC steps and Unicode property lookups.

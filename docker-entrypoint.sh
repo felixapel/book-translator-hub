@@ -240,23 +240,14 @@ configure_proxy() {
 # The combined role's nginx reaches the API on loopback; nothing else may.
 # Gunicorn must outlive the requests it serves: keep the worker timeout
 # above the request deadline so a wedged worker is only reaped after the
-# API has already failed the request itself. Only plain whole seconds
-# derive a value: POSIX shells read leading-zero integers as octal, so
-# zero-padded spellings (08, 090) fall back to the stock floor instead
-# of aborting on an arithmetic syntax error; the API still parses them
-# as decimal, and anything malformed fails closed by name at import.
-worker_timeout=120
-case "${BT_REQUEST_DEADLINE_SECONDS:-}" in
-    *[!0-9]*|0[0-9]*) ;;
-    ?*)
-        worker_timeout=$((BT_REQUEST_DEADLINE_SECONDS + 30))
-        [ "$worker_timeout" -ge 120 ] || worker_timeout=120
-        ;;
-esac
+# API has already failed the request itself. Let the runtime parse
+# numeric settings before the shell sees a whole decimal second count.
+worker_timeout=$(python -c 'from hub_runtime import entrypoint_worker_timeout; print(entrypoint_worker_timeout())')
 start_api() {
     gunicorn --bind "127.0.0.1:${PORT}" --workers 1 --threads 8 \
         --worker-tmp-dir /dev/shm \
-        --timeout "$worker_timeout" server:app
+        --timeout "$worker_timeout" \
+        --graceful-timeout "$((worker_timeout + 60))" server:app
 }
 
 start_proxy() {
@@ -273,7 +264,8 @@ case "$BT_ROLE" in
         echo "[entrypoint] API role on :${PORT}"
         exec gunicorn --bind "0.0.0.0:${PORT}" --workers 1 --threads 8 \
             --worker-tmp-dir /dev/shm \
-            --timeout "$worker_timeout" server:app
+            --timeout "$worker_timeout" \
+            --graceful-timeout "$((worker_timeout + 60))" server:app
         ;;
     proxy)
         validate_ports
@@ -298,7 +290,33 @@ API_PID=$!
 start_proxy &
 NGINX_PID=$!
 
+# One shared stop budget for both children (signalled together), above
+# the API child's own drain allowance; expiry is a logged forced kill.
+stop_budget=$((worker_timeout + 120))
+
+wait_bounded() {
+    while kill -0 "$1" 2>/dev/null && [ "$stop_budget" -gt 0 ]; do
+        sleep 1
+        stop_budget=$((stop_budget - 1))
+    done
+    if kill -0 "$1" 2>/dev/null; then
+        echo "[entrypoint] event=forced_kill name=$2 budget=$((worker_timeout + 120))" >&2
+        kill -KILL "$1" 2>/dev/null || true
+        while kill -0 "$1" 2>/dev/null && [ "$reap_budget" -gt 0 ]; do
+            sleep 1
+            reap_budget=$((reap_budget - 1))
+        done
+        if kill -0 "$1" 2>/dev/null; then
+            echo "[entrypoint] event=forced_kill_timeout name=$2" >&2
+            return 1
+        fi
+    fi
+    wait "$1" 2>/dev/null || true
+}
+
 stop_children() {
+    stop_budget=$((worker_timeout + 120))
+    reap_budget=10
     # gunicorn always gets SIGTERM: that is its graceful-drain signal.
     # nginx only drains on the deliberate stop ("$1" = drain); when a
     # child already died ("$1" = fast) there is nothing left to drain,
@@ -310,8 +328,8 @@ stop_children() {
         drain) kill -QUIT "$NGINX_PID" 2>/dev/null || true ;;
         *) kill -TERM "$NGINX_PID" 2>/dev/null || true ;;
     esac
-    wait "$API_PID" 2>/dev/null || true
-    wait "$NGINX_PID" 2>/dev/null || true
+    wait_bounded "$API_PID" api
+    wait_bounded "$NGINX_PID" nginx
 }
 
 shutdown() {

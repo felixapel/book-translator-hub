@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from btctl_core import ConfigError, DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
+from btctl_engine import EngineJournalStore
+from btctl_lifecycle import DeploymentDoctor
 from btctl_reconfigure import ProviderReconfigurer
 from btctl_unraid import InstallError, UnraidInstaller
 from btctl_unraid import _environment_text, _write_private
@@ -130,6 +132,42 @@ class ProviderReconfigureTests(unittest.TestCase):
         config = InstallConfig.from_mapping(new_values, self.identity)
         return config, DeploymentPlan.from_config(config)
 
+    def seed_engine_journal(self, config, state, status):
+        state_path = Path(config.state_dir) / "state.json"
+        state_sha256 = hashlib.sha256(state_path.read_bytes()).hexdigest()
+        EngineJournalStore.for_config(config).save(
+            {
+                "install_name": config.install_name,
+                "install_id": state.install_id,
+                "topology": "split",
+                "install_profile": config.install_profile,
+                "attempt": 1,
+                "status": status,
+                "phase": "prepared",
+                "prior": {
+                    "engine": "python",
+                    "version": state.version,
+                    "revision": state.revision,
+                    "image": state.image,
+                    "image_id": "sha256:" + "a" * 64,
+                    "state_sha256": state_sha256,
+                },
+                "target": {
+                    "engine": "rust",
+                    "version": config.identity.version,
+                    "revision": config.identity.sha,
+                    "image": config.image,
+                    "image_id": "",
+                    "state_sha256": "",
+                },
+                "artifacts": {
+                    "state.json": {"path": str(state_path), "sha256": state_sha256}
+                },
+                "snapshots": {},
+                "error": "",
+            }
+        )
+
     @staticmethod
     def seed_key_rotation_journal(reconfigurer, config, plan, old_state, status):
         (
@@ -216,6 +254,25 @@ class ProviderReconfigureTests(unittest.TestCase):
                 "api.env.reconfigure-new",
             ):
                 self.assertFalse((Path(config.state_dir) / filename).exists())
+
+    def test_reconfigure_without_ipv6_grant_leaves_doctor_artifacts_current(self):
+        # Optional provider keys absent from the desired environment must stay
+        # absent: install and doctor never write an empty BT_LOCAL_ALLOWED_IPV6.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = ReconfigureDocker()
+            old_values, _old_config, _old_plan, _state = self.installed(root, docker)
+            config, plan = self.new_config(old_values)
+
+            ProviderReconfigurer(docker).reconfigure(config, plan)
+
+            api_env = (Path(config.state_dir) / "api.env").read_text(encoding="utf-8")
+            self.assertNotIn("BT_LOCAL_ALLOWED_IPV6", api_env)
+            report = DeploymentDoctor(docker).run(config, plan)
+            artifacts = next(
+                check for check in report.checks if check["name"] == "artifacts"
+            )
+            self.assertEqual(artifacts["status"], "ok", report.to_dict())
 
     def test_credential_only_rotation_uses_private_state_not_public_fingerprint(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -646,6 +703,58 @@ class ProviderReconfigureTests(unittest.TestCase):
             )
             self.assertEqual((state_dir / "api.env").read_bytes(), old_environment)
             self.assertFalse((state_dir / "reconfigure.json").exists())
+
+    def test_preview_and_reconfigure_refused_while_engine_switch_recorded(self):
+        refusal = (
+            "reconfigure is refused while an engine switch is recorded; "
+            "run rollback-engine first"
+        )
+        for status in ("switching", "switched", "rolling-back"):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                docker = ReconfigureDocker()
+                old_values, _old_config, _old_plan, old_state = self.installed(root, docker)
+                config, plan = self.new_config(old_values)
+                self.seed_engine_journal(config, old_state, status)
+                active_before = (Path(config.state_dir) / "api.env").read_bytes()
+                calls_before = len(docker.calls)
+                reconfigurer = ProviderReconfigurer(docker)
+
+                with self.assertRaises(ConfigError) as raised:
+                    reconfigurer.preview(config, plan)
+                self.assertEqual(str(raised.exception), refusal)
+                with self.assertRaises(ConfigError) as raised:
+                    reconfigurer.reconfigure(config, plan)
+                self.assertEqual(str(raised.exception), refusal)
+
+                self.assertEqual(docker.calls[calls_before:], [])
+                self.assertEqual(
+                    (Path(config.state_dir) / "api.env").read_bytes(), active_before
+                )
+                self.assertFalse(
+                    (Path(config.state_dir) / "reconfigure.json").exists()
+                )
+
+    def test_preview_and_reconfigure_permitted_without_switch_or_after_rollback(self):
+        for status in (None, "rolled-back"):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                docker = ReconfigureDocker()
+                old_values, _old_config, _old_plan, old_state = self.installed(root, docker)
+                config, plan = self.rotated_key_config(old_values)
+                if status is not None:
+                    self.seed_engine_journal(config, old_state, status)
+                reconfigurer = ProviderReconfigurer(docker)
+
+                preview = reconfigurer.preview(config, plan)
+                self.assertEqual(preview["status"], "planned")
+
+                state = reconfigurer.reconfigure(config, plan)
+                self.assertEqual(state.install_id, old_state.install_id)
+                self.assertIn(
+                    "LLM_API_KEY=rotated-openai-secret",
+                    (Path(config.state_dir) / "api.env").read_text(encoding="utf-8"),
+                )
 
 
 if __name__ == "__main__":

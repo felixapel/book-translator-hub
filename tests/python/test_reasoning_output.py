@@ -101,12 +101,12 @@ class StreamReasoningTests(unittest.TestCase):
         result = self.run_stream(helpers.sse(
             "<thi", "nk>The user wants ", "Spanish.</th", "ink>\n\nLa casa", " es roja."
         ))
-        self.assertEqual(result, [("La casa", "local"), (" es roja.", "local")])
+        self.assertEqual(result, [("La casa", translator.cache_identity_for("local", "local-model")), (" es roja.", translator.cache_identity_for("local", "local-model"))])
 
     def test_text_without_reasoning_streams_unchanged(self):
         result = self.run_stream(helpers.sse("<", "b>La casa", " es roja."))
         self.assertEqual(
-            result, [("<b>La casa", "local"), (" es roja.", "local")]
+            result, [("<b>La casa", translator.cache_identity_for("local", "local-model")), (" es roja.", translator.cache_identity_for("local", "local-model"))]
         )
 
     def test_unclosed_reasoning_falls_back_before_any_output(self):
@@ -114,7 +114,7 @@ class StreamReasoningTests(unittest.TestCase):
             helpers.sse("<think>", "The user wants"),
             fallback_chunks=helpers.sse("La casa es roja."),
         )
-        self.assertEqual(result, [("La casa es roja.", "openai")])
+        self.assertEqual(result, [("La casa es roja.", translator.cache_identity_for("openai", "gpt-test"))])
 
     def test_unclosed_reasoning_without_fallback_is_unavailable(self):
         with self.assertRaises(translator.ProviderUnavailableError):
@@ -125,7 +125,7 @@ class StreamReasoningTests(unittest.TestCase):
             helpers.sse("<think>"),
             fallback_chunks=helpers.sse("La casa es roja."),
         )
-        self.assertEqual(result, [("La casa es roja.", "openai")])
+        self.assertEqual(result, [("La casa es roja.", translator.cache_identity_for("openai", "gpt-test"))])
 
     def test_literal_tag_in_the_source_streams_unchanged(self):
         result = self.run_stream(

@@ -9,6 +9,22 @@ if [[ ! "$SMOKE_PREFIX" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,48}$ ]]; then
     exit 64
 fi
 
+# FIXTURE_IMAGE hosts only Python fixtures and helpers (reader and provider
+# stubs, file-preparing one-shots); every role under test runs SMOKE_IMAGE.
+# ENGINE comes from the image label and selects the few engine-specific checks.
+FIXTURE_IMAGE="${FIXTURE_IMAGE:-$SMOKE_IMAGE}"
+ENGINE="$(docker image inspect "$SMOKE_IMAGE" \
+    --format '{{with .Config.Labels}}{{index . "io.book-translator.engine"}}{{end}}')"
+ENGINE="${ENGINE:-python}"
+case "$ENGINE" in
+    python|rust) ;;
+    *) echo "unsupported runtime engine label: $ENGINE" >&2; exit 64 ;;
+esac
+if [ "$ENGINE" = rust ] && [ "$FIXTURE_IMAGE" = "$SMOKE_IMAGE" ]; then
+    echo "FIXTURE_IMAGE must name a Python fixture image for the rust engine" >&2
+    exit 64
+fi
+
 APP_CONTAINER="${SMOKE_PREFIX}-app"
 CWA_CONTAINER="${SMOKE_PREFIX}-cwa"
 PROVIDER_CONTAINER="${SMOKE_PREFIX}-provider"
@@ -65,13 +81,13 @@ test -r "$FIXTURE_SOURCE"
 docker run -d --name "$CWA_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
     --mount "type=bind,src=${FIXTURE_SOURCE},dst=/fixture/test_cwa_strong_fixture.py,readonly" \
-    --entrypoint python "$SMOKE_IMAGE" \
+    --entrypoint python "$FIXTURE_IMAGE" \
     /fixture/test_cwa_strong_fixture.py >/dev/null
 
 # A deterministic local OpenAI-compatible provider keeps this smoke offline
 # from real LLMs while exercising the complete batch envelope.
 docker run -d --name "$PROVIDER_CONTAINER" --network "$SMOKE_NETWORK" \
-    --read-only --tmpfs /tmp --entrypoint python "$SMOKE_IMAGE" -c '
+    --read-only --tmpfs /tmp --entrypoint python "$FIXTURE_IMAGE" -c '
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -116,7 +132,7 @@ for endpoint in \
     ready=false
     for _ in $(seq 1 30); do
         if docker run --rm --network "$SMOKE_NETWORK" --entrypoint python \
-            "$SMOKE_IMAGE" -c \
+            "$FIXTURE_IMAGE" -c \
             "import socket; host, port = '${endpoint%%/*}'.split(':'); socket.create_connection((host, int(port)), 1).close()" \
             >/dev/null 2>&1; then
             ready=true
@@ -213,7 +229,7 @@ curl -sf "http://127.0.0.1:${APP_PORT}/bt-api/ping" | grep -q '"status":"ok"'
 # Peers on the container network reach the proxy, never the API behind it.
 docker run --rm --network "$SMOKE_NETWORK" \
     "${app_sandbox[@]}" \
-    --entrypoint python "$SMOKE_IMAGE" -c '
+    --entrypoint python "$FIXTURE_IMAGE" -c '
 import socket, sys
 host = sys.argv[1]
 socket.create_connection((host, 8080), 2).close()

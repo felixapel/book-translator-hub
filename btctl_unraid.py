@@ -16,8 +16,12 @@ from typing import Callable, Protocol
 from xml.sax.saxutils import escape
 
 from btctl_compose import (
+    _split_stop_seconds,
     ComposeInstaller,
+    InstallCommitPending,
     InstallError,
+    _publish_install,
+    _resume_split_install,
     _container_networks,
     _cleaned_attempt_matches,
     _completed_uninstall_for_reinstall,
@@ -40,6 +44,18 @@ from btctl_core import (
     DockerProbeBase,
     InstallAttemptStore,
     InstallConfig,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_VERSION_KEY,
+    LEGACY_LABEL_NAMESPACE,
+    LEGACY_LABEL_INSTALL_ID_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    LEGACY_LABEL_SOURCE_KEY,
+    LEGACY_LABEL_VERSION_KEY,
     OperationLock,
     StateStore,
     _fsync_directory,
@@ -52,6 +68,7 @@ TEMPLATE_ROOT = Path(__file__).parent / "deploy" / "unraid"
 
 @dataclass(frozen=True, slots=True)
 class ContainerSpec:
+    stop_seconds: int
     role: str
     name: str
     image: str
@@ -64,12 +81,16 @@ class ContainerSpec:
 
 
 class UnraidDocker(DockerProbeBase, Protocol):
-    def build_image(self, repository: Path, image: str, labels: dict[str, str]) -> None: ...
+    def build_image(
+        self, repository: Path, image: str, labels: dict[str, str],
+        *, dockerfile: str = "Dockerfile",
+    ) -> None: ...
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None: ...
     def create_network(self, name: str, labels: dict[str, str], *, internal: bool) -> None: ...
     def create_container(self, spec: ContainerSpec) -> None: ...
     def connect_network(self, network: str, container: str) -> None: ...
     def start_container(self, name: str) -> None: ...
+    def stop_container(self, name: str, timeout_seconds: int = 30) -> None: ...
     def remove_container(self, name: str) -> None: ...
     def remove_network(self, name: str) -> None: ...
 
@@ -297,6 +318,71 @@ class UnraidInstaller:
         )
         return previous_state
 
+    def _create_runtime(
+        self,
+        config: InstallConfig,
+        plan: DeploymentPlan,
+        install_id: str,
+        api_env: Path,
+        proxy_env: Path,
+        attempted_roles: list[tuple[str, str]],
+        *,
+        image_id: str = "",
+    ) -> None:
+        """Create and start the private network and both roles, API first."""
+        private_name = str(plan.resources["private_network"]["name"])
+        self.docker.create_network(
+            private_name,
+            _labels(config, "private-network", install_id),
+            internal=True,
+        )
+        api_name = str(plan.resources["api"]["name"])
+        attempted_roles.append(("api", api_name))
+        self.docker.create_container(
+            ContainerSpec(
+                stop_seconds=_split_stop_seconds(config),
+                role="api",
+                name=api_name,
+                image=image_id or config.image,
+                env_file=api_env,
+                labels=_unraid_labels(config, "api", install_id),
+                primary_network=private_name,
+                network_alias="translator-api",
+                data_dir=Path(config.data_dir),
+                publish_port=None,
+            )
+        )
+        api_external = (
+            config.reader_network
+            if config.uses_reader_session
+            else config.edge_network
+        )
+        self.docker.connect_network(api_external, api_name)
+        self.docker.start_container(api_name)
+        self.docker.wait_healthy([api_name], self.health_timeout_seconds)
+
+        proxy_name = str(plan.resources["proxy"]["name"])
+        attempted_roles.append(("proxy", proxy_name))
+        self.docker.create_container(
+            ContainerSpec(
+                stop_seconds=_split_stop_seconds(config),
+                role="proxy",
+                name=proxy_name,
+                image=image_id or config.image,
+                env_file=proxy_env,
+                labels=_unraid_labels(config, "proxy", install_id),
+                primary_network=private_name,
+                network_alias="translator-proxy",
+                data_dir=None,
+                publish_port=config.proxy_port,
+            )
+        )
+        self.docker.connect_network(config.reader_network, proxy_name)
+        if config.edge_network:
+            self.docker.connect_network(config.edge_network, proxy_name)
+        self.docker.start_container(proxy_name)
+        self.docker.wait_healthy([proxy_name], self.health_timeout_seconds)
+
     def install(
         self,
         config: InstallConfig,
@@ -317,6 +403,9 @@ class UnraidInstaller:
                     _allow_existing_data=_allow_existing_data,
                     _allow_rolled_back_state=_allow_rolled_back_state,
                 )
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is not None:
+            return recovered
         previous_state = self._preflight(
             config,
             plan,
@@ -344,20 +433,26 @@ class UnraidInstaller:
         session_key_preexisting = False
         try:
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
-                "io.cwa-translate.source": "local-checkout",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
+                LEGACY_LABEL_SOURCE_KEY: "local-checkout",
             }
             if config.reader_type != "cwa":
                 image_labels = {
                     key: value
                     for key, value in image_labels.items()
-                    if not key.startswith("io.cwa-translate.")
+                    if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             verifier = ComposeInstaller(self.docker)
             image_id = verifier._verify_image(
                 config, self.docker.inspect_image(config.image)
@@ -430,60 +525,13 @@ class UnraidInstaller:
         network_attempted = False
         attempted_roles: list[tuple[str, str]] = []
         copied_templates: list[Path] = []
-        state_committed = False
         try:
             attempt["status"] = "starting"
             attempt_store.save(attempt)
             network_attempted = True
-            self.docker.create_network(
-                private_name,
-                _labels(config, "private-network", install_id),
-                internal=True,
+            self._create_runtime(
+                config, plan, install_id, api_env, proxy_env, attempted_roles
             )
-            api_name = str(plan.resources["api"]["name"])
-            attempted_roles.append(("api", api_name))
-            self.docker.create_container(
-                ContainerSpec(
-                    role="api",
-                    name=api_name,
-                    image=config.image,
-                    env_file=api_env,
-                    labels=_unraid_labels(config, "api", install_id),
-                    primary_network=private_name,
-                    network_alias="translator-api",
-                    data_dir=Path(config.data_dir),
-                    publish_port=None,
-                )
-            )
-            api_external = (
-                config.reader_network
-                if config.uses_reader_session
-                else config.edge_network
-            )
-            self.docker.connect_network(api_external, api_name)
-            self.docker.start_container(api_name)
-            self.docker.wait_healthy([api_name], self.health_timeout_seconds)
-
-            proxy_name = str(plan.resources["proxy"]["name"])
-            attempted_roles.append(("proxy", proxy_name))
-            self.docker.create_container(
-                ContainerSpec(
-                    role="proxy",
-                    name=proxy_name,
-                    image=config.image,
-                    env_file=proxy_env,
-                    labels=_unraid_labels(config, "proxy", install_id),
-                    primary_network=private_name,
-                    network_alias="translator-proxy",
-                    data_dir=None,
-                    publish_port=config.proxy_port,
-                )
-            )
-            self.docker.connect_network(config.reader_network, proxy_name)
-            if config.edge_network:
-                self.docker.connect_network(config.edge_network, proxy_name)
-            self.docker.start_container(proxy_name)
-            self.docker.wait_healthy([proxy_name], self.health_timeout_seconds)
             _probe_runtime_dependencies(self.docker, config, plan)
 
             resources = copy.deepcopy(plan.resources)
@@ -509,19 +557,12 @@ class UnraidInstaller:
                 DeploymentState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = StateStore(state_dir)
-            if previous_state is not None:
-                state_store.archive(previous_state)
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                StateStore(state_dir), state, previous_state, attempt_store, config
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
             for target in reversed(copied_templates):
                 try:
@@ -544,6 +585,8 @@ class UnraidInstaller:
                         and container.get("Config", {}).get("Image") == config.image
                         and all(labels.get(key) == value for key, value in expected.items())
                     ):
+                        if container.get("State", {}).get("Status") == "running":
+                            self.docker.stop_container(name, _split_stop_seconds(config))
                         self.docker.remove_container(name)
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(
@@ -614,6 +657,11 @@ class UnraidAdopter:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.adopt(config, plan, _operation_locked=True)
+        if config.engine != "python":
+            raise InstallError(
+                "adoption supports only the Python runtime engine; "
+                "a Rust install is managed by install, doctor, and uninstall"
+            )
         if config.install_profile != "unraid":
             raise InstallError("Unraid adoption requires the unraid profile")
         self.docker.require_available()
@@ -636,24 +684,27 @@ class UnraidAdopter:
         }
         for role, container in containers.items():
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
-            neutral = "io.book-translator."
-            legacy = "io.cwa-translate." if config.reader_type == "cwa" else neutral
+            legacy_install_id_key = (
+                LEGACY_LABEL_INSTALL_ID_KEY
+                if config.reader_type == "cwa"
+                else LABEL_INSTALL_ID_KEY
+            )
             if (
                 not container
-                or labels.get(neutral + "managed-by") != "btctl"
-                or labels.get(neutral + "role") != role
-                or labels.get(neutral + "version") != config.identity.version
-                or labels.get(neutral + "revision") != config.identity.sha
-                or not labels.get(neutral + "install-id")
-                or labels.get(legacy + "install-id")
-                != labels.get(neutral + "install-id")
+                or labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_ROLE_KEY) != role
+                or labels.get(LABEL_VERSION_KEY) != config.identity.version
+                or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+                or not labels.get(LABEL_INSTALL_ID_KEY)
+                or labels.get(legacy_install_id_key)
+                != labels.get(LABEL_INSTALL_ID_KEY)
             ):
                 raise InstallError(f"{role} ownership labels are missing or incompatible")
         install_id = containers["api"]["Config"]["Labels"][
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ]
         if containers["proxy"]["Config"]["Labels"].get(
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ) != install_id:
             raise InstallError("split runtime install-id labels do not match")
         verifier = ComposeInstaller(self.docker)

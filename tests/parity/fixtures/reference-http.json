@@ -1,0 +1,889 @@
+{
+  "cleanup": {
+    "body": {
+      "days": 3650,
+      "deleted": 0
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "cold_batch": {
+    "body": {
+      "backends": [
+        "local",
+        "local"
+      ],
+      "cached": [
+        false,
+        false
+      ],
+      "cached_count": 0,
+      "error_codes": [
+        null,
+        null
+      ],
+      "fresh_count": 2,
+      "request_id": "<request-id>",
+      "retry_after_seconds": [
+        null,
+        null
+      ],
+      "total_elapsed_ms": "<nonnegative elapsed_ms>",
+      "translations": [
+        "Texto sintético 1.",
+        "Texto sintético 2."
+      ]
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "cold_local": {
+    "body": {
+      "backend": "local",
+      "cached": false,
+      "elapsed_ms": "<nonnegative elapsed_ms>",
+      "request_id": "<request-id>",
+      "translated": "Texto sintético."
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "cold_stream": {
+    "body": [
+      {
+        "data": {
+          "cached": false,
+          "delta": "Texto"
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "cached": false,
+          "delta": " sintético."
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "backend": "local",
+          "cached": false,
+          "elapsed_ms": "<nonnegative elapsed_ms>",
+          "request_id": "<request-id>",
+          "translated": "Texto sintético."
+        },
+        "event": "done"
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no"
+    },
+    "status": 200
+  },
+  "deep_health": {
+    "body": {
+      "backends": {
+        "local (primary)": {
+          "error": null,
+          "latency_ms": "<nonnegative latency_ms>",
+          "status": "ok"
+        }
+      },
+      "request_id": "<request-id>",
+      "service": "book-translator",
+      "status": "ok",
+      "version": "2.5.3"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "empty": {
+    "body": {
+      "cached": false,
+      "elapsed_ms": 0,
+      "request_id": "<request-id>",
+      "translated": ""
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "epub": {
+    "body": [
+      {
+        "compression": 0,
+        "content_utf8": "application/epub+zip",
+        "name": "mimetype"
+      },
+      {
+        "compression": 8,
+        "name": "META-INF/container.xml",
+        "xml": {
+          "attributes": {
+            "version": "1.0"
+          },
+          "children": [
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {
+                    "full-path": "OEBPS/content.opf",
+                    "media-type": "application/oebps-package+xml"
+                  },
+                  "children": [],
+                  "tag": "{urn:oasis:names:tc:opendocument:xmlns:container}rootfile",
+                  "tail": null,
+                  "text": null
+                }
+              ],
+              "tag": "{urn:oasis:names:tc:opendocument:xmlns:container}rootfiles",
+              "tail": null,
+              "text": null
+            }
+          ],
+          "tag": "{urn:oasis:names:tc:opendocument:xmlns:container}container",
+          "tail": null,
+          "text": null
+        }
+      },
+      {
+        "compression": 8,
+        "name": "OEBPS/content.opf",
+        "xml": {
+          "attributes": {
+            "unique-identifier": "bookid",
+            "version": "2.0"
+          },
+          "children": [
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://purl.org/dc/elements/1.1/}title",
+                  "tail": null,
+                  "text": "Synthetic café & chapter"
+                },
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://purl.org/dc/elements/1.1/}language",
+                  "tail": null,
+                  "text": "es"
+                },
+                {
+                  "attributes": {
+                    "id": "bookid"
+                  },
+                  "children": [],
+                  "tag": "{http://purl.org/dc/elements/1.1/}identifier",
+                  "tail": null,
+                  "text": "urn:uuid:00000000000040008000000000000000"
+                }
+              ],
+              "tag": "{http://www.idpf.org/2007/opf}metadata",
+              "tail": null,
+              "text": null
+            },
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {
+                    "href": "chapter.xhtml",
+                    "id": "chapter",
+                    "media-type": "application/xhtml+xml"
+                  },
+                  "children": [],
+                  "tag": "{http://www.idpf.org/2007/opf}item",
+                  "tail": null,
+                  "text": null
+                },
+                {
+                  "attributes": {
+                    "href": "toc.ncx",
+                    "id": "ncx",
+                    "media-type": "application/x-dtbncx+xml"
+                  },
+                  "children": [],
+                  "tag": "{http://www.idpf.org/2007/opf}item",
+                  "tail": null,
+                  "text": null
+                }
+              ],
+              "tag": "{http://www.idpf.org/2007/opf}manifest",
+              "tail": null,
+              "text": null
+            },
+            {
+              "attributes": {
+                "toc": "ncx"
+              },
+              "children": [
+                {
+                  "attributes": {
+                    "idref": "chapter"
+                  },
+                  "children": [],
+                  "tag": "{http://www.idpf.org/2007/opf}itemref",
+                  "tail": null,
+                  "text": null
+                }
+              ],
+              "tag": "{http://www.idpf.org/2007/opf}spine",
+              "tail": null,
+              "text": null
+            }
+          ],
+          "tag": "{http://www.idpf.org/2007/opf}package",
+          "tail": null,
+          "text": null
+        }
+      },
+      {
+        "compression": 8,
+        "name": "OEBPS/toc.ncx",
+        "xml": {
+          "attributes": {
+            "version": "2005-1"
+          },
+          "children": [
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {
+                    "content": "urn:uuid:00000000000040008000000000000000",
+                    "name": "dtb:uid"
+                  },
+                  "children": [],
+                  "tag": "{http://www.daisy.org/z3986/2005/ncx/}meta",
+                  "tail": null,
+                  "text": null
+                }
+              ],
+              "tag": "{http://www.daisy.org/z3986/2005/ncx/}head",
+              "tail": null,
+              "text": null
+            },
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://www.daisy.org/z3986/2005/ncx/}text",
+                  "tail": null,
+                  "text": "Synthetic café & chapter"
+                }
+              ],
+              "tag": "{http://www.daisy.org/z3986/2005/ncx/}docTitle",
+              "tail": null,
+              "text": null
+            },
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {
+                    "id": "chapter",
+                    "playOrder": "1"
+                  },
+                  "children": [
+                    {
+                      "attributes": {},
+                      "children": [
+                        {
+                          "attributes": {},
+                          "children": [],
+                          "tag": "{http://www.daisy.org/z3986/2005/ncx/}text",
+                          "tail": null,
+                          "text": "Synthetic café & chapter"
+                        }
+                      ],
+                      "tag": "{http://www.daisy.org/z3986/2005/ncx/}navLabel",
+                      "tail": null,
+                      "text": null
+                    },
+                    {
+                      "attributes": {
+                        "src": "chapter.xhtml"
+                      },
+                      "children": [],
+                      "tag": "{http://www.daisy.org/z3986/2005/ncx/}content",
+                      "tail": null,
+                      "text": null
+                    }
+                  ],
+                  "tag": "{http://www.daisy.org/z3986/2005/ncx/}navPoint",
+                  "tail": null,
+                  "text": null
+                }
+              ],
+              "tag": "{http://www.daisy.org/z3986/2005/ncx/}navMap",
+              "tail": null,
+              "text": null
+            }
+          ],
+          "tag": "{http://www.daisy.org/z3986/2005/ncx/}ncx",
+          "tail": null,
+          "text": null
+        }
+      },
+      {
+        "compression": 8,
+        "name": "OEBPS/chapter.xhtml",
+        "xml": {
+          "attributes": {
+            "lang": "es",
+            "{http://www.w3.org/XML/1998/namespace}lang": "es"
+          },
+          "children": [
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://www.w3.org/1999/xhtml}title",
+                  "tail": null,
+                  "text": "Synthetic café & chapter"
+                }
+              ],
+              "tag": "{http://www.w3.org/1999/xhtml}head",
+              "tail": null,
+              "text": null
+            },
+            {
+              "attributes": {},
+              "children": [
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://www.w3.org/1999/xhtml}h1",
+                  "tail": null,
+                  "text": "Synthetic café & chapter"
+                },
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://www.w3.org/1999/xhtml}p",
+                  "tail": null,
+                  "text": "Primero & <segundo>."
+                },
+                {
+                  "attributes": {},
+                  "children": [],
+                  "tag": "{http://www.w3.org/1999/xhtml}p",
+                  "tail": null,
+                  "text": "Después 🌱."
+                }
+              ],
+              "tag": "{http://www.w3.org/1999/xhtml}body",
+              "tail": null,
+              "text": null
+            }
+          ],
+          "tag": "{http://www.w3.org/1999/xhtml}html",
+          "tail": null,
+          "text": null
+        }
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Disposition": "attachment; filename=\"synthetic_caf____chapter.epub\"",
+      "Content-Type": "application/epub+zip"
+    },
+    "status": 200
+  },
+  "feedback_put": {
+    "body": {
+      "feedback": {
+        "para_key": "fixture-paragraph",
+        "rating": 1
+      },
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "feedback_summary": {
+    "body": {
+      "request_id": "<request-id>",
+      "summary": {
+        "down": 0,
+        "score": 1,
+        "total": 1,
+        "up": 1
+      }
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "glossary_after_delete": {
+    "body": {
+      "entries": [],
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "glossary_delete": {
+    "body": {
+      "deleted": true,
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "glossary_list": {
+    "body": {
+      "entries": [
+        {
+          "source": "Straße",
+          "target": "calle"
+        }
+      ],
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "glossary_put": {
+    "body": {
+      "entry": {
+        "source": "Straße",
+        "target": "calle"
+      },
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "health": {
+    "body": {
+      "request_id": "<request-id>",
+      "service": "book-translator",
+      "status": "ok",
+      "version": "2.5.3"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "initial_metrics": {
+    "body": {
+      "average_latency_ms": 0,
+      "batch_group_size_buckets": {
+        "2_4": 0,
+        "5_8": 0,
+        "9_10": 0,
+        "over_10": 0,
+        "single": 0
+      },
+      "batch_group_source_token_buckets": {
+        "over_600": 0,
+        "up_to_128": 0,
+        "up_to_256": 0,
+        "up_to_450": 0,
+        "up_to_600": 0
+      },
+      "batch_groups_total": 0,
+      "batch_paragraphs_total": 0,
+      "batch_partial_failure_segments": 0,
+      "cache_hit_rate_pct": 0,
+      "cache_hits": 0,
+      "cache_misses": 0,
+      "errors": 0,
+      "http_responses": {
+        "2xx": 5,
+        "3xx": 0,
+        "4xx": 0,
+        "5xx": 0
+      },
+      "http_responses_total": 5,
+      "outcomes": {
+        "api_rate_limited": 0,
+        "auth_rate_limited": 0,
+        "auth_rejected": 0,
+        "auth_unavailable": 0,
+        "batch_partial_failure_requests": 0,
+        "csrf_rejected": 0,
+        "internal_error": 0,
+        "invalid_provider_response": 0,
+        "provider_unavailable": 0,
+        "translation_failed": 0,
+        "work_budget_exhausted": 0
+      },
+      "provider_calls": {
+        "attempts": 1,
+        "failures": 0,
+        "rate_limited": 0,
+        "successes": 1
+      },
+      "segment_recovery": {
+        "envelope_retry_groups": 0,
+        "envelope_retry_recovered_groups": 0,
+        "paragraph_fallback_failed_segments": 0,
+        "paragraph_fallback_groups": 0,
+        "paragraph_fallback_recovered_segments": 0
+      },
+      "singleflight": {
+        "active_entries": 0,
+        "capacity_rejections": 0,
+        "followers_waiting": 0,
+        "leaders": 0,
+        "retained_entries": 0,
+        "shared_results": 0,
+        "wait_timeouts": 0
+      },
+      "total_requests": 0,
+      "translation_latency_ms_buckets": {
+        "over_5000": 0,
+        "up_to_1000": 0,
+        "up_to_250": 0,
+        "up_to_2500": 0,
+        "up_to_500": 0,
+        "up_to_5000": 0
+      },
+      "work_budget_reasons": {
+        "attempts": 0,
+        "cancelled": 0,
+        "deadline": 0,
+        "input_bytes": 0,
+        "output_tokens": 0,
+        "queue": 0,
+        "unknown": 0
+      }
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "missing_text": {
+    "body": {
+      "error": "Missing or invalid 'text' field"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 400
+  },
+  "ping": {
+    "body": {
+      "status": "ok"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "policy": {
+    "body": {
+      "fallback": null,
+      "generation": "<generation>",
+      "primary": "local"
+    },
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "preflight": {
+    "body": "",
+    "headers": {
+      "Access-Control-Allow-Headers": "Content-Type, X-BT-Token",
+      "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+      "Access-Control-Allow-Origin": "https://reader.example.test",
+      "Access-Control-Expose-Headers": "X-Request-ID, Retry-After",
+      "Allow": [
+        "OPTIONS",
+        "POST"
+      ],
+      "Content-Type": "text/html; charset=utf-8",
+      "Vary": "Origin"
+    },
+    "status": 200
+  },
+  "provider_calls": [
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 1,
+      "stream": false
+    },
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 1,
+      "stream": false
+    },
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 1,
+      "stream": true
+    },
+    {
+      "model": "synthetic-fixture",
+      "segment_count": 2,
+      "stream": false
+    }
+  ],
+  "ready": {
+    "body": {
+      "request_id": "<request-id>",
+      "service": "book-translator",
+      "status": "ok",
+      "version": "2.5.3"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "same_language": {
+    "body": {
+      "cached": false,
+      "elapsed_ms": 0,
+      "request_id": "<request-id>",
+      "skipped": "source==target",
+      "translated": "Café 🌱"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "same_language_batch": {
+    "body": {
+      "backends": [
+        "skipped",
+        "skipped"
+      ],
+      "cached": [
+        false,
+        false
+      ],
+      "cached_count": 0,
+      "error_codes": [
+        null,
+        null
+      ],
+      "fresh_count": 0,
+      "request_id": "<request-id>",
+      "retry_after_seconds": [
+        null,
+        null
+      ],
+      "skipped": "source==target",
+      "total_elapsed_ms": 0,
+      "translations": [
+        "First",
+        "Second"
+      ]
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "same_language_stream": {
+    "body": [
+      {
+        "data": {
+          "cached": false,
+          "delta": "Café 🌱"
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "cached": false,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "skipped": "source==target",
+          "translated": "Café 🌱"
+        },
+        "event": "done"
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no"
+    },
+    "status": 200
+  },
+  "session_delete_in_token_mode": {
+    "body": {
+      "error": "not_found",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 404
+  },
+  "session_in_token_mode": {
+    "body": {
+      "error": "not_found",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 404
+  },
+  "stats": {
+    "body": {
+      "db_size_mb": "<nonnegative db_size_mb>",
+      "language_pairs": {
+        "English→Spanish": 4
+      },
+      "legacy_tables_preserved": 0,
+      "max_entries": 100000,
+      "schema_version": 2,
+      "total_entries": 4,
+      "total_hits": 4,
+      "ttl_days": 90
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "storage": {
+    "feedback_rows": 1,
+    "glossary_rows": 0,
+    "integrity": "ok",
+    "schema_version": 2,
+    "translation_rows": 4
+  },
+  "unauthenticated": {
+    "body": {
+      "error": "unauthorized",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 401
+  },
+  "unknown_route": {
+    "body": {
+      "error": "not_found",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 404
+  },
+  "warm_batch": {
+    "body": {
+      "backends": [
+        "cache",
+        "cache"
+      ],
+      "cached": [
+        true,
+        true
+      ],
+      "cached_count": 2,
+      "error_codes": [
+        null,
+        null
+      ],
+      "fresh_count": 0,
+      "request_id": "<request-id>",
+      "retry_after_seconds": [
+        null,
+        null
+      ],
+      "total_elapsed_ms": "<nonnegative elapsed_ms>",
+      "translations": [
+        "Texto sintético 1.",
+        "Texto sintético 2."
+      ]
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "warm_local": {
+    "body": {
+      "cached": true,
+      "elapsed_ms": 0,
+      "request_id": "<request-id>",
+      "translated": "Texto sintético."
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  },
+  "warm_stream": {
+    "body": [
+      {
+        "data": {
+          "cached": true,
+          "delta": "Texto sintético."
+        },
+        "event": null
+      },
+      {
+        "data": {
+          "cached": true,
+          "elapsed_ms": 0,
+          "request_id": "<request-id>",
+          "translated": "Texto sintético."
+        },
+        "event": "done"
+      }
+    ],
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no"
+    },
+    "status": 200
+  },
+  "wrong_method": {
+    "body": {
+      "error": "method_not_allowed",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 405
+  }
+}

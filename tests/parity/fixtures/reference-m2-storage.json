@@ -1,0 +1,1909 @@
+{
+  "backup_matches": true,
+  "layouts": [
+    {
+      "accepted": true,
+      "after": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "source_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": [
+              [
+                "legacy-key",
+                "Synthetic old source",
+                "English",
+                "Spanish",
+                "Texto anterior",
+                "legacy",
+                "2026-01-01T00:00:00+00:00",
+                1
+              ]
+            ]
+          },
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "idx_cache_v2_accessed": {
+                "columns": [
+                  "last_accessed_at",
+                  "created_at"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "idx_cache_v2_created": {
+                "columns": [
+                  "created_at"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "idx_cache_v2_langs": {
+                "columns": [
+                  "tenant_hash",
+                  "source_lang",
+                  "target_lang"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 2
+      },
+      "before": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "source_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": [
+              [
+                "legacy-key",
+                "Synthetic old source",
+                "English",
+                "Spanish",
+                "Texto anterior",
+                "legacy",
+                "2026-01-01T00:00:00+00:00",
+                1
+              ]
+            ]
+          }
+        },
+        "user_version": 0
+      },
+      "diagnostic": null,
+      "id": "v1"
+    },
+    {
+      "accepted": true,
+      "after": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "source_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": [
+              [
+                "legacy-key",
+                "Synthetic old source",
+                "English",
+                "Spanish",
+                "Texto anterior",
+                "legacy",
+                "2026-01-01T00:00:00+00:00",
+                1
+              ]
+            ]
+          },
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "idx_cache_v2_accessed": {
+                "columns": [
+                  "last_accessed_at",
+                  "created_at"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "idx_cache_v2_created": {
+                "columns": [
+                  "created_at"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "idx_cache_v2_langs": {
+                "columns": [
+                  "tenant_hash",
+                  "source_lang",
+                  "target_lang"
+                ],
+                "origin": "c",
+                "partial": false,
+                "unique": false
+              },
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 2
+      },
+      "before": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          },
+          "translations_v1": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "source_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_v1_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": [
+              [
+                "legacy-key",
+                "Synthetic old source",
+                "English",
+                "Spanish",
+                "Texto anterior",
+                "legacy",
+                "2026-01-01T00:00:00+00:00",
+                1
+              ]
+            ]
+          }
+        },
+        "user_version": 0
+      },
+      "diagnostic": null,
+      "id": "draft"
+    },
+    {
+      "accepted": false,
+      "after": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          },
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 0
+      },
+      "before": {
+        "integrity": "ok",
+        "tables": {
+          "translations": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          },
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ],
+              [
+                1,
+                "tenant_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                2,
+                "book_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                3,
+                "chapter_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                4,
+                "context_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                5,
+                "source_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                6,
+                "target_lang",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                7,
+                "translated_text",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                8,
+                "provider",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                9,
+                "model",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                10,
+                "prompt_hash",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                11,
+                "protocol_version",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                12,
+                "created_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                13,
+                "last_accessed_at",
+                "TEXT",
+                1,
+                null,
+                0
+              ],
+              [
+                14,
+                "hit_count",
+                "INTEGER",
+                1,
+                "0",
+                0
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 0
+      },
+      "diagnostic": "ambiguous duplicate v2 cache tables",
+      "id": "ambiguous-v2"
+    },
+    {
+      "accepted": false,
+      "after": {
+        "integrity": "ok",
+        "tables": {
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 0
+      },
+      "before": {
+        "integrity": "ok",
+        "tables": {
+          "translations_v2": {
+            "columns": [
+              [
+                0,
+                "cache_key",
+                "TEXT",
+                0,
+                null,
+                1
+              ]
+            ],
+            "indices": {
+              "sqlite_autoindex_translations_v2_1": {
+                "columns": [
+                  "cache_key"
+                ],
+                "origin": "pk",
+                "partial": false,
+                "unique": true
+              }
+            },
+            "rows": []
+          }
+        },
+        "user_version": 0
+      },
+      "diagnostic": "translations_v2 does not contain the expected v2 schema",
+      "id": "invalid-v2"
+    }
+  ],
+  "metadata": {
+    "feedback": {
+      "down": 1,
+      "score": 0,
+      "total": 2,
+      "up": 1
+    },
+    "glossary": [
+      {
+        "source": "Café",
+        "target": "café"
+      },
+      {
+        "source": "STRASSE",
+        "target": "avenida"
+      }
+    ],
+    "other_feedback": {
+      "down": 0,
+      "score": 0,
+      "total": 0,
+      "up": 0
+    },
+    "other_glossary": [
+      {
+        "source": "Straße",
+        "target": "otro"
+      }
+    ]
+  },
+  "reads": [
+    "Texto uno",
+    "Texto uno",
+    null
+  ],
+  "scope": {
+    "book_id": "fixture-book",
+    "chapter_id": "fixture-chapter",
+    "context_hash": "fixture-context",
+    "model": "fixture-model",
+    "prompt_hash": "fixture-prompt",
+    "protocol_version": "cwa-translate-single/v1",
+    "provider": "local",
+    "tenant": "fixture-tenant-one"
+  },
+  "snapshot": {
+    "integrity": "ok",
+    "tables": {
+      "feedback_v1": {
+        "columns": [
+          [
+            0,
+            "tenant_hash",
+            "TEXT",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "book_hash",
+            "TEXT",
+            1,
+            null,
+            2
+          ],
+          [
+            2,
+            "para_key",
+            "TEXT",
+            1,
+            null,
+            3
+          ],
+          [
+            3,
+            "rating",
+            "INTEGER",
+            1,
+            null,
+            0
+          ],
+          [
+            4,
+            "created_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            5,
+            "updated_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ]
+        ],
+        "indices": {
+          "sqlite_autoindex_feedback_v1_1": {
+            "columns": [
+              "tenant_hash",
+              "book_hash",
+              "para_key"
+            ],
+            "origin": "pk",
+            "partial": false,
+            "unique": true
+          }
+        },
+        "rows": [
+          [
+            "a1fd5f97ebd4b83bc5f7c5222575dffd60d71b88dfc2ab9fbef80bf2b60e5529",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "para-one",
+            -1,
+            "2026-01-02T03:04:06.000001+00:00",
+            "2026-01-02T03:04:07.000001+00:00"
+          ],
+          [
+            "a1fd5f97ebd4b83bc5f7c5222575dffd60d71b88dfc2ab9fbef80bf2b60e5529",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "para-two",
+            1,
+            "2026-01-02T03:04:07.000001+00:00",
+            "2026-01-02T03:04:07.000001+00:00"
+          ]
+        ]
+      },
+      "glossary_v1": {
+        "columns": [
+          [
+            0,
+            "tenant_hash",
+            "TEXT",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "book_hash",
+            "TEXT",
+            1,
+            null,
+            2
+          ],
+          [
+            2,
+            "source_norm",
+            "TEXT",
+            1,
+            null,
+            3
+          ],
+          [
+            3,
+            "source_text",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            4,
+            "target_text",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            5,
+            "created_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            6,
+            "updated_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ]
+        ],
+        "indices": {
+          "sqlite_autoindex_glossary_v1_1": {
+            "columns": [
+              "tenant_hash",
+              "book_hash",
+              "source_norm"
+            ],
+            "origin": "pk",
+            "partial": false,
+            "unique": true
+          }
+        },
+        "rows": [
+          [
+            "a1fd5f97ebd4b83bc5f7c5222575dffd60d71b88dfc2ab9fbef80bf2b60e5529",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "café",
+            "Café",
+            "café",
+            "2026-01-02T03:04:07.000001+00:00",
+            "2026-01-02T03:04:07.000001+00:00"
+          ],
+          [
+            "a1fd5f97ebd4b83bc5f7c5222575dffd60d71b88dfc2ab9fbef80bf2b60e5529",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "strasse",
+            "STRASSE",
+            "avenida",
+            "2026-01-02T03:04:06.000001+00:00",
+            "2026-01-02T03:04:07.000001+00:00"
+          ],
+          [
+            "c30c80948a4c817994e951461b6b7f888b972a38ba8ce59a7239da645136af7b",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "strasse",
+            "Straße",
+            "otro",
+            "2026-01-02T03:04:06.000001+00:00",
+            "2026-01-02T03:04:06.000001+00:00"
+          ]
+        ]
+      },
+      "translations_v2": {
+        "columns": [
+          [
+            0,
+            "cache_key",
+            "TEXT",
+            0,
+            null,
+            1
+          ],
+          [
+            1,
+            "tenant_hash",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            2,
+            "book_hash",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            3,
+            "chapter_hash",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            4,
+            "context_hash",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            5,
+            "source_lang",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            6,
+            "target_lang",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            7,
+            "translated_text",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            8,
+            "provider",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            9,
+            "model",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            10,
+            "prompt_hash",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            11,
+            "protocol_version",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            12,
+            "created_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            13,
+            "last_accessed_at",
+            "TEXT",
+            1,
+            null,
+            0
+          ],
+          [
+            14,
+            "hit_count",
+            "INTEGER",
+            1,
+            "0",
+            0
+          ]
+        ],
+        "indices": {
+          "idx_cache_v2_accessed": {
+            "columns": [
+              "last_accessed_at",
+              "created_at"
+            ],
+            "origin": "c",
+            "partial": false,
+            "unique": false
+          },
+          "idx_cache_v2_created": {
+            "columns": [
+              "created_at"
+            ],
+            "origin": "c",
+            "partial": false,
+            "unique": false
+          },
+          "idx_cache_v2_langs": {
+            "columns": [
+              "tenant_hash",
+              "source_lang",
+              "target_lang"
+            ],
+            "origin": "c",
+            "partial": false,
+            "unique": false
+          },
+          "sqlite_autoindex_translations_v2_1": {
+            "columns": [
+              "cache_key"
+            ],
+            "origin": "pk",
+            "partial": false,
+            "unique": true
+          }
+        },
+        "rows": [
+          [
+            "2f3d222fb2162e7c6c3806de8ac14dfc2ae56c4f8d1bd07fcf29935f341ef4f6",
+            "c30c80948a4c817994e951461b6b7f888b972a38ba8ce59a7239da645136af7b",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "4d65b916507515beab60e34b975207b086b229f5493fe74d3a82c002939d47c0",
+            "2e66c62a31398f39d416a25081bff218c22df185c1bf8bbeb6948dbd48cfaa6c",
+            "English",
+            "Spanish",
+            "Texto dos",
+            "local",
+            "fixture-model",
+            "fixture-prompt",
+            "cwa-translate-single/v1",
+            "2026-01-02T03:04:05+00:00",
+            "2026-01-02T03:04:05+00:00",
+            0
+          ],
+          [
+            "b79260701f789a722801331748190dfd38900ac02059ea936ab33c0b03f51331",
+            "a1fd5f97ebd4b83bc5f7c5222575dffd60d71b88dfc2ab9fbef80bf2b60e5529",
+            "496ab88511e2c956a3d171d81e0248d7928d895b0015ab74c94fb846def3900d",
+            "4d65b916507515beab60e34b975207b086b229f5493fe74d3a82c002939d47c0",
+            "2e66c62a31398f39d416a25081bff218c22df185c1bf8bbeb6948dbd48cfaa6c",
+            "English",
+            "Spanish",
+            "Texto uno",
+            "local",
+            "fixture-model",
+            "fixture-prompt",
+            "cwa-translate-single/v1",
+            "2026-01-02T03:04:05+00:00",
+            "2026-01-02T03:04:06.000001+00:00",
+            2
+          ]
+        ]
+      }
+    },
+    "user_version": 2
+  }
+}

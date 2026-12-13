@@ -1,8 +1,8 @@
 """Security contracts for the built image and recommended topology."""
 import os
-import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -117,6 +117,64 @@ class ContainerContractTests(unittest.TestCase):
         self.assertIn('ENTRYPOINT ["python3", "/opt/btctl/btctl.py"]', dockerfile)
         self.assertNotIn("USER appuser", dockerfile)
         self.assertNotIn("docker-entrypoint.sh", dockerfile)
+
+    def test_operator_image_copies_every_local_module_it_imports(self):
+        import ast
+
+        dockerfile = (ROOT / "Dockerfile.btctl").read_text()
+        destinations = {}
+        for line in dockerfile.splitlines():
+            if line.startswith("COPY ") and "--from" not in line:
+                *sources, destination = line.split()[1:]
+                for source in sources:
+                    destinations[source] = destination
+
+        def candidates(path, node, name):
+            """Files an import may load: absolute from the root, relative to
+            the importing package, or a bare sibling when run as a script."""
+            here = path.parent
+            if isinstance(node, ast.ImportFrom) and node.level:
+                base = here
+                for _ in range(node.level - 1):
+                    base = base.parent
+                yield base / (name.replace(".", "/") + ".py")
+                return
+            yield ROOT / (name.replace(".", "/") + ".py")
+            yield here / (name.replace(".", "/") + ".py")
+
+        def local_modules(path):
+            found = set()
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    module = node.module or ""
+                    names = [module] if module else []
+                    names += [f"{module}.{alias.name}" if module else alias.name
+                              for alias in node.names]
+                for name in names:
+                    for candidate in candidates(path, node, name):
+                        if candidate.is_file():
+                            found.add(candidate.resolve().relative_to(ROOT).as_posix())
+            return found
+
+        pending = ["btctl.py", "btctl_container.py"]
+        required = set()
+        while pending:
+            module = pending.pop()
+            if module in required:
+                continue
+            required.add(module)
+            pending.extend(local_modules(ROOT / module))
+        self.assertIn("btctl_engine_switch.py", required)
+        self.assertIn("proxy/edge_trust.py", required)
+        self.assertEqual(set(), required - set(destinations))
+        for module in sorted(required):
+            folder = Path(module).parent.as_posix()
+            expected = "./" if folder == "." else f"./{folder}/"
+            with self.subTest(module=module):
+                self.assertEqual(destinations[module], expected)
 
     def test_bootstrap_smoke_shares_only_its_private_tmpdir_with_sibling_docker(self):
         smoke = (ROOT / "scripts" / "btctl-bootstrap-smoke.sh").read_text()
@@ -251,6 +309,12 @@ class ContainerContractTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertEqual(completed.stdout, expected)
 
+    def test_split_proxy_drains_before_the_api_stops(self):
+        compose = (ROOT / "docker-compose.yml").read_text()
+        proxy = compose.split("  book-translator-proxy:", 1)[1]
+        self.assertIn("stop_signal: SIGQUIT", proxy)
+        self.assertIn("stop_grace_period: 300s", proxy)
+
     def test_entrypoint_worker_timeout_tracks_the_request_deadline(self):
         entrypoint = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
         start = entrypoint.index(
@@ -264,14 +328,22 @@ class ContainerContractTests(unittest.TestCase):
                 '#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8"
             )
             gunicorn.chmod(0o755)
+            # The image provides "python", but Debian runners may only have
+            # "python3". Run the real timeout parser with the test interpreter.
+            python = Path(raw_dir) / "python"
+            python.write_text('#!/bin/sh\nexec "$TEST_PYTHON" "$@"\n', encoding="utf-8")
+            python.chmod(0o755)
             for deadline, expected in (
                 (None, "120"),
                 ("90", "120"),
                 ("300", "330"),
+                ("600.5", "631"),
+                ("0600", "630"),
+                ("6e2", "630"),
+                ("6_00", "630"),
                 # The app accepts these spellings as decimal (env_float),
                 # but POSIX shells read leading-zero integers as octal;
-                # they must keep the stock floor instead of aborting the
-                # entrypoint with an arithmetic syntax error.
+                # small values still keep the stock floor.
                 ("090", "120"),
                 ("08", "120"),
                 ("09", "120"),
@@ -283,11 +355,7 @@ class ContainerContractTests(unittest.TestCase):
                         overrides["BT_REQUEST_DEADLINE_SECONDS"] = deadline
                     completed = run_entrypoint_snippet(
                         block + "\nstart_api",
-                        _snippet_environment(
-                            PATH=str(gunicorn.parent) + os.pathsep
-                                 + os.environ.get("PATH", ""),
-                            **overrides,
-                        ),
+                        _snippet_environment(PATH=raw_dir, TEST_PYTHON=sys.executable, **overrides),
                     )
                     self.assertEqual(completed.returncode, 0, completed.stderr)
                     arguments = completed.stdout.splitlines()
@@ -317,9 +385,12 @@ class ContainerContractTests(unittest.TestCase):
         # a reader passthrough could hold a QUIT drain open indefinitely
         # and no docker SIGKILL is pending for that path.
         self.assertIn('*) kill -TERM "$NGINX_PID"', stop_children)
-        # Both paths still reap both children before exiting.
-        self.assertIn('wait "$API_PID"', stop_children)
-        self.assertIn('wait "$NGINX_PID"', stop_children)
+        # Both paths still reap both children before exiting, within
+        # one shared bounded budget with a logged forced kill.
+        self.assertIn('wait_bounded "$API_PID" api', stop_children)
+        self.assertIn('wait_bounded "$NGINX_PID" nginx', stop_children)
+        self.assertIn("event=forced_kill", entrypoint)
+        self.assertIn('--graceful-timeout "$((worker_timeout + 60))"', entrypoint)
         self.assertIn("stop_children drain", shutdown)
         self.assertEqual(watchdog.count("stop_children fast"), 2)
 

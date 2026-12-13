@@ -1,0 +1,113 @@
+{
+  "cases": [
+    {
+      "artifacts": [
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "cleanup_token",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "cleanup_token.lock",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "cwa_tenant_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "reader_session_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "tenant_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "translations.db",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "translations.db-shm",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "translations.db-wal",
+          "regular_file": true
+        }
+      ],
+      "operator_group_access": false,
+      "root_mode": "0700"
+    },
+    {
+      "artifacts": [
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "cleanup_token",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "cleanup_token.lock",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "cwa_tenant_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0600",
+          "name": "reader_session_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "tenant_key",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "translations.db",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "translations.db-shm",
+          "regular_file": true
+        },
+        {
+          "link_count": 1,
+          "mode": "0640",
+          "name": "translations.db-wal",
+          "regular_file": true
+        }
+      ],
+      "operator_group_access": true,
+      "root_mode": "2750"
+    }
+  ],
+  "scope": "Artifact modes on a fixture-prepared private root; root mode starts at 0700 or 2750, not a test of hardening an existing permissive root."
+}

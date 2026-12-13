@@ -15,15 +15,24 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from btctl_auth import render_authentik_edge
+from btctl_engine import (
+    cross_major_refusal,
+    journal_records_v2_origin,
+    recorded_state,
+    switch_in_progress,
+)
 from btctl_compose import (
+    _matches_compose_artifact,
+    _split_stop_seconds,
     ComposeAdopter,
     ComposeInstaller,
+    InstallCommitPending,
     InstallError,
+    _committed_attempt,
+    _resume_split_install,
     _completed_uninstall_for_reinstall,
     _container_networks,
     _has_exact_reader_version,
-    _labels,
     _probe_runtime_dependencies,
     _verify_identity_edge_artifact,
     _verify_private_network,
@@ -39,7 +48,15 @@ from btctl_core import (
     DeploymentPlan,
     DeploymentState,
     DockerProbeBase,
+    InstallAttemptStore,
     InstallConfig,
+    LABEL_INSTALL_ID_SUFFIX,
+    LABEL_MANAGED_BY_SUFFIX,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_NAMESPACE,
+    LABEL_REVISION_SUFFIX,
+    LABEL_ROLE_SUFFIX,
+    LEGACY_LABEL_NAMESPACE,
     OperationLock,
     StateStore,
     ensure_directory_durable,
@@ -64,7 +81,7 @@ _HISTORICAL_CA_LATEST_IMAGE = (
 class LifecycleDocker(DockerProbeBase, Protocol):
     def remove_container(self, name: str) -> None: ...
     def remove_network(self, name: str) -> None: ...
-    def stop_container(self, name: str) -> None: ...
+    def stop_container(self, name: str, timeout_seconds: int = 30) -> None: ...
     def start_container(self, name: str) -> None: ...
     def probe_providers(self, container: str) -> None: ...
     def probe_image_version(self, image_id: str, expected_version: str) -> None: ...
@@ -210,6 +227,9 @@ class DeploymentDoctor:
         state = holder["state"]
         assert isinstance(state, DeploymentState)
         check("configuration", lambda: _state_matches_plan(state, config, plan))
+        attempts = InstallAttemptStore(store.state_dir)
+        if attempts.path.exists() or attempts.path.is_symlink():
+            check("install-attempt", lambda: _committed_attempt(attempts, state, plan))
         check("docker", self.docker.require_available)
 
         def verify_reader() -> None:
@@ -321,7 +341,7 @@ class DeploymentDoctor:
                     )
                 except (ConfigError, json.JSONDecodeError) as exc:
                     raise InstallError("Compose artifact is not trustworthy") from exc
-                if actual_compose != expected_compose:
+                if not _matches_compose_artifact(actual_compose, expected_compose):
                     raise InstallError("Compose artifact does not match the plan")
                 if state.schema_version == 3:
                     expected_env = {
@@ -418,6 +438,11 @@ class DeploymentDoctor:
                         != expected_templates[role]
                     ):
                         raise InstallError(f"{role} Unraid template has drifted")
+                    if state.schema_version == 3 and (
+                        state.resources[f"{role}_template"].get("sha256")
+                        != hashlib.sha256(expected_templates[role].encode("utf-8")).hexdigest()
+                    ):
+                        raise InstallError(f"{role} Unraid template digest does not match state")
             resources = copy.deepcopy(state.resources)
             _verify_identity_edge_artifact(config, plan, resources)
             if config.auth_profile == "authentik-forwarded" and (
@@ -463,17 +488,18 @@ class RuntimeUninstaller:
                 continue
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
             prefix = (
-                "io.cwa-translate."
+                f"{LEGACY_LABEL_NAMESPACE}."
                 if state.schema_version == 1
-                else "io.book-translator."
+                else f"{LABEL_NAMESPACE}."
             )
             if (
                 container is None
                 or container.get("Id") != resource.get("id")
-                or labels.get(prefix + "managed-by") != "btctl"
-                or labels.get(prefix + "install-id") != state.install_id
-                or labels.get(prefix + "role") != role
-                or labels.get(prefix + "revision") != config.identity.sha
+                or labels.get(prefix + LABEL_MANAGED_BY_SUFFIX)
+                != LABEL_MANAGED_BY_VALUE
+                or labels.get(prefix + LABEL_INSTALL_ID_SUFFIX) != state.install_id
+                or labels.get(prefix + LABEL_ROLE_SUFFIX) != role
+                or labels.get(prefix + LABEL_REVISION_SUFFIX) != config.identity.sha
             ):
                 raise InstallError(f"{role} ownership evidence has drifted")
         resource = state.resources["private_network"]
@@ -506,7 +532,11 @@ class RuntimeUninstaller:
                 )
         store = StateStore(Path(config.state_dir))
         state = store.load()
+        attempts = InstallAttemptStore(store.state_dir)
+        pending = _committed_attempt(attempts, state, plan)
         if state.status in {"uninstalled", "rolled_back"}:
+            if pending is not None:
+                attempts.remove(expected=pending)
             return state
         if state.status not in {"installed", "adopted", "uninstalling"}:
             raise InstallError("deployment state cannot be uninstalled")
@@ -558,7 +588,7 @@ class RuntimeUninstaller:
             container = self.docker.inspect_container(name)
             if container is not None:
                 if container.get("State", {}).get("Status") == "running":
-                    self.docker.stop_container(name)
+                    self.docker.stop_container(name, _split_stop_seconds(config))
                 resource["stopped"] = True
                 store.save(current)
                 self.docker.remove_container(name)
@@ -624,6 +654,9 @@ class RuntimeUninstaller:
                             data_dir, data_metadata
                         )
                         store.save(current)
+                        # Learn whether the image declares the admin ABI (a
+                        # Python-free runtime after an engine switch).
+                        self.docker.inspect_image(config.image)
                         self.docker.remove_data_credential(
                             config.image,
                             data_dir,
@@ -654,6 +687,8 @@ class RuntimeUninstaller:
 
         completed = replace(current, status="uninstalled")
         store.save(completed)
+        if pending is not None:
+            attempts.remove(expected=pending)
         return completed
 
 
@@ -889,6 +924,35 @@ class LegacyUpgrade:
     def __init__(self, docker: LifecycleDocker, *, health_timeout_seconds: int = 90):
         self.docker = docker
         self.health_timeout_seconds = health_timeout_seconds
+
+    @staticmethod
+    def _refuse_cross_major(
+        config: InstallConfig, *, fresh_legacy_source: bool = False
+    ) -> None:
+        """Refuse a cross-major checkout before any migration mutation.
+
+        A recorded target state is checked against this checkout (a
+        journaled ADR-025 conversion is the only exception). With no
+        recorded state, ``upgrade`` still manages the exact v2.1.4 legacy
+        source, so a non-major-2 checkout is refused there as well: use a
+        major-2 checkout to upgrade, then convert with switch-engine.
+        """
+        checkout_major = config.identity.major_version
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                checkout_major,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+        elif fresh_legacy_source and checkout_major != 2:
+            refusal = cross_major_refusal(
+                checkout_major, "2.1.4", v2_origin=False
+            )
+        else:
+            return
+        if refusal:
+            raise InstallError(refusal)
 
     @staticmethod
     def _legacy_values(values: dict[str, str]) -> tuple[str, Path]:
@@ -1302,13 +1366,15 @@ class LegacyUpgrade:
         target = Path(config.data_dir)
         if target.is_symlink() or not target.is_dir():
             raise InstallError("migration target is missing or unsafe")
-        report = DeploymentDoctor(self.docker).run(
-            config,
-            plan,
-            _operation_locked=True,
-        )
-        if not report.ok:
-            raise InstallError("active v2.2 runtime failed recovery verification")
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is None:
+            report = DeploymentDoctor(self.docker).run(
+                config, plan, _operation_locked=True
+            )
+            if not report.ok:
+                raise InstallError("active v2.2 runtime failed recovery verification")
+        elif recovered != state:
+            raise InstallError("migration state changed during install recovery")
         if journal.get("status") != "upgraded":
             journal["status"] = "upgraded"
             journal["install_id"] = state.install_id
@@ -1382,6 +1448,9 @@ class LegacyUpgrade:
                     values,
                     _operation_locked=True,
                 )
+        if switch_in_progress(config):
+            raise InstallError("legacy upgrade is refused while an engine switch is recorded; run rollback-engine first")
+        self._refuse_cross_major(config, fresh_legacy_source=True)
         store = StateStore(Path(config.state_dir))
         journal_store = MigrationJournalStore(Path(config.state_dir))
         name, legacy_data = self._legacy_values(values)
@@ -1601,6 +1670,9 @@ class LegacyUpgrade:
             journal.update({"status": "upgraded", "install_id": state.install_id})
             journal_store.save(journal)
             return state
+        except InstallCommitPending:
+            # Keep snapshot-complete evidence and the legacy writer stopped.
+            raise
         except BaseException as exc:
             if target_installed:
                 journal["status"] = "upgrade-journal-failed"
@@ -1646,6 +1718,9 @@ class LegacyUpgrade:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.rollback(config, plan, _operation_locked=True)
+        if switch_in_progress(config):
+            raise InstallError("legacy rollback is refused while an engine switch is recorded; run rollback-engine first")
+        self._refuse_cross_major(config)
         journal_store = MigrationJournalStore(Path(config.state_dir))
         journal = journal_store.load()
         store = StateStore(Path(config.state_dir))

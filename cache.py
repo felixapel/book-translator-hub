@@ -14,6 +14,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
@@ -55,12 +56,59 @@ V2_REQUIRED_SCHEMA = {
 DB_PATH = Path(os.getenv("DB_PATH", "translations.db"))
 
 
+def _check_schema_version(conn: sqlite3.Connection) -> None:
+    # 0 is an unversioned/draft file. Layout validation still runs below.
+    version, = conn.execute("PRAGMA user_version").fetchone()
+    if version not in (0, 1, CACHE_SCHEMA_VERSION):
+        raise RuntimeError("unsupported cache schema version")
+
+
+# ASCII unit separator is forbidden in a normalized client key. Printable
+# strings resembling a digest can never collide with the storage namespace.
+def feedback_storage_key(tenant: str, book: str, key: str) -> str:
+    payload = f"{tenant}\0{book}\0{key}".encode("utf-8")
+    return "\x1fbtf1:" + hashlib.sha256(payload).hexdigest()
+
+
+def _migrate_feedback_keys(conn: sqlite3.Connection) -> None:
+    if not conn.execute("PRAGMA table_info(feedback_v1)").fetchone():
+        return
+    # Page by rowid under the schema write lock. An older writer may have
+    # reintroduced a printable key after rollback. Preserve the latest vote.
+    after = None
+    while True:
+        rows = conn.execute(
+            """SELECT rowid, tenant_hash, book_hash, para_key FROM feedback_v1
+               WHERE rowid >= ? AND substr(para_key,1,6) != ?
+               ORDER BY rowid LIMIT 256""",
+            (-(1 << 63) if after is None else after + 1, "\x1fbtf1:"),
+        ).fetchall()
+        for rowid, tenant, book, key in rows:
+            conn.execute(
+                """INSERT INTO feedback_v1
+                   (tenant_hash, book_hash, para_key, rating, created_at, updated_at)
+                   SELECT tenant_hash, book_hash, ?, rating, created_at, updated_at
+                   FROM feedback_v1 WHERE rowid = ?
+                   ON CONFLICT(tenant_hash, book_hash, para_key) DO UPDATE SET
+                   rating = CASE WHEN excluded.updated_at > updated_at
+                                 THEN excluded.rating ELSE rating END,
+                   updated_at = max(updated_at, excluded.updated_at),
+                   created_at = min(created_at, excluded.created_at)""",
+                (feedback_storage_key(tenant, book, key), rowid),
+            )
+            conn.execute("DELETE FROM feedback_v1 WHERE rowid = ?", (rowid,))
+        if len(rows) < 256 or rows[-1][0] == (1 << 63) - 1:
+            return
+        after = rows[-1][0]
+
+
 def connect_metadata_table(
     path: Path, table: str, initialize: Callable[[sqlite3.Connection], None],
 ) -> sqlite3.Connection:
     """Open one operation-scoped connection to a table in the managed cache DB."""
     conn = sqlite3.connect(path, timeout=5.0)
     try:
+        _check_schema_version(conn)
         # Journal mode is persistent and owned by CacheStore initialization.
         # Inspect the open database itself so replacing it also resets the schema.
         present = conn.execute(
@@ -182,6 +230,12 @@ class CacheStore:
         self._connections: set[sqlite3.Connection] = set()
         self._pending_hits: Counter[str] = Counter()
         self._pending_hits_total = 0
+        # Buffered hit accounting stays bounded while flushes keep
+        # failing: at most ten flush thresholds of counts are retained,
+        # further hits are shed (and logged) until a flush recovers.
+        self._pending_hits_cap = hit_flush_threshold * 10
+        self._hit_shed_logged = False
+        self._retry_hits_at = 0.0
         self._pending_lock = threading.Lock()
         self._flush_lock = threading.Lock()
         self._writes_since_prune = 0
@@ -215,9 +269,8 @@ class CacheStore:
             mode = parent.stat().st_mode & 0o777
             if mode & 0o077:
                 log.warning(
-                    "Cache directory %s is mode %03o; use a dedicated 0700 "
+                    "Cache directory is mode %03o; use a dedicated 0700 "
                     "directory or set BT_CACHE_HARDEN_EXISTING_DIR=true",
-                    parent,
                     mode,
                 )
 
@@ -239,6 +292,7 @@ class CacheStore:
             str(self.db_path), timeout=5.0, check_same_thread=False
         )
         try:
+            _check_schema_version(conn)
             self._secure_files()
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
@@ -273,7 +327,9 @@ class CacheStore:
                 # initialization either commit together or leave the original
                 # rollback-compatible layout untouched.
                 conn.execute("BEGIN IMMEDIATE")
+                _check_schema_version(conn)  # Recheck under the migration write lock.
                 self._normalize_cache_tables(conn)
+                _migrate_feedback_keys(conn)
                 conn.execute(
                     """CREATE TABLE IF NOT EXISTS translations_v2 (
                         cache_key TEXT PRIMARY KEY,
@@ -315,9 +371,8 @@ class CacheStore:
             self._secure_files()
             self._initialized = True
             log.info(
-                "Translation cache v%d initialized at %s (ttl=%dd cap=%d)",
+                "Translation cache v%d initialized (ttl=%dd cap=%d)",
                 CACHE_SCHEMA_VERSION,
-                self.db_path,
                 self.ttl_days,
                 self.max_entries,
             )
@@ -561,44 +616,72 @@ class CacheStore:
         )
 
     def _queue_hit(self, cache_key: str) -> None:
-        should_flush = False
         with self._pending_lock:
-            self._pending_hits[cache_key] += 1
-            self._pending_hits_total += 1
-            should_flush = self._pending_hits_total >= self.hit_flush_threshold
-        if should_flush:
-            self.flush_hits()
-
-    def flush_hits(self) -> int:
+            if self._pending_hits_total < self._pending_hits_cap:
+                self._pending_hits[cache_key] += 1
+                self._pending_hits_total += 1
+            elif not self._hit_shed_logged:
+                self._hit_shed_logged = True
+                log.warning("Cache hit accounting full at %d. Dropping extra counters.",
+                            self._pending_hits_cap)
+            if self._pending_hits_total < self.hit_flush_threshold:
+                return
+        # Serialize snapshots. Otherwise fast concurrent readers can fill the
+        # cap while a healthy write is still committing. Back off only on error.
         with self._flush_lock:
             with self._pending_lock:
-                if not self._pending_hits:
-                    return 0
-                pending = self._pending_hits
-                pending_total = self._pending_hits_total
-                self._pending_hits = Counter()
-                self._pending_hits_total = 0
-
-            conn = self.connection()
-            accessed_at = self._utc_now().isoformat()
+                if self._pending_hits_total < self.hit_flush_threshold:
+                    return
+            if time.monotonic() < self._retry_hits_at:
+                return
             try:
+                self._flush_hits_locked(automatic=True)
+            except sqlite3.Error as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+                if code not in {
+                    sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY,
+                    sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN,
+                    sqlite3.SQLITE_AUTH, sqlite3.SQLITE_PERM,
+                }:
+                    raise
+                self._retry_hits_at = time.monotonic() + 1.0
+                log.error("Cache hit flush deferred sqlite_code=%d", code)
+
+    def flush_hits(self) -> int:
+        """Explicit maintenance never ignores a failed database operation."""
+        with self._flush_lock:
+            return self._flush_hits_locked(automatic=False)
+
+    def _flush_hits_locked(self, *, automatic: bool) -> int:
+        with self._pending_lock:
+            if not self._pending_hits:
+                return 0
+            # Keep in-flight counts inside the cap. Subtract only after commit
+            # so concurrent enqueues and failed writes cannot overfill the queue.
+            pending = self._pending_hits.copy()
+            pending_total = self._pending_hits_total
+        conn = self.connection()
+        accessed_at = self._utc_now().isoformat()
+        if automatic:
+            previous_timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            conn.execute("PRAGMA busy_timeout=100")
+        try:
+            with conn:
                 conn.executemany(
                     """UPDATE translations_v2
                        SET hit_count = hit_count + ?, last_accessed_at = ?
                        WHERE cache_key = ?""",
-                    [
-                        (count, accessed_at, cache_key)
-                        for cache_key, count in pending.items()
-                    ],
+                    [(count, accessed_at, key) for key, count in pending.items()],
                 )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                with self._pending_lock:
-                    self._pending_hits.update(pending)
-                    self._pending_hits_total += pending_total
-                raise
+            with self._pending_lock:
+                self._pending_hits -= pending
+                self._pending_hits_total -= pending_total
+                self._hit_shed_logged = False
+            self._retry_hits_at = 0.0
             return pending_total
+        finally:
+            if automatic:
+                conn.execute(f"PRAGMA busy_timeout={int(previous_timeout)}")
 
     def put(
         self,

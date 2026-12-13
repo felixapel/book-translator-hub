@@ -1,0 +1,364 @@
+{
+  "entries": [
+    {
+      "literal": "BT_API_TOKEN is required in token mode",
+      "file": "rust-runtime/crates/candidate/src/auth.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_API_TOKEN must be a printable ASCII token without spaces",
+      "file": "rust-runtime/crates/candidate/src/auth.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_AUTH_MODE must be one of ['cwa_session', 'disabled', 'forwarded', 'reader_session', 'token']",
+      "file": "rust-runtime/crates/candidate/src/auth.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_AUTH_MODE=disabled requires BT_ALLOW_INSECURE_AUTH=true",
+      "file": "rust-runtime/crates/candidate/src/auth.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "regular file",
+      "file": "rust-runtime/crates/candidate/src/cleanup_token.rs",
+      "category": "io-error-message",
+      "justification": "Substring of the cleanup-token regular-file io error messages."
+    },
+    {
+      "literal": "'paragraphs' must contain at least one non-empty entry",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'paragraphs' must not be empty",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'title' exceeds the 200-character limit",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'title' must be a non-empty string",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'title' field",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Chinese (Traditional)",
+      "file": "rust-runtime/crates/candidate/src/epub_languages.rs",
+      "category": "language-table",
+      "justification": "Language-name match arm mapping the reference language table to an EPUB code."
+    },
+    {
+      "literal": "'allow_cloud_fallback' must be a boolean",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'provider_policy' must be an exact locality policy",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'source_lang' and 'target_lang' must be strings",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'text' contains invalid Unicode",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "All 'paragraphs' entries must be strings",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Content-Type, X-BT-Token",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-header-value",
+      "justification": "Fixed header value emitted on the wire."
+    },
+    {
+      "literal": "GET, POST, DELETE, OPTIONS",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-header-value",
+      "justification": "Fixed header value emitted on the wire."
+    },
+    {
+      "literal": "Missing or invalid 'paragraphs' field",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'text' field",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Request body must be a JSON object",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "X-Request-ID, Retry-After",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-header-value",
+      "justification": "Fixed header value emitted on the wire."
+    },
+    {
+      "literal": "text/html; charset=utf-8",
+      "file": "rust-runtime/crates/candidate/src/http.rs",
+      "category": "wire-header-value",
+      "justification": "Fixed header value emitted on the wire."
+    },
+    {
+      "literal": "BT_BATCH_SIZE must not exceed BT_MAX_BATCH_PARAGRAPHS",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_CWA_IDENTITY_HEADER conflicts with a proxy-managed security header",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_CWA_IDENTITY_HEADER must be one bounded HTTP header name",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_REQUEST_DEADLINE_SECONDS must be a number greater than zero",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "CWA reader version is unsupported",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "Kavita reader version is not certified",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "at least one reader must be enabled",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "enabled reader published ports must be distinct",
+      "file": "rust-runtime/crates/candidate/src/hub.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "Chinese (Traditional)",
+      "file": "rust-runtime/crates/candidate/src/languages.json",
+      "category": "language-table",
+      "justification": "Language name listed in the copied reference language table (an array value)."
+    },
+    {
+      "literal": "'days' must be an integer between 1 and 3650",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'paragraphs' must not be empty",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "'title' contains invalid Unicode",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "All 'paragraphs' entries must be strings",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing 'para_key'/'rating' field",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'paragraphs' field",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'source' field",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'source'/'target' field",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Missing or invalid 'title' field",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "Request body must be a JSON object",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "feedback paragraph key must be a string",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "feedback rating must be +1/-1 (or 'up'/'down')",
+      "file": "rust-runtime/crates/candidate/src/m2_http.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "text/event-stream; charset=utf-8",
+      "file": "rust-runtime/crates/candidate/src/m3_http.rs",
+      "category": "wire-header-value",
+      "justification": "Fixed header value emitted on the wire."
+    },
+    {
+      "literal": "LLM model must be a non-empty clean value",
+      "file": "rust-runtime/crates/candidate/src/provider.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "openai-compatible requires its dedicated custom API key",
+      "file": "rust-runtime/crates/candidate/src/provider.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "primary and fallback providers must be distinct",
+      "file": "rust-runtime/crates/candidate/src/provider.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_CWA_IDENTITY_HEADER conflicts with a proxy-managed security header",
+      "file": "rust-runtime/crates/candidate/src/proxy_config.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_CWA_IDENTITY_HEADER must be one bounded HTTP header name",
+      "file": "rust-runtime/crates/candidate/src/proxy_config.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_EDGE_TRUSTED_PROXIES must be a bounded list of at most 32 exact IPv4 peers",
+      "file": "rust-runtime/crates/candidate/src/proxy_config.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_READER_AUTH_TIMEOUT_SECONDS must be finite and positive",
+      "file": "rust-runtime/crates/candidate/src/reader_session.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_SESSION_MAX_ENTRIES must be a positive integer",
+      "file": "rust-runtime/crates/candidate/src/reader_session.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "BT_SESSION_TTL_SECONDS must not exceed 300",
+      "file": "rust-runtime/crates/candidate/src/reader_session.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "Kavita reader version is not certified",
+      "file": "rust-runtime/crates/candidate/src/reader_session.rs",
+      "category": "config-diagnostic",
+      "justification": "Reference startup diagnostic; emitted by the validation branch for this setting, wording is the contract."
+    },
+    {
+      "literal": "ambiguous duplicate v2 cache tables",
+      "file": "rust-runtime/crates/candidate/src/storage.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "feedback rating must be +1/-1 (or 'up'/'down')",
+      "file": "rust-runtime/crates/candidate/src/storage.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "literal": "translations_v2 does not contain the expected v2 schema",
+      "file": "rust-runtime/crates/candidate/src/storage.rs",
+      "category": "wire-validation-message",
+      "justification": "Client-facing validation message; the wire contract pins this exact wording."
+    },
+    {
+      "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "epub-spec-constant",
+      "justification": "META-INF/container.xml is fixed by the EPUB OCF spec and identical for every export; the reference writes the same constant."
+    },
+    {
+      "literal": "org/TR/xhtml11/DTD/xhtml11",
+      "file": "rust-runtime/crates/candidate/src/epub.rs",
+      "category": "epub-spec-constant",
+      "justification": "Fragment of the W3C XHTML 1.1 DTD URL in the chapter DOCTYPE, a spec constant, not a computed answer."
+    }
+  ]
+}

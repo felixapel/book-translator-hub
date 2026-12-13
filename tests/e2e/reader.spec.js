@@ -292,6 +292,48 @@ for (const changed of [false, true]) {
     });
 }
 
+test('a session refresh that moves the primary to cloud pauses all batches for approval', async ({ page }) => {
+    const payloads = [];
+    await page.route('**/bt-config.json', route => route.fulfill({ json: {
+        apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+        readerType: 'cwa', readerVersion: '4.1.0', readerContractVersion: 'cwa-epub-v1',
+    } }));
+    await page.route('**/bt-api/session', route => route.fulfill({ json: {
+        status: 'ok', reader_type: 'cwa', reader_version: '4.1.0', expires_in: 300,
+    } }));
+    await page.route('**/bt-api/provider-policy', route => route.fulfill({ json: {
+        primary: payloads.length ? 'remote' : 'local', fallback: null,
+        generation: payloads.length ? '1'.repeat(32) : '0'.repeat(32),
+    } }));
+    await page.route('**/bt-api/translate/batch', route => {
+        const payload = route.request().postDataJSON();
+        payloads.push(payload);
+        if (payloads.length === 1) return route.fulfill({ status: 401, json: { error: 'expired' } });
+        return route.fulfill({ json: { translations: payload.paragraphs.map(text => 'ES: ' + text) } });
+    });
+    await page.goto('/read/42');
+    await page.locator('#bt-toggle').click();
+    const approve = page.locator('[data-action="approve-remote"]');
+    await expect(approve).toHaveCount(1);
+    await expect(page.locator('#bt-bar')).toHaveAttribute('data-state', 'policy-changed');
+    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.locator('#bt-spinner')).toBeHidden();
+    await expect(page.locator('#bt-status-text')).toHaveText(/Cloud provider changed|El proveedor ha cambiado/);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const status = page.locator('#bt-status-text');
+    await expect(status).toBeInViewport();
+    await expect.poll(() => status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.locator('#bt-gear').click();
+    await expect(approve).toBeVisible();
+    expect(payloads).toHaveLength(1);
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => payloads.length).toBeGreaterThanOrEqual(2);
+    expect(payloads[1].provider_policy.primary).toBe('remote');
+    expect(payloads[1].allow_cloud_fallback).toBe(false);
+    await expect(approve).toHaveCount(0);
+});
+
 test('translated-only mode keeps original inline references keyboard-accessible', async ({ page }) => {
     await page.route('**/chapter/1', route => route.fulfill({
         contentType: 'text/html',
@@ -555,12 +597,81 @@ test('EPUB export uses current chapter document order', async ({ page }) => {
     await page.locator('#bt-toggle').click();
     await expect(chapter.locator('#second')).toHaveText('二');
     await page.locator('#bt-gear').click();
-    const download = page.waitForEvent('download');
+    const downloadPromise = page.waitForEvent('download');
     await page.locator('[data-action="export-epub"]').click();
-    await download;
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain('complete');
+    await expect(page.locator('#bt-export-dialog')).toHaveCount(0);
+    await expect(page.locator('#bt-toast')).toContainText(/2 (de|of) 2/);
     expect(exports).toHaveLength(1);
     expect(exports[0].chapter_id).toContain('/chapter/p1-two');
     expect(exports[0].paragraphs).toEqual(['ES: First in reading order.', '二']);
+});
+
+test('partial EPUB export counts the chapter, confirms, and can complete missing paragraphs', async ({ page }) => {
+    const oversized = `Gamma oversized paragraph. ${'x'.repeat(7600)}`;
+    let failBeta = true;
+    const batchPayloads = [];
+    const exports = [];
+    await page.route('**/bt-api/translate/batch', route => {
+        const payload = route.request().postDataJSON();
+        batchPayloads.push(payload.paragraphs);
+        return route.fulfill({ json: {
+            translations: payload.paragraphs.map(text =>
+                text.startsWith('Beta paragraph.') && failBeta
+                    ? '[TRANSLATION ERROR] synthetic failure'
+                    : `ES: ${text}`),
+        } });
+    });
+    await page.route('**/chapter/partial', route => route.fulfill({
+        contentType: 'text/html',
+        body: `<html lang="en"><body><p id="alpha">Alpha paragraph.</p><p id="beta">Beta paragraph.</p><p id="gamma">${oversized}</p></body></html>`,
+    }));
+    await page.route('**/bt-api/export/epub', route => {
+        exports.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'application/epub+zip', body: 'synthetic download fixture' });
+    });
+    await page.goto('/read/42');
+    await page.locator('#bt-toggle').click();
+    await page.locator('#viewer iframe').evaluate(frame => { frame.src = '/chapter/partial'; });
+    const chapter = page.frameLocator('#viewer iframe');
+    await expect(chapter.locator('#alpha .bt-translation')).toBeVisible();
+    await expect.poll(() =>
+        batchPayloads.flat().some(text => text.startsWith('Beta paragraph.'))).toBe(true);
+    expect(batchPayloads.flat().some(text => text.includes('Gamma oversized'))).toBe(false);
+
+    await page.locator('#bt-gear').click();
+    await page.locator('[data-action="export-epub"]').click();
+    const dialog = page.locator('#bt-export-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(/1 (de|of) 3/);
+    await expect(page.locator('[data-export-action="download-partial"]')).toBeVisible();
+    expect(exports).toHaveLength(0);
+
+    const batchesBeforeCancel = batchPayloads.flat().length;
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#bt-toast')).toContainText(/cancel/i);
+    expect(exports).toHaveLength(0);
+    expect(batchPayloads.flat()).toHaveLength(batchesBeforeCancel);
+
+    await page.locator('#bt-gear').click();
+    await page.locator('[data-action="export-epub"]').click();
+    await expect(dialog).toBeVisible();
+    failBeta = false;
+    await page.locator('[data-export-action="translate-missing"]').click();
+    await expect(dialog).toContainText(/2 (de|of) 3/);
+    expect(batchPayloads.flat().some(text => text.startsWith('Beta paragraph.'))).toBe(true);
+    expect(batchPayloads.flat().some(text => text.includes('Gamma oversized'))).toBe(false);
+    expect(exports).toHaveLength(0);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('[data-export-action="download-partial"]').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain('partial');
+    expect(exports).toHaveLength(1);
+    expect(exports[0].paragraphs).toEqual(['ES: Alpha paragraph.', 'ES: Beta paragraph.']);
+    await expect(page.locator('#bt-toast')).toContainText(/parcial|partial/);
 });
 
 test('glossary mutations refresh the book cache and retain another book across reload', async ({ page }) => {
@@ -936,6 +1047,87 @@ test('Kavita manga routes never load the overlay', async ({ page }) => {
     expect(exchangeCount).toBe(0);
     expect(failures).toEqual([]);
 });
+
+for (const reader of ['CWA', 'Kavita']) {
+    test(`${reader} unknown EPUB language prompts for a source before sending text`, async ({ page }) => {
+        const failures = observeBrowserFailures(page);
+        const requests = [];
+        page.on('request', request => {
+            if (new URL(request.url()).pathname.startsWith('/bt-api/translate')) {
+                requests.push(request.postDataJSON());
+            }
+        });
+        await page.route('**/bt-api/translate/batch', route => route.fulfill({ json: {
+            translations: route.request().postDataJSON().paragraphs.map(text => `ES: ${text}`),
+        } }));
+
+        let paragraph;
+        if (reader === 'CWA') {
+            await page.setViewportSize({ width: 320, height: 568 });
+            await page.goto('/read/42');
+            const chapter = page.frameLocator('#viewer iframe');
+            paragraph = chapter.locator('#paragraph-one');
+            await paragraph.waitFor();
+            await chapter.locator('html').evaluate(html => html.removeAttribute('lang'));
+        } else {
+            await page.addInitScript(() => {
+                localStorage.setItem('kavita-user', JSON.stringify({ token: 'e2e-kavita-access' }));
+            });
+            await page.route('**/bt-config.json', route => route.fulfill({ json: {
+                apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+                readerType: 'kavita', readerVersion: '0.9.1.4',
+                readerContractVersion: 'kavita-0.9.1.4-epub-v1',
+            } }));
+            await page.route('**/bt-api/session', route => route.fulfill({
+                headers: { 'Set-Cookie': 'bt-session=e2eopaque012345678901234567890123; Path=/; HttpOnly; SameSite=Strict' },
+                json: { status: 'ok', expires_in: 300, reader_type: 'kavita', reader_version: '0.9.1.4' },
+            }));
+            await page.goto('/library/7/series/42/book/99');
+            paragraph = page.locator('#kavita-paragraph');
+            await page.locator('.book-content').evaluate(root => root.removeAttribute('data-bt-book-language'));
+        }
+        const original = reader === 'CWA' ? 'A quiet production test paragraph.' : 'A Kavita EPUB paragraph.';
+        const action = page.getByRole('button', { name: 'Selecciona el idioma de origen', exact: true });
+        await expect(action).toBeHidden();
+        await page.locator('#bt-toggle').click();
+        await expect(page.locator('#bt-bar')).toHaveAttribute('data-state', 'source-unknown');
+        await expect(page.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+        await expect(page.getByRole('status')).toContainText('Selecciona el idioma de origen');
+        await expect(page.locator('#bt-spinner')).toBeHidden();
+        await expect(action).toBeVisible();
+        await expect(action).toHaveAttribute('aria-expanded', 'false');
+        await expect(action).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('#bt-gear')).toBeInViewport({ ratio: 1 });
+        expect(await action.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+        const scrollBefore = await page.evaluate(() => window.scrollY);
+        await action.press(reader === 'CWA' ? 'Enter' : 'Space');
+        await expect(action).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.locator('#bt-menu')).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+        const picker = page.locator('#bt-source-lang');
+        await expect(picker).toBeFocused();
+        await expect(picker).toBeInViewport({ ratio: 1 });
+        expect(requests).toEqual([]);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#bt-menu')).toBeHidden();
+        await expect(action).toBeFocused();
+        await expect(action).toHaveAttribute('aria-expanded', 'false');
+        await action.click();
+        await expect(picker).toBeFocused();
+        expect(requests).toEqual([]);
+        await picker.selectOption('English');
+        await expect(paragraph.locator('.bt-translation')).toHaveText(`ES: ${original}`);
+        await expect(action).toBeHidden();
+        await expect(picker).toBeFocused();
+        const expected = reader === 'CWA'
+            ? [original, 'A second paragraph checks queue order.'] : [original];
+        await expect.poll(() => requests.flatMap(request => request.paragraphs)).toEqual(expected);
+        for (const request of requests) expect(request.source_lang).toBe('English');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#bt-gear')).toBeFocused();
+        expect(failures).toEqual([]);
+    });
+}
 
 test('the real overlay translates, reports state, and keeps cloud consent explicit', async ({ page }) => {
     const failures = observeBrowserFailures(page);

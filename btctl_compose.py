@@ -10,9 +10,11 @@ import tempfile
 import uuid
 from dataclasses import replace
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Callable, Protocol, TypeVar
 
+from hub_runtime import docker_stop_seconds
 from btctl_auth import render_authentik_edge
+from btctl_engine import archive_stale_engine_journal, engine_policy_error
 from btctl_core import (
     ConfigError,
     DeploymentPlan,
@@ -20,15 +22,103 @@ from btctl_core import (
     DockerProbeBase,
     InstallAttemptStore,
     InstallConfig,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_NAMESPACE,
+    LABEL_READER_KEY,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_VERSION_KEY,
+    LEGACY_LABEL_NAMESPACE,
+    LEGACY_LABEL_INSTALL_ID_KEY,
+    LEGACY_LABEL_MANAGED_BY_KEY,
+    LEGACY_LABEL_REVISION_KEY,
+    LEGACY_LABEL_ROLE_KEY,
+    LEGACY_LABEL_SOURCE_KEY,
+    LEGACY_LABEL_VERSION_KEY,
     OperationLock,
+    StatePublicationUncertain,
     StateStore,
     _fsync_directory,
     ensure_directory_durable,
+    is_lower_release_version,
+    is_v3_fix_forward_path,
+    read_private_text,
 )
+
+
+if TYPE_CHECKING:
+    from btctl_hub import HubPlan, HubState, HubStateStore
+
+
+_InstalledState = TypeVar("_InstalledState", DeploymentState, "HubState")
 
 
 class InstallError(RuntimeError):
     """A live deployment precondition or postcondition was not satisfied."""
+
+
+def _require_runtime_engine(config, labels: dict, image_id: object) -> None:
+    """Python images only, unless the engine journal records this exact image.
+
+    ADR-023 keeps the released operator Python-only; ADR-025 admits a Rust
+    image solely as the recorded runtime of a journaled engine switch.
+    """
+    error = engine_policy_error(config, labels, image_id)
+    if error is not None:
+        raise InstallError(error)
+
+
+class InstallCommitPending(InstallError):
+    """State may own the running deployment. Never roll it back on this error."""
+
+
+def _publish_install(
+    store: StateStore | HubStateStore,
+    state: _InstalledState,
+    previous: _InstalledState | None,
+    attempts: InstallAttemptStore,
+    config,
+) -> _InstalledState:
+    """Only permit rollback if the pre-install state is provably unchanged."""
+    try:
+        if previous is not None:
+            store.archive(previous)
+        try:
+            archive_stale_engine_journal(config, state.install_id)
+        except ConfigError as exc:
+            raise InstallError(str(exc)) from exc
+        store.save(state)
+    except BaseException as exc:
+        # Even a pre-rename failure may roll back only while the original
+        # destination is intact. An uncertain rename always preserves evidence.
+        try:
+            store.path.lstat()
+        except FileNotFoundError:
+            unchanged = previous is None
+        except OSError:
+            unchanged = False
+        else:
+            try:
+                unchanged = previous is not None and store.load() == previous
+            except Exception:
+                unchanged = False
+        if unchanged and not isinstance(exc, StatePublicationUncertain):
+            raise
+        raise InstallCommitPending(
+            "install state publication is uncertain; runtime and credentials preserved. "
+            "Run doctor and retry the same operation with the same configuration"
+        ) from exc
+    try:
+        attempts.remove()
+    except BaseException as exc:
+        raise InstallCommitPending(
+            "runtime state committed but install-attempt cleanup failed; "
+            "run doctor before further lifecycle operations"
+        ) from exc
+    return state
 
 
 def _completed_uninstall_for_reinstall(
@@ -49,6 +139,33 @@ def _completed_uninstall_for_reinstall(
         raise InstallError("deployment state already exists; use doctor or upgrade")
     if state.install_profile != config.install_profile:
         raise InstallError("completed uninstall belongs to a different install profile")
+    if is_v3_fix_forward_path(config.identity.version, state.version):
+        try:
+            lower = is_lower_release_version(config.identity.version, state.version)
+        except ConfigError as exc:
+            raise InstallError(
+                "completed uninstall recorded version is invalid; refusing reinstall"
+            ) from exc
+        if lower:
+            raise InstallError(
+                f"checkout version {config.identity.version} is lower than the "
+                f"completed uninstall version {state.version}; refusing reinstall"
+            )
+        history_dir = Path(config.state_dir) / "history"
+        history_name = f"{state.install_id}-{state.status}.json"
+        if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+            try:
+                archived = json.loads(
+                    read_private_text(history_dir, history_name, label="state history")
+                )
+            except (ConfigError, json.JSONDecodeError) as exc:
+                raise InstallError(
+                    "completed uninstall does not match its archived state history"
+                ) from exc
+            if archived != state.to_dict():
+                raise InstallError(
+                    "completed uninstall does not match its archived state history"
+                )
     identities = {
         "api": "name",
         "proxy": "name",
@@ -102,7 +219,7 @@ def _validate_data_destination(path: Path, *, allow_nonempty: bool) -> None:
 
 
 def _install_attempt_payload(
-    plan: DeploymentPlan,
+    plan: DeploymentPlan | HubPlan,
     install_id: str,
     *,
     status: str = "prepared",
@@ -122,7 +239,7 @@ def _install_attempt_payload(
 
 
 def _cleaned_attempt_matches(
-    attempt: dict[str, object], plan: DeploymentPlan
+    attempt: dict[str, object], plan: DeploymentPlan | HubPlan
 ) -> bool:
     """Authorize retained-data retry only from exact completed cleanup evidence."""
     return (
@@ -134,6 +251,95 @@ def _cleaned_attempt_matches(
         and attempt.get("install_profile") == plan.install_profile
         and attempt.get("resources") == plan.resources
         and attempt.get("cleanup_errors") == []
+    )
+
+
+def _committed_attempt(
+    attempts: InstallAttemptStore,
+    state: DeploymentState | HubState,
+    plan: DeploymentPlan | HubPlan,
+) -> dict[str, object] | None:
+    """Require the exact journal identity before diagnosis or lifecycle cleanup."""
+    try:
+        attempts.path.lstat()
+    except FileNotFoundError:
+        return None
+    try:
+        attempt = attempts.load()
+    except (ConfigError, OSError) as exc:
+        raise InstallCommitPending("install attempt is unreadable, preserve it and run doctor") from exc
+    if state.status in {"uninstalled", "rolled_back"} and _cleaned_attempt_matches(attempt, plan):
+        return None
+    expected = _install_attempt_payload(plan, state.install_id, status="starting")
+    if any(attempt[key] != value for key, value in expected.items()) or any(
+        getattr(state, key) != getattr(plan, key)
+        for key in ("version", "revision", "image", "config_fingerprint", "install_profile")
+    ):
+        raise InstallCommitPending("install attempt does not match committed state, run doctor")
+    return attempt
+
+
+def _reconcile_install(
+    store: StateStore | HubStateStore,
+    attempts: InstallAttemptStore,
+    plan: DeploymentPlan | HubPlan,
+    verify_runtime: Callable[[], bool],
+) -> DeploymentState | HubState | None:
+    """Finish an interrupted commit under the operation lock, without rebuilding."""
+    if not attempts.path.exists() or not store.path.exists():
+        return None
+    try:
+        state = store.load()
+        attempt = _committed_attempt(attempts, state, plan)
+        if attempt is None:
+            return None
+        if state.status not in {"installed", "adopted"}:
+            raise InstallCommitPending("pending install has no matching active state, run doctor")
+
+        # Only the IDs and digests acquired during installation may extend
+        # the planned inventory. Doctor verifies them against the live runtime.
+        resources = copy.deepcopy(plan.resources)
+        for role, fields in (
+            ("api", ("id",)), ("proxy", ("id",)), ("private_network", ("id",)),
+            ("hub", ("id", "image_id")), ("identity_edge_config", ("sha256",)),
+            ("api_template", ("sha256",)), ("proxy_template", ("sha256",)),
+        ):
+            if role not in resources:
+                continue
+            actual = state.resources.get(role)
+            for field in fields:
+                value = actual.get(field) if isinstance(actual, dict) else None
+                if not isinstance(value, str) or not value:
+                    raise InstallCommitPending("published resource identity is incomplete, run doctor")
+                resources[role][field] = value
+        planned = type(state).new(install_id=state.install_id, plan=plan)
+        if state != replace(planned, status=state.status, resources=resources):
+            raise InstallCommitPending("published installation does not match this plan, run doctor")
+        if not verify_runtime():
+            raise InstallCommitPending("published deployment failed verification, run doctor")
+        _fsync_directory(store.state_dir)
+        if store.load() != state:
+            raise InstallCommitPending("install evidence changed during recovery, run doctor")
+        attempts.remove(expected=attempt)
+        return state
+    except (ConfigError, OSError) as exc:
+        raise InstallCommitPending(
+            "install evidence could not be reconciled; run doctor before retrying"
+        ) from exc
+
+
+def _resume_split_install(
+    docker: ComposeDocker, config: InstallConfig, plan: DeploymentPlan
+) -> DeploymentState | None:
+    def verify() -> bool:
+        # The lifecycle module itself imports both split installers.
+        from btctl_lifecycle import DeploymentDoctor
+
+        return DeploymentDoctor(docker).run(config, plan, _operation_locked=True).ok
+
+    directory = Path(config.state_dir)
+    return _reconcile_install(
+        StateStore(directory), InstallAttemptStore(directory), plan, verify
     )
 
 
@@ -180,46 +386,50 @@ def _probe_runtime_dependencies(
     proxy = str(plan.resources["proxy"]["name"])
     docker.probe_http(proxy, f"{config.reader_upstream}/")
     if config.reader_type == "kavita":
-        authority = f"{config.reader_upstream}/api/Account"
+        docker.probe_reader_auth(api, "kavita", f"{config.reader_upstream}/api/Account")
     elif config.uses_reader_session:
-        authority = f"{config.reader_upstream}/ajax/emailstat"
+        # CWA answers an unauthenticated session with its HTML login page (200).
+        docker.probe_reader_auth(api, "cwa", f"{config.reader_upstream}/ajax/emailstat")
     else:
-        authority = (
+        docker.probe_auth(
+            api,
             f"{config.authentik_outpost_url}"
-            f"/outpost.goauthentik.io/auth/{config.reverse_proxy}"
+            f"/outpost.goauthentik.io/auth/{config.reverse_proxy}",
         )
-    docker.probe_auth(api, authority)
     docker.probe_sqlite(api, "/app/data/translations.db")
 
 
 class ComposeDocker(DockerProbeBase, Protocol):
-    def build_image(self, repository: Path, image: str, labels: dict[str, str]) -> None: ...
+    def build_image(
+        self, repository: Path, image: str, labels: dict[str, str],
+        *, dockerfile: str = "Dockerfile",
+    ) -> None: ...
     def prepare_data_directory(self, image: str, path: Path) -> None: ...
     def remove_data_credential(self, image: str, path: Path, filename: str) -> None: ...
     def compose_validate(self, document: Path, project: str) -> None: ...
     def compose_up(self, document: Path, project: str) -> None: ...
-    def compose_down(self, document: Path, project: str) -> None: ...
+    def compose_down(self, document: Path, project: str, timeout_seconds: int = 20) -> None: ...
 
 
 def _labels(config: InstallConfig, role: str, install_id: str) -> dict[str, str]:
     labels = {
-        "io.book-translator.managed-by": "btctl",
-        "io.book-translator.install-id": install_id,
-        "io.book-translator.role": role,
-        "io.book-translator.version": config.identity.version,
-        "io.book-translator.revision": config.identity.sha,
-        "io.book-translator.reader": config.reader_type,
-        "io.cwa-translate.managed-by": "btctl",
-        "io.cwa-translate.install-id": install_id,
-        "io.cwa-translate.role": role,
-        "io.cwa-translate.version": config.identity.version,
-        "io.cwa-translate.revision": config.identity.sha,
+        LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LABEL_INSTALL_ID_KEY: install_id,
+        LABEL_ROLE_KEY: role,
+        LABEL_VERSION_KEY: config.identity.version,
+        LABEL_REVISION_KEY: config.identity.sha,
+        LABEL_READER_KEY: config.reader_type,
+        LEGACY_LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LEGACY_LABEL_INSTALL_ID_KEY: install_id,
+        LEGACY_LABEL_ROLE_KEY: role,
+        LEGACY_LABEL_VERSION_KEY: config.identity.version,
+        LEGACY_LABEL_REVISION_KEY: config.identity.sha,
     }
     if config.reader_type != "cwa":
         labels = {
             key: value
             for key, value in labels.items()
-            if not key.startswith("io.cwa-translate.")
+            if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
         }
     return labels
 
@@ -242,7 +452,7 @@ def _verify_private_network(
         labels_match = all(
             labels.get(key) == value
             for key, value in expected_labels.items()
-            if key.startswith("io.cwa-translate.")
+            if key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
         )
     if (
         not isinstance(identifier, str)
@@ -298,6 +508,23 @@ def _compose_proxy_environment(config: InstallConfig) -> dict[str, str]:
         "BT_ROLE": "proxy",
         "BT_API_UPSTREAM": "http://translator-api:8390",
     }
+
+
+def _matches_compose_artifact(actual: object, expected: dict) -> bool:
+    """Accept an exact current document or the complete pre-grace format."""
+    if actual == expected:
+        return True
+    previous = copy.deepcopy(expected)
+    for service in previous["services"].values():
+        if "stop_grace_period" not in service:
+            return False
+        del service["stop_grace_period"]
+        service.pop("stop_signal", None)
+    return actual == previous
+
+
+def _split_stop_seconds(config: InstallConfig) -> int:
+    return docker_stop_seconds(config.api_environment())
 
 
 def render_compose(
@@ -393,6 +620,9 @@ def render_compose(
             {"target": 8080, "published": config.proxy_port, "protocol": "tcp"}
         ]
 
+    if not _inline_environment:
+        api["stop_grace_period"] = proxy["stop_grace_period"] = f"{_split_stop_seconds(config)}s"
+        proxy["stop_signal"] = "SIGQUIT"
     networks: dict[str, object] = {
         "private": {
             "name": plan.resources["private_network"]["name"],
@@ -433,14 +663,14 @@ def render_schema1_compose(
         labels = service["labels"]
         assert isinstance(labels, dict)
         for key in list(labels):
-            if key.startswith("io.book-translator."):
+            if key.startswith(f"{LABEL_NAMESPACE}."):
                 labels.pop(key)
     private = networks["private"]
     assert isinstance(private, dict)
     private_labels = private["labels"]
     assert isinstance(private_labels, dict)
     for key in list(private_labels):
-        if key.startswith("io.book-translator."):
+        if key.startswith(f"{LABEL_NAMESPACE}."):
             private_labels.pop(key)
     proxy = services["proxy"]
     assert isinstance(proxy, dict)
@@ -780,16 +1010,17 @@ class ComposeInstaller:
             raise InstallError("local image build did not produce an inspectable image")
         labels = image.get("Config", {}).get("Labels", {}) or {}
         expected = {
-            "io.book-translator.version": config.identity.version,
-            "io.book-translator.revision": config.identity.sha,
+            LABEL_VERSION_KEY: config.identity.version,
+            LABEL_REVISION_KEY: config.identity.sha,
         }
         if allow_legacy_labels and config.reader_type == "cwa":
             expected = {
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
             }
         if any(labels.get(key) != value for key, value in expected.items()):
             raise InstallError("local image identity labels do not match the checkout")
+        _require_runtime_engine(config, labels, image["Id"])
         return image["Id"]
 
     def _verify_container(
@@ -814,7 +1045,7 @@ class ComposeInstaller:
             expected_labels = {
                 key: value
                 for key, value in expected_labels.items()
-                if key.startswith("io.cwa-translate.")
+                if key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
             }
         if any(labels.get(key) != value for key, value in expected_labels.items()):
             raise InstallError(f"{role} container ownership labels do not match")
@@ -840,6 +1071,7 @@ class ComposeInstaller:
             expected_environment.pop("BT_READER_UPSTREAM", None)
             expected_environment.pop("BT_READER_VERSION", None)
             expected_environment.pop("BT_READER_CONTRACT_VERSION", None)
+            expected_environment["BT_BROWSER_AUTH_MODE"] = "cwa_session"
         if allow_legacy_labels and role == "api":
             for name in (
                 "BT_READER_CONNECTOR_ID",
@@ -908,6 +1140,9 @@ class ComposeInstaller:
                     _allow_existing_data=_allow_existing_data,
                     _allow_rolled_back_state=_allow_rolled_back_state,
                 )
+        recovered = _resume_split_install(self.docker, config, plan)
+        if recovered is not None:
+            return recovered
         previous_state = self._preflight(
             config,
             plan,
@@ -933,24 +1168,29 @@ class ComposeInstaller:
         api_environment_path = Path(config.state_dir) / "api.env"
         proxy_environment_path = Path(config.state_dir) / "proxy.env"
         start_attempted = False
-        state_committed = False
         session_key_preexisting = False
         try:
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.cwa-translate.version": config.identity.version,
-                "io.cwa-translate.revision": config.identity.sha,
-                "io.cwa-translate.source": "local-checkout",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LEGACY_LABEL_VERSION_KEY: config.identity.version,
+                LEGACY_LABEL_REVISION_KEY: config.identity.sha,
+                LEGACY_LABEL_SOURCE_KEY: "local-checkout",
             }
             if config.reader_type != "cwa":
                 image_labels = {
                     key: value
                     for key, value in image_labels.items()
-                    if not key.startswith("io.cwa-translate.")
+                    if not key.startswith(f"{LEGACY_LABEL_NAMESPACE}.")
                 }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(
                 config, self.docker.inspect_image(config.image)
             )
@@ -1023,19 +1263,12 @@ class ComposeInstaller:
                 DeploymentState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = StateStore(Path(config.state_dir))
-            if previous_state is not None:
-                state_store.archive(previous_state)
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                StateStore(Path(config.state_dir)), state, previous_state, attempt_store, config
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
             if not start_attempted:
                 try:
@@ -1058,7 +1291,7 @@ class ComposeInstaller:
                 raise
             if start_attempted:
                 try:
-                    self.docker.compose_down(document_path, config.install_name)
+                    self.docker.compose_down(document_path, config.install_name, _split_stop_seconds(config))
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(_bounded_error("compose", cleanup_exc))
             if start_attempted and not cleanup_errors:
@@ -1116,6 +1349,11 @@ class ComposeAdopter:
         if not _operation_locked:
             with OperationLock(Path(config.state_dir)):
                 return self.adopt(config, plan, _operation_locked=True)
+        if config.engine != "python":
+            raise InstallError(
+                "adoption supports only the Python runtime engine; "
+                "a Rust install is managed by install, doctor, and uninstall"
+            )
         if config.install_profile != "compose-existing":
             raise InstallError("Compose adoption requires compose-existing profile")
         self.docker.require_available()
@@ -1156,19 +1394,19 @@ class ComposeAdopter:
             labels = container.get("Config", {}).get("Labels", {}) if container else {}
             if (
                 not container
-                or labels.get("io.book-translator.managed-by") != "btctl"
-                or labels.get("io.book-translator.role") != role
-                or labels.get("io.book-translator.version") != config.identity.version
-                or labels.get("io.book-translator.revision") != config.identity.sha
-                or not labels.get("io.book-translator.install-id")
+                or labels.get(LABEL_MANAGED_BY_KEY) != LABEL_MANAGED_BY_VALUE
+                or labels.get(LABEL_ROLE_KEY) != role
+                or labels.get(LABEL_VERSION_KEY) != config.identity.version
+                or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+                or not labels.get(LABEL_INSTALL_ID_KEY)
             ):
                 raise InstallError(f"{role} ownership labels are missing or incompatible")
         install_id = containers["api"]["Config"]["Labels"][
-            "io.book-translator.install-id"
+            LABEL_INSTALL_ID_KEY
         ]
         if (
             containers["proxy"]["Config"]["Labels"].get(
-                "io.book-translator.install-id"
+                LABEL_INSTALL_ID_KEY
             )
             != install_id
         ):

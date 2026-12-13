@@ -34,6 +34,7 @@ from translator import (
     BT_REQUEST_DEADLINE_SECONDS,
     BT_UPSTREAM_QUEUE_TIMEOUT, SegmentProtocolError,
     ProviderUnavailableError, create_work_budget, model_for_provider,
+    provider_name_for_identity,
     cache_lookup_backends, translation_groups, batch_cache_contract,
     single_cache_contract, matching_glossary, singleflight_stats, BatchRecoveryTracker,
     RECOVERY_METRIC_NAMES,
@@ -327,8 +328,10 @@ def _stale_provider_policy(data: dict) -> bool:
     if (
         not isinstance(policy, dict)
         or set(policy) != {"primary", "fallback", "generation"}
-        or policy.get("primary") not in {"local", "remote"}
-        or policy.get("fallback") not in {None, "local", "remote"}
+        or not isinstance(policy.get("primary"), str)
+        or policy["primary"] not in {"local", "remote"}
+        or (policy["fallback"] is not None and not isinstance(policy["fallback"], str))
+        or policy["fallback"] not in {None, "local", "remote"}
         or not isinstance(policy.get("generation"), str)
         or len(policy.get("generation")) != 32
     ):
@@ -1155,7 +1158,9 @@ def _translate_paragraphs(
                 translated = item.text
                 backend = item.provider
                 translations[index] = translated
-                backends[index] = backend or "unknown"
+                backends[index] = (
+                    provider_name_for_identity(backend) if backend else "unknown"
+                )
                 error_codes[index] = item.error_code
                 retry_after_seconds[index] = item.retry_after_seconds
                 if translated.startswith("[TRANSLATION ERROR:"):
@@ -1338,9 +1343,13 @@ def after_request_hook(response):
     # Timing (M5)
     elapsed_ms = int((time.monotonic() - getattr(request, "start_time", time.monotonic())) * 1000)
     req_id = getattr(request, "request_id", "unknown")
+    route = request.url_rule.rule if request.url_rule else "<unmatched>"
+    method = request.method if request.method in {"GET", "HEAD", "OPTIONS", "POST", "DELETE", "PUT", "PATCH"} else "OTHER"
+    if route not in ("/ping", "/health", "/ready"):
+        response.headers["Cache-Control"] = "no-store"
     log.info(
         "req=%s method=%s path=%s status=%d elapsed=%dms",
-        req_id, request.method, request.path, response.status_code, elapsed_ms,
+        req_id, method, route, response.status_code, elapsed_ms,
     )
     response.headers["X-Request-ID"] = req_id
 
@@ -1530,9 +1539,8 @@ def get_provider_policy():
     return response
 
 
-@app.route("/health/deep")
-def deep_health():
-    """Operator-only provider probe using normal work and concurrency caps."""
+def _require_operator():
+    """Require the independent operator credential after request authentication."""
     provided_token = request.headers.get("X-BT-Token", "")
     if API_TOKEN:
         authorized = _token_matches(provided_token, API_TOKEN)
@@ -1551,6 +1559,15 @@ def deep_health():
             "request_id": getattr(request, "request_id", None),
         }), 401
 
+    return None
+
+
+@app.route("/health/deep")
+def deep_health():
+    """Operator-only provider probe using normal work and concurrency caps."""
+    rejection = _require_operator()
+    if rejection is not None:
+        return rejection
     try:
         backend_health = check_backend_health(create_work_budget())
     except WorkBudgetExceeded as exc:
@@ -1581,6 +1598,10 @@ def _invalidate_stats_cache() -> None:
 @app.route("/stats")
 def stats():
     """Return cache statistics (snapshot held for a few seconds)."""
+    if AUTHENTICATOR.mode in _COOKIE_BROWSER_AUTH_MODES:
+        rejection = _require_operator()
+        if rejection is not None:
+            return rejection
     now = time.monotonic()
     with _stats_cache_lock:
         payload = _stats_cache["data"]
@@ -1596,6 +1617,10 @@ def stats():
 @app.route("/metrics")
 def metrics():
     """Return fixed-cardinality, content-free request metrics (M5)."""
+    if AUTHENTICATOR.mode in _COOKIE_BROWSER_AUTH_MODES:
+        rejection = _require_operator()
+        if rejection is not None:
+            return rejection
     with _metrics_lock:
         snapshot = copy.deepcopy(_metrics)
     total = snapshot["total_requests"]
@@ -1804,7 +1829,7 @@ def translate():
         "translated": translated,
         "cached": False,
         "elapsed_ms": elapsed_ms,
-        "backend": backend,
+        "backend": provider_name_for_identity(backend),
         "request_id": req_id,
     })
 
@@ -1997,7 +2022,7 @@ def translate_stream():
                     type(e).__name__,
                 )
 
-            yield f"event: done\ndata: {json.dumps({'translated': complete_translation, 'cached': False, 'backend': backend_used, 'elapsed_ms': elapsed_ms, 'request_id': req_id})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'translated': complete_translation, 'cached': False, 'backend': provider_name_for_identity(backend_used), 'elapsed_ms': elapsed_ms, 'request_id': req_id})}\n\n"
         except WorkBudgetExceeded as exc:
             elapsed_ms = int((time.monotonic() - start) * 1000)
             _record_metric(elapsed_ms, hits=0, misses=1, error=True)

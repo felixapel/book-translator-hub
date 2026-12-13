@@ -6,18 +6,10 @@ problem, and include a regression test for behavior changes.
 ## Development setup
 
 1. Fork and clone the repository, then create a short-lived branch.
-2. Install Python 3.11 and Node from `.node-version`.
-3. Create a virtual environment and install the reviewed lock:
-
-   ```bash
-   python3 -m venv .venv
-   . .venv/bin/activate
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements.txt
-   python -m pip install --require-hashes --only-binary=:all: \
-     -r requirements/requirements-audit.txt
-   npm ci
-   ```
+2. Install Python 3.11, uv, the Node version from `.node-version` and the
+   Chromium system dependencies listed in the [development guide](docs/maintainers/development.md).
+3. Run `bash scripts/dev.sh` to bootstrap the checkout and verify it.
+   Use `source .venv/bin/activate` before running individual Python tests.
 
 Tests use fakes and do not need an LLM key. Keep real credentials in a private
 environment file outside the checkout; never commit `.env`, cookies, book text,
@@ -25,25 +17,17 @@ provider keys, or generated deployment state.
 
 ## Required checks
 
-Run the smallest relevant test while developing, then the maintained gates
-before opening a pull request:
+Run focused tests while developing, then `bash scripts/dev.sh verify`
+before opening a pull request. The shared scripts enforce the same ordered
+backend and frontend gates in both forges. To run individual checks use
+`python3 -m unittest discover -v -s tests/python -t .`, `npm test` or
+`npm run test:e2e`. Refresh locked Node dependencies with `npm ci`.
+
+The online dependency gates also require the following commands.
 
 ```bash
-python3 -m tests.python.test_translation
-python3 -m tests.python.test_hardening
-python3 -m coverage erase
-python3 -m coverage run --branch --source=. \
-  --omit='.venv/*,tests/*,tools/*' -m unittest discover -v tests/python
-python3 -m coverage report --precision=1 --show-missing --fail-under=60
-git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
-node -c static/translator.js
-node -c static/loader.js
-npm ci
+python3 -m pip_audit -r requirements/requirements.txt --strict --disable-pip --no-deps
 npm audit --audit-level=high
-npm test
-npx playwright install --with-deps --only-shell chromium
-npm run test:e2e
 ```
 
 Container or installer changes must also run the applicable smoke commands in

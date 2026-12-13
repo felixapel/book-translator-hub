@@ -1,0 +1,630 @@
+{
+  "cases": [
+    {
+      "id": "escaped",
+      "identifier": "12345678123442348234123456789abc",
+      "language": "Spanish",
+      "paragraphs": [
+        " Primero & <segundo>. ",
+        " ",
+        "Despu\u00e9s \ud83c\udf31."
+      ],
+      "result": {
+        "accepted": true,
+        "filename": "caf_____chapter.epub",
+        "members": [
+          {
+            "compression": 0,
+            "content_utf8": "application/epub+zip",
+            "name": "mimetype"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n  <rootfiles>\n    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\n  </rootfiles>\n</container>\n",
+            "name": "META-INF/container.xml"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package version=\"2.0\" xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"bookid\">\n  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n    <dc:title>Caf\u00e9 &amp; &lt;chapter&gt;</dc:title>\n    <dc:language>es</dc:language>\n    <dc:identifier id=\"bookid\">urn:uuid:12345678123442348234123456789abc</dc:identifier>\n  </metadata>\n  <manifest>\n    <item id=\"chapter\" href=\"chapter.xhtml\" media-type=\"application/xhtml+xml\"/>\n    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n  </manifest>\n  <spine toc=\"ncx\">\n    <itemref idref=\"chapter\"/>\n  </spine>\n</package>\n",
+            "name": "OEBPS/content.opf"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">\n  <head>\n    <meta name=\"dtb:uid\" content=\"urn:uuid:12345678123442348234123456789abc\"/>\n  </head>\n  <docTitle><text>Caf\u00e9 &amp; &lt;chapter&gt;</text></docTitle>\n  <navMap>\n    <navPoint id=\"chapter\" playOrder=\"1\">\n      <navLabel><text>Caf\u00e9 &amp; &lt;chapter&gt;</text></navLabel>\n      <content src=\"chapter.xhtml\"/>\n    </navPoint>\n  </navMap>\n</ncx>\n",
+            "name": "OEBPS/toc.ncx"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"es\" lang=\"es\">\n<head>\n<title>Caf\u00e9 &amp; &lt;chapter&gt;</title>\n</head>\n<body>\n<h1>Caf\u00e9 &amp; &lt;chapter&gt;</h1>\n    <p>Primero &amp; &lt;segundo&gt;.</p>\n    <p>Despu\u00e9s \ud83c\udf31.</p>\n</body>\n</html>\n",
+            "name": "OEBPS/chapter.xhtml"
+          }
+        ]
+      },
+      "title": "  Caf\u00e9 & <chapter>  "
+    },
+    {
+      "id": "xml-controls",
+      "identifier": "12345678123442348234123456789abc",
+      "language": "Chinese (Traditional)",
+      "paragraphs": [
+        "one\u0000two",
+        "three\uffff",
+        "\u0002"
+      ],
+      "result": {
+        "accepted": true,
+        "filename": "a____b.epub",
+        "members": [
+          {
+            "compression": 0,
+            "content_utf8": "application/epub+zip",
+            "name": "mimetype"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n  <rootfiles>\n    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\n  </rootfiles>\n</container>\n",
+            "name": "META-INF/container.xml"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package version=\"2.0\" xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"bookid\">\n  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n    <dc:title>A &amp; B</dc:title>\n    <dc:language>zh-Hant</dc:language>\n    <dc:identifier id=\"bookid\">urn:uuid:12345678123442348234123456789abc</dc:identifier>\n  </metadata>\n  <manifest>\n    <item id=\"chapter\" href=\"chapter.xhtml\" media-type=\"application/xhtml+xml\"/>\n    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n  </manifest>\n  <spine toc=\"ncx\">\n    <itemref idref=\"chapter\"/>\n  </spine>\n</package>\n",
+            "name": "OEBPS/content.opf"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">\n  <head>\n    <meta name=\"dtb:uid\" content=\"urn:uuid:12345678123442348234123456789abc\"/>\n  </head>\n  <docTitle><text>A &amp; B</text></docTitle>\n  <navMap>\n    <navPoint id=\"chapter\" playOrder=\"1\">\n      <navLabel><text>A &amp; B</text></navLabel>\n      <content src=\"chapter.xhtml\"/>\n    </navPoint>\n  </navMap>\n</ncx>\n",
+            "name": "OEBPS/toc.ncx"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"zh-Hant\" lang=\"zh-Hant\">\n<head>\n<title>A &amp; B</title>\n</head>\n<body>\n<h1>A &amp; B</h1>\n    <p>onetwo</p>\n    <p>three</p>\n</body>\n</html>\n",
+            "name": "OEBPS/chapter.xhtml"
+          }
+        ]
+      },
+      "title": "A\u0001 & B"
+    },
+    {
+      "id": "unknown-language-offline",
+      "identifier": "12345678123442348234123456789abc",
+      "language": "unknown",
+      "paragraphs": [
+        "one"
+      ],
+      "result": {
+        "accepted": true,
+        "filename": "synthetic.epub",
+        "members": [
+          {
+            "compression": 0,
+            "content_utf8": "application/epub+zip",
+            "name": "mimetype"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n  <rootfiles>\n    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\n  </rootfiles>\n</container>\n",
+            "name": "META-INF/container.xml"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package version=\"2.0\" xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"bookid\">\n  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n    <dc:title>Synthetic</dc:title>\n    <dc:language>en</dc:language>\n    <dc:identifier id=\"bookid\">urn:uuid:12345678123442348234123456789abc</dc:identifier>\n  </metadata>\n  <manifest>\n    <item id=\"chapter\" href=\"chapter.xhtml\" media-type=\"application/xhtml+xml\"/>\n    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n  </manifest>\n  <spine toc=\"ncx\">\n    <itemref idref=\"chapter\"/>\n  </spine>\n</package>\n",
+            "name": "OEBPS/content.opf"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">\n  <head>\n    <meta name=\"dtb:uid\" content=\"urn:uuid:12345678123442348234123456789abc\"/>\n  </head>\n  <docTitle><text>Synthetic</text></docTitle>\n  <navMap>\n    <navPoint id=\"chapter\" playOrder=\"1\">\n      <navLabel><text>Synthetic</text></navLabel>\n      <content src=\"chapter.xhtml\"/>\n    </navPoint>\n  </navMap>\n</ncx>\n",
+            "name": "OEBPS/toc.ncx"
+          },
+          {
+            "compression": 8,
+            "content_utf8": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\" lang=\"en\">\n<head>\n<title>Synthetic</title>\n</head>\n<body>\n<h1>Synthetic</h1>\n    <p>one</p>\n</body>\n</html>\n",
+            "name": "OEBPS/chapter.xhtml"
+          }
+        ]
+      },
+      "title": " Synthetic "
+    },
+    {
+      "id": "empty-title",
+      "identifier": "12345678123442348234123456789abc",
+      "language": "English",
+      "paragraphs": [
+        "one"
+      ],
+      "result": {
+        "accepted": false,
+        "error": "'title' must be a non-empty string"
+      },
+      "title": " \u0001 "
+    },
+    {
+      "id": "empty-paragraphs",
+      "identifier": "12345678123442348234123456789abc",
+      "language": "English",
+      "paragraphs": [
+        " ",
+        "\u0000"
+      ],
+      "result": {
+        "accepted": false,
+        "error": "'paragraphs' must contain at least one non-empty entry"
+      },
+      "title": "Synthetic"
+    }
+  ],
+  "language_codes": {
+    "Afrikaans": "af",
+    "Albanian": "sq",
+    "Amharic": "am",
+    "Arabic": "ar",
+    "Aymara": "ay",
+    "Basque": "eu",
+    "Bengali": "bn",
+    "Bosnian": "bs",
+    "Bulgarian": "bg",
+    "Burmese": "my",
+    "Catalan": "ca",
+    "Cebuano": "ceb",
+    "Chewa": "ny",
+    "Chinese": "zh",
+    "Chinese (Traditional)": "zh-Hant",
+    "Croatian": "hr",
+    "Czech": "cs",
+    "Danish": "da",
+    "Dutch": "nl",
+    "English": "en",
+    "Esperanto": "eo",
+    "Estonian": "et",
+    "Finnish": "fi",
+    "French": "fr",
+    "Gaelic": "gd",
+    "Galician": "gl",
+    "Ganda": "lg",
+    "German": "de",
+    "Greek": "el",
+    "Guarani": "gn",
+    "Gujarati": "gu",
+    "Hausa": "ha",
+    "Hawaiian": "haw",
+    "Hebrew": "he",
+    "Hindi": "hi",
+    "Hungarian": "hu",
+    "Icelandic": "is",
+    "Igbo": "ig",
+    "Indonesian": "id",
+    "Italian": "it",
+    "Japanese": "ja",
+    "Javanese": "jv",
+    "Kannada": "kn",
+    "Kazakh": "kk",
+    "Khmer": "km",
+    "Korean": "ko",
+    "Kyrgyz": "ky",
+    "Lao": "lo",
+    "Latin": "la",
+    "Latvian": "lv",
+    "Lingala": "ln",
+    "Lithuanian": "lt",
+    "Macedonian": "mk",
+    "Maithili": "mai",
+    "Malagasy": "mg",
+    "Malay": "ms",
+    "Malayalam": "ml",
+    "Maori": "mi",
+    "Marathi": "mr",
+    "Mongolian": "mn",
+    "Nahuatl": "nah",
+    "Navajo": "nv",
+    "Nepali": "ne",
+    "Norwegian": "no",
+    "Odia": "or",
+    "Oromo": "om",
+    "Pashto": "ps",
+    "Persian": "fa",
+    "Polish": "pl",
+    "Portuguese": "pt",
+    "Punjabi": "pa",
+    "Quechua": "qu",
+    "Romanian": "ro",
+    "Russian": "ru",
+    "Samoan": "sm",
+    "Serbian": "sr",
+    "Shona": "sn",
+    "Sindhi": "sd",
+    "Sinhala": "si",
+    "Slovak": "sk",
+    "Slovenian": "sl",
+    "Somali": "so",
+    "Spanish": "es",
+    "Sundanese": "su",
+    "Swahili": "sw",
+    "Swedish": "sv",
+    "Tagalog": "tl",
+    "Tajik": "tg",
+    "Tamil": "ta",
+    "Telugu": "te",
+    "Thai": "th",
+    "Tibetan": "bo",
+    "Turkish": "tr",
+    "Turkmen": "tk",
+    "Ukrainian": "uk",
+    "Urdu": "ur",
+    "Uzbek": "uz",
+    "Vietnamese": "vi",
+    "Welsh": "cy",
+    "Xhosa": "xh",
+    "Yoruba": "yo",
+    "Zulu": "zu"
+  },
+  "non_json": {
+    "body": {
+      "error": "Request body must be a JSON object"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 400
+  },
+  "rate_limited": {
+    "body": {
+      "error": "rate_limited",
+      "request_id": "<request-id>",
+      "retry_after": 10,
+      "retry_safe": true,
+      "scope": "api_admission"
+    },
+    "headers": {
+      "Content-Type": "application/json",
+      "Retry-After": "10"
+    },
+    "status": 429
+  },
+  "supplemental_json": [
+    {
+      "id": "export-missing-paragraphs",
+      "json": {
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-non-array",
+      "json": {
+        "paragraphs": "nope",
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'paragraphs' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-blank-title",
+      "json": {
+        "paragraphs": [
+          "ok"
+        ],
+        "title": "  "
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "Missing or invalid 'title' field"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "export-book-type",
+      "json": {
+        "book_id": 7,
+        "paragraphs": [
+          "ok"
+        ],
+        "title": "T"
+      },
+      "method": "POST",
+      "path": "/export/epub",
+      "response": {
+        "body": {
+          "error": "'book_id' must be a non-empty string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-type",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": 7,
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key must be a string"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-length",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key exceeds the 128-character limit"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-key-control",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first\nsecond",
+        "rating": 1
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "error": "feedback paragraph key contains control characters"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "id": "feedback-up",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first",
+        "rating": "up"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "feedback": {
+            "para_key": "first",
+            "rating": 1
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-revote-down",
+      "json": {
+        "book_id": "acceptance-book",
+        "para_key": "first",
+        "rating": "down"
+      },
+      "method": "POST",
+      "path": "/feedback",
+      "response": {
+        "body": {
+          "feedback": {
+            "para_key": "first",
+            "rating": -1
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-summary",
+      "json": null,
+      "method": "GET",
+      "path": "/feedback/summary?book_id=acceptance-book",
+      "response": {
+        "body": {
+          "request_id": "<request-id>",
+          "summary": {
+            "down": 1,
+            "score": -1,
+            "total": 1,
+            "up": 0
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "feedback-other-book",
+      "json": null,
+      "method": "GET",
+      "path": "/feedback/summary?book_id=other-book",
+      "response": {
+        "body": {
+          "request_id": "<request-id>",
+          "summary": {
+            "down": 0,
+            "score": 0,
+            "total": 0,
+            "up": 0
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "glossary-put",
+      "json": {
+        "book_id": "acceptance-book",
+        "source": "Text",
+        "target": "Texto"
+      },
+      "method": "POST",
+      "path": "/glossary",
+      "response": {
+        "body": {
+          "entry": {
+            "source": "Text",
+            "target": "Texto"
+          },
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "glossary-other-book",
+      "json": null,
+      "method": "GET",
+      "path": "/glossary?book_id=other-book",
+      "response": {
+        "body": {
+          "entries": [],
+          "request_id": "<request-id>"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "unauthenticated": {
+    "body": {
+      "error": "unauthorized",
+      "request_id": "<request-id>"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "status": 401
+  },
+  "unicode_validation": [
+    {
+      "error": "Paragraph 0 contains invalid Unicode",
+      "id": "paragraph-unicode",
+      "json_text": "{\"paragraphs\": [\"\\ud800\"]}",
+      "status": 400
+    },
+    {
+      "error": "'title' contains invalid Unicode",
+      "id": "title-unicode",
+      "json_text": "{\"paragraphs\": [\"x\"], \"title\": \"\\ud800\"}",
+      "status": 400
+    },
+    {
+      "error": "'title' exceeds the 200-character limit",
+      "id": "title-size-before-unicode",
+      "json_text": "{\"paragraphs\": [\"x\"], \"title\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\ud800\"}",
+      "status": 413
+    },
+    {
+      "error": "Paragraph 0 exceeds the 8000-character limit",
+      "id": "paragraph-size-before-title-unicode",
+      "json_text": "{\"paragraphs\": [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"], \"title\": \"\\ud800\"}",
+      "status": 413
+    }
+  ],
+  "wire_limits": [
+    {
+      "error": null,
+      "first_length": 1,
+      "id": "count-at-limit",
+      "last_length": 1,
+      "paragraph_count": 500,
+      "status": 200
+    },
+    {
+      "error": "Too many paragraphs (501); max 500 per export",
+      "first_length": 1,
+      "id": "count-over-limit",
+      "last_length": 1,
+      "paragraph_count": 501,
+      "status": 413
+    },
+    {
+      "error": null,
+      "first_length": 8000,
+      "id": "paragraph-at-limit",
+      "last_length": 8000,
+      "paragraph_count": 1,
+      "status": 200
+    },
+    {
+      "error": "Paragraph 0 exceeds the 8000-character limit",
+      "first_length": 8001,
+      "id": "paragraph-over-limit",
+      "last_length": 8001,
+      "paragraph_count": 1,
+      "status": 413
+    },
+    {
+      "error": null,
+      "first_length": 8000,
+      "id": "total-at-limit",
+      "last_length": 576,
+      "paragraph_count": 132,
+      "status": 200
+    },
+    {
+      "error": "Export exceeds the 1048576-character limit",
+      "first_length": 8000,
+      "id": "total-over-limit",
+      "last_length": 577,
+      "paragraph_count": 132,
+      "status": 413
+    }
+  ]
+}

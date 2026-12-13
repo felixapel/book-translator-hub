@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Translation cache entries are bound to the exact producing provider and model. Entries cached by v2.5.3 stay on disk but are not served by v3, so the first request for previously cached text after upgrading (or after switching back to v2.5.3) needs a new provider call.
+
+### Fixed
+
+- Restored clean Python and Rust runtime image builds by pinning Alpine nginx to `1.30.9-r0` after the previous package was withdrawn.
+- Updated the runtime image's SQLite library to `3.54.1-r0` to address three high-severity findings in the inherited Alpine package.
+- Hub uninstall: retain per-reader data-volume identity evidence during interrupted session-key removal and refuse ambiguous retries when retained data is unavailable or changed.
+- Engine rollback: refuse ordinary retention if a table recorded in the pre-switch snapshot has disappeared; the explicit snapshot restore remains available.
+- Lifecycle: restore schema-1 CWA doctor compatibility with the frozen inline-Compose browser-auth configuration.
+- Hub topology rollback: resume interrupted finalization without repeating completed removal, and reject journals belonging to a different installation.
+- `btctl_auth.py`: Traefik and Caddy Authentik edge fragments now strip client-supplied `Forwarded` headers; existing deployments must refresh rendered edge artifacts before `btctl doctor`.
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed

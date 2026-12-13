@@ -16,6 +16,12 @@ ACTION_WORKFLOWS = WORKFLOWS + (
 )
 
 PINNED_ACTIONS = {
+    "actions/upload-artifact": (
+        "cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v7.0.2",
+    ),
+    "actions/download-artifact": (
+        "9000827ccba6bdab643e8b6fd33ac0654aef8333", "v8.0.2",
+    ),
     "actions/checkout": (
         "34e114876b0b11c390a56381ad16ebd13914f8d5",
         "v4.3.1",
@@ -47,8 +53,9 @@ APK_PACKAGES = {
     "libxml2": "2.13.9-r5",
     "musl": "1.2.6-r3",
     "musl-utils": "1.2.6-r3",
-    "nginx": "1.30.8-r2",
+    "nginx": "1.30.9-r0",
     "pcre2": "10.49-r0",
+    "sqlite-libs": "3.54.1-r0",
     "ssl_client": "1.37.0-r32",
     "zlib": "1.4-r0",
 }
@@ -90,7 +97,7 @@ class SupplyChainContractTests(unittest.TestCase):
             )
             return re.sub(
                 r"(?m)(^  docker-smoke:\n)    runs-on: "
-                r"(?:ubuntu-latest|weebdb-docker)$",
+                r"(?:ubuntu-latest|bt-pr-docker-ephemeral)$",
                 r"\1    runs-on: PROVIDER_DOCKER_RUNNER",
                 source,
             )
@@ -103,12 +110,11 @@ class SupplyChainContractTests(unittest.TestCase):
         )
 
     def test_supply_chain_contract_is_a_required_backend_gate(self):
+        backend = (ROOT / "scripts/ci-backend.sh").read_text()
+        self.assertIn("-m unittest discover -v -s tests/python -t .", backend)
         for workflow in WORKFLOWS:
-            self.assertIn(
-                "-m unittest discover -v -s tests/python -t .",
-                workflow.read_text(),
-                f"{workflow}: every discovered contract must run in CI",
-            )
+            self.assertRegex(workflow.read_text(), r"(?m)^      - run: bash scripts/ci-backend\.sh$",
+                             f"{workflow}: every discovered contract must run in CI")
 
     def test_container_base_and_operating_system_packages_are_immutable(self):
         dockerfile = (ROOT / "Dockerfile").read_text()
@@ -240,10 +246,17 @@ class SupplyChainContractTests(unittest.TestCase):
         # Runtime image must not retain packaging tooling after install (Trivy).
         self.assertIn("pip uninstall -y setuptools wheel pip", dockerfile)
 
+    def test_supported_gunicorn_maintenance_line(self):
+        source = (ROOT / "requirements/requirements.in").read_text()
+        lock = (ROOT / "requirements/requirements.txt").read_text()
+        self.assertIn("gunicorn>=27.0.1,<28", source.splitlines())
+        self.assertRegex(lock, r"(?m)^gunicorn==27\.\d+\.\d+ ")
+
     def test_python_lock_files_pin_and_hash_every_dependency(self):
         for name in (
             "requirements.txt",
             "requirements-audit.txt",
+            "requirements-quality.txt",
             "requirements-compile.txt",
         ):
             lock = (ROOT / "requirements" / name).read_text()
@@ -252,7 +265,11 @@ class SupplyChainContractTests(unittest.TestCase):
                 r"(?m)^([a-z0-9][a-z0-9_.-]*)==([^\s]+)([^\n]*)",
                 logical_lock,
             )
-            self.assertGreater(len(requirements), 2, f"{name}: lock is unexpectedly small")
+            if name == "requirements-quality.txt":
+                self.assertEqual([(package, version) for package, version, _ in requirements],
+                                 [("ruff", "0.17.6"), ("shellcheck-py", "0.11.0.1")])
+            else:
+                self.assertGreater(len(requirements), 2, f"{name}: lock is unexpectedly small")
             for package, _version, options in requirements:
                 self.assertIn(
                     "--hash=sha256:", options, f"{name}: {package} has no sha256 hash"
@@ -289,6 +306,7 @@ class SupplyChainContractTests(unittest.TestCase):
             self.assertIn(option, compiler)
         self.assertIn("requirements.in", compiler)
         self.assertIn("requirements-audit.in", compiler)
+        self.assertIn("requirements-quality.in", compiler)
         self.assertIn("requirements-compile.in", compiler)
         reviewed_build = re.findall(
             r"(?m)^build==([^\s]+)$",

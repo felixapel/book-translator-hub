@@ -1,0 +1,234 @@
+{
+  "cases": [
+    {
+      "environment_overrides": {},
+      "id": "default-token",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "token"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_API_TOKEN": null
+      },
+      "id": "missing-token",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_API_TOKEN is required in token mode"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "cwa_session",
+        "BT_CWA_AUTH_URL": "http://reader.example.test/ajax/emailstat"
+      },
+      "id": "legacy-cwa",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "cwa_session"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_ALLOW_INSECURE_AUTH": "true",
+        "BT_AUTH_MODE": "disabled"
+      },
+      "id": "development-anonymous",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "disabled"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "disabled"
+      },
+      "id": "development-without-ack",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_AUTH_MODE=disabled requires BT_ALLOW_INSECURE_AUTH=true"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4"
+      },
+      "id": "reader-defaults",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "reader_session",
+        "session": {
+          "cookie_name": "__Host-bt-session",
+          "max_entries": 10000,
+          "max_response_bytes": 262144,
+          "origin": "https://reader.example.test",
+          "reader_type": "kavita",
+          "reader_version": "0.9.1.4",
+          "timeout": 2.0,
+          "ttl": 300
+        }
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4",
+        "BT_SESSION_TTL_SECONDS": "301"
+      },
+      "id": "reader-ttl-cap",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_SESSION_TTL_SECONDS must not exceed 300"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4",
+        "BT_SESSION_TTL_SECONDS": "120"
+      },
+      "id": "reader-ttl-short",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "reader_session",
+        "session": {
+          "cookie_name": "__Host-bt-session",
+          "max_entries": 10000,
+          "max_response_bytes": 262144,
+          "origin": "https://reader.example.test",
+          "reader_type": "kavita",
+          "reader_version": "0.9.1.4",
+          "timeout": 2.0,
+          "ttl": 120
+        }
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4",
+        "BT_SESSION_MAX_ENTRIES": "0"
+      },
+      "id": "reader-zero-cap",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_SESSION_MAX_ENTRIES must be a positive integer"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_TIMEOUT_SECONDS": "not-a-number",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4"
+      },
+      "id": "reader-invalid-timeout",
+      "result": {
+        "accepted": false,
+        "diagnostic": "BT_READER_AUTH_TIMEOUT_SECONDS must be finite and positive"
+      }
+    },
+    {
+      "environment_overrides": {
+        "BT_AUTH_MODE": "reader_session",
+        "BT_PUBLIC_ORIGIN": "https://reader.example.test",
+        "BT_READER_AUTH_MAX_RESPONSE_BYTES": "1024",
+        "BT_READER_AUTH_URL": "http://reader.example.test/api/Account",
+        "BT_READER_CONNECTOR_ID": "01234567-89ab-4cde-8123-0123456789ab",
+        "BT_READER_TYPE": "kavita",
+        "BT_READER_VERSION": "0.9.1.4"
+      },
+      "id": "reader-response-cap",
+      "result": {
+        "accepted": true,
+        "cwa_cache_max_entries": 10000,
+        "cwa_cache_ttl": 15.0,
+        "cwa_max_inflight": 8,
+        "cwa_max_response_bytes": 262144,
+        "cwa_timeout": 2.0,
+        "mode": "reader_session",
+        "session": {
+          "cookie_name": "__Host-bt-session",
+          "max_entries": 10000,
+          "max_response_bytes": 1024,
+          "origin": "https://reader.example.test",
+          "reader_type": "kavita",
+          "reader_version": "0.9.1.4",
+          "timeout": 2.0,
+          "ttl": 300
+        }
+      }
+    }
+  ],
+  "key_lifecycle": [
+    {
+      "durable_subject_retained": true,
+      "durable_subject_separate": true,
+      "operator_group_access": false,
+      "session_key_length": 32,
+      "session_key_renewed": true,
+      "session_mode": "0600",
+      "tenant_key_length": 32,
+      "tenant_key_retained": true,
+      "tenant_mode": "0600"
+    },
+    {
+      "durable_subject_retained": true,
+      "durable_subject_separate": true,
+      "operator_group_access": true,
+      "session_key_length": 32,
+      "session_key_renewed": true,
+      "session_mode": "0600",
+      "tenant_key_length": 32,
+      "tenant_key_retained": true,
+      "tenant_mode": "0640"
+    }
+  ],
+  "scope": "offline config and key relations, no session exchange or live authority"
+}

@@ -5,17 +5,19 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 import re
 from dataclasses import replace
 from pathlib import Path
 
 from btctl_compose import (
+    _matches_compose_artifact,
+    _split_stop_seconds,
     InstallError,
     _container_environment,
     _container_networks,
     _labels,
     _probe_runtime_dependencies,
+    _require_runtime_engine,
     _verify_data_bind,
     _verify_runtime_sandbox,
     _compose_environment_text,
@@ -30,6 +32,12 @@ from btctl_core import (
     StateStore,
     _fsync_directory,
     read_private_text,
+)
+from btctl_engine import (
+    cross_major_refusal,
+    journal_records_v2_origin,
+    recorded_state,
+    switch_in_progress,
 )
 from btctl_unraid import (
     ContainerSpec,
@@ -52,6 +60,7 @@ PROVIDER_ENVIRONMENT = frozenset(
         "LLM_FALLBACK_CUSTOM_ENDPOINT",
         "LLM_FALLBACK_CUSTOM_API_KEY",
         "BT_LOCAL_URL",
+        "BT_LOCAL_ALLOWED_IPV6",
     }
 )
 _RAW_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -118,6 +127,20 @@ class ProviderReconfigurer:
         dict[str, str],
         dict[str, Path],
     ]:
+        if switch_in_progress(config):
+            raise ConfigError(
+                "reconfigure is refused while an engine switch is recorded; "
+                "run rollback-engine first"
+            )
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                config.identity.major_version,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+            if refusal:
+                raise ConfigError(refusal)
         self.docker.require_available()
         paths = self._artifact_paths(config)
         if paths["journal"].exists() or paths["journal"].is_symlink():
@@ -174,7 +197,7 @@ class ProviderReconfigurer:
             expected_document = render_compose(
                 config, plan, state.install_id
             )
-            if document != expected_document:
+            if not _matches_compose_artifact(document, expected_document):
                 raise InstallError("active Compose document does not match the plan")
         try:
             current_environment = _parse_raw_environment(
@@ -196,7 +219,11 @@ class ProviderReconfigurer:
                 )
         target_environment = dict(current_environment)
         for key in PROVIDER_ENVIRONMENT:
-            target_environment[key] = desired.get(key, "")
+            # Optional keys (BT_LOCAL_ALLOWED_IPV6) stay absent like install writes them.
+            if key in desired:
+                target_environment[key] = desired[key]
+            else:
+                target_environment.pop(key, None)
         if target_environment == current_environment:
             raise ConfigError("provider configuration is already current")
         return (
@@ -259,6 +286,9 @@ class ProviderReconfigurer:
         image = self.docker.inspect_image(config.image)
         if not image or container.get("Image") != image.get("Id"):
             raise InstallError("API image identity does not match deployment state")
+        _require_runtime_engine(
+            config, (image.get("Config") or {}).get("Labels") or {}, image.get("Id")
+        )
         live_environment = _container_environment(container)
         if any(live_environment.get(key) != value for key, value in environment.items()):
             raise InstallError("API runtime environment does not match private state")
@@ -287,7 +317,7 @@ class ProviderReconfigurer:
         if any(labels.get(key) != value for key, value in expected.items()):
             raise InstallError("refusing to remove an API container with foreign ownership")
         if current.get("State", {}).get("Status") == "running":
-            self.docker.stop_container(name)
+            self.docker.stop_container(name, _split_stop_seconds(config))
         self.docker.remove_container(name)
 
     def _start_api(
@@ -302,6 +332,7 @@ class ProviderReconfigurer:
             private_name = str(plan.resources["private_network"]["name"])
             self.docker.create_container(
                 ContainerSpec(
+                    stop_seconds=_split_stop_seconds(config),
                     role="api",
                     name=api_name,
                     image=config.image,
@@ -426,7 +457,7 @@ class ProviderReconfigurer:
                 raise InstallError(
                     "active Compose document is not trustworthy"
                 ) from exc
-            if document != render_compose(config, plan, state.install_id):
+            if not _matches_compose_artifact(document, render_compose(config, plan, state.install_id)):
                 raise InstallError("active Compose document does not match the plan")
         api_name = str(plan.resources["api"]["name"])
         container = self.docker.inspect_container(api_name)

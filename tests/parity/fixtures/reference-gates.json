@@ -1,0 +1,369 @@
+{
+  "browser_cases": [
+    {
+      "file": "default-off.spec.js",
+      "project": "",
+      "title_path": [
+        "default-off.spec.js",
+        "a reader opens OFF even when this browser previously translated the book"
+      ]
+    },
+    {
+      "file": "reader-reflow.spec.js",
+      "project": "",
+      "title_path": [
+        "reader-reflow.spec.js",
+        "owned reflow relocation keeps the paragraph and never replays provider work"
+      ]
+    },
+    {
+      "file": "reader-reflow.spec.js",
+      "project": "",
+      "title_path": [
+        "reader-reflow.spec.js",
+        "user navigation overrides a pending owned reflow relocation"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "CWA admits only paragraphs intersecting the clipped multi-column viewport"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "CWA hooks and lifecycle initialize before epub.js can report a location"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "EPUB export uses current chapter document order"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "Kavita activates only on the pinned EPUB route and refreshes one rejected session"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "Kavita manga routes never load the overlay"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "a delayed glossary response from the previous book cannot replace the current glossary"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "a glossary edit in a memory-only tab refreshes another tab with opt-in persistence"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "attaching the reader observer does not cancel or duplicate active translation work"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "cache clear resumes active translation and a restored tab rechecks the epoch"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "cloud fallback consent is limited to one reader book session"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "expired glossary markers are pruned even for memory-only readers"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "expired sessions refresh once and replay glossary, feedback and export actions"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "forwarded auth presents the SSO cookie to the identity edge without a token"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "glossary mutations refresh the book cache and retain another book across reload"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "interrupted cache-clear intent is completed before reuse"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "late glossary save with an expired marker refreshes the active book"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "off-route reader releases its polling timer and document observer"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "old-unversioned glossary markers are pruned even for memory-only readers"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "overlay loaded just after route exit activates on reentry and recreates removed bar"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "paragraph position lookup reads sibling lists once per parent scan"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "polling fallback attaches a delayed iframe without replaying admitted work"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "rate limiting is presented as a visible non-fatal wait state"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "reader startup and controls work when browser storage is denied"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "reference links remain plugin-owned and preserve reader handlers after rediscovery"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "replacing an observed iframe attaches the new document before translation"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "route re-entry attaches its observer before starting translation work"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "session renewal clears consent for a changed policy"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "session renewal retains consent for the same policy"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "short reader sessions renew proportionally instead of once per second across tabs"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "the loader stays inert outside reader routes"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "the real overlay translates, reports state, and keeps cloud consent explicit"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "translated references retain delegated handlers, nested targets and safe spine navigation (/OEBPS/ch01.xhtml)"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "translated references retain delegated handlers, nested targets and safe spine navigation (about:blank)"
+      ]
+    },
+    {
+      "file": "reader.spec.js",
+      "project": "",
+      "title_path": [
+        "reader.spec.js",
+        "translated-only mode keeps original inline references keyboard-accessible"
+      ]
+    }
+  ],
+  "browser_lane": "M5 retain frontend behavior; actual Rust/stock reader verification additional",
+  "other_gates": [
+    {
+      "lane": "frontend-reference",
+      "milestone": "M5",
+      "source": "tests/frontend/test_frontend.js",
+      "verification": "Retain all assertions; actual candidate browser smoke remains separate."
+    },
+    {
+      "lane": "container-replacement",
+      "milestone": "M5",
+      "source": "scripts/container-smoke.sh",
+      "verification": "Retain reference, replace image-Python internal checks with candidate equivalent."
+    },
+    {
+      "lane": "container-and-browser",
+      "milestone": "M4/M5",
+      "source": "scripts/edge-trust-smoke.sh",
+      "verification": "Retain exact local edge fixture and smoke; independently review candidate trust."
+    },
+    {
+      "lane": "operator-container",
+      "milestone": "M4.5/M6a/M6b",
+      "source": "scripts/btctl-lifecycle-smoke.sh",
+      "verification": "Requalify image ABI and actual supported lifecycle."
+    },
+    {
+      "lane": "operator-container",
+      "milestone": "M4.5/M6a/M6b",
+      "source": "scripts/btctl-bootstrap-smoke.sh",
+      "verification": "Requalify stock bootstrap without host Python/Git."
+    },
+    {
+      "lane": "container",
+      "milestone": "M5/M6a",
+      "source": "scripts/ca-container-smoke.sh",
+      "verification": "Retain narrow CA profile; verify digest rollback separately."
+    },
+    {
+      "lane": "container",
+      "milestone": "M5",
+      "source": "scripts/hub-container-smoke.sh",
+      "verification": "Retain per-reader role and process boundaries."
+    },
+    {
+      "lane": "operator-container",
+      "milestone": "M4.5/M6a/M6b",
+      "source": "scripts/hub-btctl-lifecycle-smoke.sh",
+      "verification": "Requalify managed hub lifecycle and cross-version handoff."
+    },
+    {
+      "lane": "reference-check",
+      "milestone": "M7",
+      "source": "scripts/check_docs.py",
+      "verification": "Retain documentation consistency."
+    },
+    {
+      "lane": "reference-check",
+      "milestone": "M7",
+      "source": "scripts/audit-deps.sh",
+      "verification": "Retain Python audit; add Rust dependency/audit lane."
+    },
+    {
+      "lane": "reference-check",
+      "milestone": "M7",
+      "source": "scripts/release_preflight.py",
+      "verification": "Retain fail-closed release identities and separately review any changed policy."
+    }
+  ]
+}

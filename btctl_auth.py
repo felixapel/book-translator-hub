@@ -74,6 +74,7 @@ http:
           X-authentik-uid: ""
           X-BT-Subject: ""
           X-BT-Roles: ""
+          Forwarded: ""
     {prefix}-authentik:
       forwardAuth:
         address: "{config.authentik_outpost_url}/outpost.goauthentik.io/auth/traefik"
@@ -86,6 +87,7 @@ http:
           Cookie: ""
           X-BT-Subject: ""
           X-BT-Roles: ""
+          Forwarded: ""
     {prefix}-strip-prefix:
       stripPrefix:
         prefixes:
@@ -106,6 +108,7 @@ handle @cwa_translate_api {{
         request_header -X-authentik-uid
         request_header -X-BT-Subject
         request_header -X-BT-Roles
+        request_header -Forwarded
         forward_auth {config.authentik_outpost_url} {{
             uri /outpost.goauthentik.io/auth/caddy
             copy_headers X-Authentik-Uid
@@ -114,6 +117,7 @@ handle @cwa_translate_api {{
         request_header -Cookie
         request_header -X-BT-Subject
         request_header -X-BT-Roles
+        request_header -Forwarded
         reverse_proxy {api}
     }}
 }}

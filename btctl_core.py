@@ -9,6 +9,7 @@ except ImportError:
 import ipaddress
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -18,7 +19,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Callable, Mapping, Protocol
 from urllib.parse import urlsplit
 
 from proxy.edge_trust import parse_edge_trusted_proxies
@@ -66,6 +67,43 @@ _LLM_PROVIDERS = frozenset(
 STATE_SCHEMA_VERSION = 3
 INSTALL_ATTEMPT_SCHEMA_VERSION = 1
 
+LABEL_NAMESPACE = "io.book-translator"
+LEGACY_LABEL_NAMESPACE = "io.cwa-translate"
+LABEL_MANAGED_BY_VALUE = "btctl"
+
+LABEL_MANAGED_BY_SUFFIX = "managed-by"
+LABEL_INSTALL_ID_SUFFIX = "install-id"
+LABEL_ROLE_SUFFIX = "role"
+LABEL_VERSION_SUFFIX = "version"
+LABEL_REVISION_SUFFIX = "revision"
+LABEL_TOPOLOGY_SUFFIX = "topology"
+LABEL_SOURCE_SUFFIX = "source"
+LABEL_READER_SUFFIX = "reader"
+LABEL_ENGINE_SUFFIX = "engine"
+
+
+def label_key(suffix: str, *, legacy: bool = False) -> str:
+    """Return the Docker label key for ``suffix`` in one label namespace."""
+    return f"{LEGACY_LABEL_NAMESPACE if legacy else LABEL_NAMESPACE}.{suffix}"
+
+
+LABEL_MANAGED_BY_KEY = label_key(LABEL_MANAGED_BY_SUFFIX)
+LABEL_INSTALL_ID_KEY = label_key(LABEL_INSTALL_ID_SUFFIX)
+LABEL_ROLE_KEY = label_key(LABEL_ROLE_SUFFIX)
+LABEL_VERSION_KEY = label_key(LABEL_VERSION_SUFFIX)
+LABEL_REVISION_KEY = label_key(LABEL_REVISION_SUFFIX)
+LABEL_TOPOLOGY_KEY = label_key(LABEL_TOPOLOGY_SUFFIX)
+LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX)
+LABEL_READER_KEY = label_key(LABEL_READER_SUFFIX)
+LABEL_ENGINE_KEY = label_key(LABEL_ENGINE_SUFFIX)
+
+LEGACY_LABEL_MANAGED_BY_KEY = label_key(LABEL_MANAGED_BY_SUFFIX, legacy=True)
+LEGACY_LABEL_INSTALL_ID_KEY = label_key(LABEL_INSTALL_ID_SUFFIX, legacy=True)
+LEGACY_LABEL_ROLE_KEY = label_key(LABEL_ROLE_SUFFIX, legacy=True)
+LEGACY_LABEL_VERSION_KEY = label_key(LABEL_VERSION_SUFFIX, legacy=True)
+LEGACY_LABEL_REVISION_KEY = label_key(LABEL_REVISION_SUFFIX, legacy=True)
+LEGACY_LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX, legacy=True)
+
 # Each Kavita release carries its own browser connector contract. Keep older
 # certified pairs rather than accepting a version range or rewriting state.
 KAVITA_CERTIFIED_CONTRACTS = {
@@ -81,6 +119,23 @@ KAVITA_0_9_1_4_OCI_REVISION = "d77d956b9551227d8be2ee488b08f14aa3a341e5"
 
 class ConfigError(ValueError):
     """An installation value is ambiguous, unsafe, or incomplete."""
+
+
+def local_allowed_ipv6(value: str) -> str:
+    """Optional exact global-unicast LAN address, never a subnet or tunnel."""
+    if value == "":
+        return ""
+    if isinstance(value, str) and "%" not in value:
+        try:
+            ip = ipaddress.IPv6Address(value)
+        except ValueError:
+            pass
+        else:
+            if (ip in ipaddress.IPv6Network("2000::/3")
+                    and ip not in ipaddress.IPv6Network("2002::/16")
+                    and ip not in ipaddress.IPv6Network("2001::/32")):
+                return str(ip)
+    raise ConfigError("BT_LOCAL_ALLOWED_IPV6 must be one global IPv6 LAN address")
 
 
 def _fsync_directory(path: Path) -> None:
@@ -198,6 +253,7 @@ class DockerProbeBase(Protocol):
     def wait_healthy(self, names: list[str], timeout_seconds: int) -> None: ...
     def probe_http(self, container: str, url: str) -> None: ...
     def probe_auth(self, container: str, url: str) -> None: ...
+    def probe_reader_auth(self, container: str, reader: str, url: str) -> None: ...
     def probe_sqlite(self, container: str, database_path: str) -> None: ...
 
 
@@ -597,8 +653,60 @@ class ReleaseIdentity:
         return cls(version=version, sha=sha)
 
     @property
+    def major_version(self) -> int:
+        if not isinstance(self.version, str) or not _SEMVER_RE.fullmatch(self.version):
+            raise ConfigError("VERSION must contain an exact semantic version")
+        return int(self.version.split(".", 1)[0])
+
+    @property
     def image(self) -> str:
         return f"local/cwa-translate:{self.version}-{self.sha[:12]}"
+
+
+def is_lower_release_version(candidate: str, archived: str) -> bool:
+    """True when ``candidate`` sorts below ``archived`` as a semantic version."""
+    def key(version: str):
+        if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+            raise ConfigError("release version must be an exact semantic version")
+        core, _, prerelease = version.partition("-")
+        core_key = tuple(int(part) for part in core.split("."))
+        if not prerelease:
+            return (core_key, 1, ())
+        identifiers = tuple(
+            (0, int(part), "") if part.isdigit() else (1, 0, part)
+            for part in prerelease.split(".")
+        )
+        return (core_key, 0, identifiers)
+
+    return key(candidate) < key(archived)
+
+
+def _release_major(version: object) -> int | None:
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        return None
+    return int(version.split(".", 1)[0])
+
+
+def is_v3_fix_forward_path(candidate: str, recorded: str) -> bool:
+    """True when the checkout or the recorded version is major 3.
+
+    The ADR-026 fix-forward reinstall guards (lower checkout version,
+    completed-state history equality) apply only on this path; a major-2
+    reinstall keeps its pre-existing behavior byte-for-byte.
+    """
+    return _release_major(candidate) == 3 or _release_major(recorded) == 3
+
+
+def stable_engine_for_version(version: str) -> str:
+    """The ADR-026 stable engine for one validated release major version."""
+    if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+        raise ConfigError("VERSION must contain an exact semantic version")
+    major = int(version.split(".", 1)[0])
+    if major == 3:
+        return "rust"
+    if major == 2:
+        return "python"
+    raise ConfigError("unsupported release major version for stable engine selection")
 
 
 def release_identity_from_checkout(repository: Path) -> ReleaseIdentity:
@@ -712,7 +820,14 @@ class InstallConfig:
     llm_fallback_api_key: str = field(repr=False)
     llm_fallback_custom_endpoint: str
     llm_fallback_custom_api_key: str = field(repr=False)
+    local_allowed_ipv6: str = ""
     edge_trusted_proxies: tuple[str, ...] = ()
+    # Operator-side runtime engine. Never read from the environment file:
+    # ADR-026 stable selection derives it from the validated release
+    # identity in from_mapping; only a journaled ADR-025 switch (or the
+    # engine-label reader for an existing install) may override it.
+    engine: str = "python"
+    request_deadline_seconds: str = ""
 
     @classmethod
     def from_mapping(
@@ -906,6 +1021,16 @@ class InstallConfig:
         if edge_network and edge_network == reader_network:
             raise ConfigError("BT_EDGE_NETWORK and BT_READER_NETWORK must be separate")
 
+        deadline_name = "BT_REQUEST_DEADLINE_SECONDS"
+        request_deadline = _clean_value(values.get(deadline_name, ""), deadline_name, allow_empty=True)
+        if request_deadline:
+            try:
+                seconds = float(request_deadline)
+            except ValueError:
+                raise ConfigError(f"{deadline_name} must be a positive number") from None
+            if not math.isfinite(seconds) or seconds <= 0:
+                raise ConfigError(f"{deadline_name} must be a positive number")
+
         batch_size = _bounded_integer(
             values.get("BT_BATCH_SIZE"),
             "BT_BATCH_SIZE",
@@ -950,6 +1075,7 @@ class InstallConfig:
         llm_model = _clean_value(values.get("LLM_MODEL", ""), "LLM_MODEL")
         if not _TOKEN_RE.fullmatch(llm_model):
             raise ConfigError("LLM_MODEL contains unsupported characters")
+        allowed_ipv6 = local_allowed_ipv6(values.get("BT_LOCAL_ALLOWED_IPV6", ""))
         local_url = _clean_value(
             values.get("BT_LOCAL_URL", ""), "BT_LOCAL_URL", allow_empty=True
         )
@@ -1017,6 +1143,8 @@ class InstallConfig:
                 raise ConfigError(
                     "BT_LOCAL_URL must target the exact /v1/chat/completions endpoint"
                 )
+        elif allowed_ipv6:
+            raise ConfigError("BT_LOCAL_ALLOWED_IPV6 requires a local primary or fallback")
         elif local_url:
             raise ConfigError("BT_LOCAL_URL requires a local primary or fallback")
 
@@ -1151,6 +1279,8 @@ class InstallConfig:
             llm_provider=llm_provider,
             llm_model=llm_model,
             local_url=local_url,
+            local_allowed_ipv6=allowed_ipv6,
+            request_deadline_seconds=request_deadline,
             llm_api_key=llm_api_key,
             llm_custom_endpoint=llm_custom_endpoint,
             llm_custom_api_key=llm_custom_api_key,
@@ -1159,6 +1289,7 @@ class InstallConfig:
             llm_fallback_api_key=llm_fallback_api_key,
             llm_fallback_custom_endpoint=llm_fallback_custom_endpoint,
             llm_fallback_custom_api_key=llm_fallback_custom_api_key,
+            engine=stable_engine_for_version(identity.version),
         )
 
     @property
@@ -1166,6 +1297,7 @@ class InstallConfig:
         return (
             f"local/{self.reader_type}-translate:"
             f"{self.identity.version}-{self.identity.sha[:12]}"
+            f"{'-rust' if self.engine == 'rust' else ''}"
         )
 
     @property
@@ -1214,6 +1346,10 @@ class InstallConfig:
             "BT_BATCH_MAX_TOKENS": str(self.batch_max_tokens),
             "BT_MAX_BATCH_PARAGRAPHS": str(self.max_batch_paragraphs),
         }
+        if self.request_deadline_seconds:
+            values["BT_REQUEST_DEADLINE_SECONDS"] = self.request_deadline_seconds
+        if self.local_allowed_ipv6:
+            values["BT_LOCAL_ALLOWED_IPV6"] = self.local_allowed_ipv6
         if self.install_profile == "compose-existing":
             values["BT_CACHE_OPERATOR_GROUP_ACCESS"] = "true"
         if self.uses_reader_session:
@@ -1297,6 +1433,8 @@ class InstallConfig:
             "local_url": self.local_url,
             "has_api_key": bool(self.llm_api_key),
         }
+        if self.request_deadline_seconds:
+            common["request_deadline_seconds"] = self.request_deadline_seconds
         if self.llm_custom_endpoint:
             common.update(
                 {
@@ -1325,6 +1463,8 @@ class InstallConfig:
                     ),
                 }
             )
+        if self.local_allowed_ipv6:
+            common["local_allowed_ipv6"] = self.local_allowed_ipv6
         if self.reader_image_id:
             common["reader_image_id"] = self.reader_image_id
         if self.edge_trusted_proxies:
@@ -1614,6 +1754,120 @@ class DeploymentState:
         return state
 
 
+def validate_state_directory_destination(
+    state_dir: Path,
+    state_file: Path,
+    *,
+    allowed_files: frozenset[str],
+    allow_history_dir: bool = True,
+) -> None:
+    """Validate one private state directory destination without mutating it.
+
+    Shared by every store that persists into a managed state directory: the
+    directory must be owned by the current user with mode 0700, an existing
+    state file must be one private regular file, and a directory without one
+    may only contain the ``history`` directory (when allowed) and files named
+    in ``allowed_files``, each one private regular file.
+    """
+    state_dir = Path(state_dir)
+    state_file = Path(state_file)
+    if state_dir.is_symlink() or state_file.is_symlink():
+        raise ConfigError("state destination must not be a symbolic link")
+    if state_dir.exists() and not state_dir.is_dir():
+        raise ConfigError("state destination must be a directory")
+    if not state_dir.exists():
+        return
+    try:
+        directory_metadata = state_dir.lstat()
+    except OSError as exc:
+        raise ConfigError("state destination could not be inspected") from exc
+    if (
+        not stat.S_ISDIR(directory_metadata.st_mode)
+        or directory_metadata.st_uid != os.geteuid()
+        or stat.S_IMODE(directory_metadata.st_mode) != 0o700
+    ):
+        raise ConfigError(
+            "state destination must be owned by the current user with mode 0700"
+        )
+    if state_file.exists():
+        try:
+            state_metadata = state_file.lstat()
+        except OSError as exc:
+            raise ConfigError("state destination could not be inspected") from exc
+        if (
+            not stat.S_ISREG(state_metadata.st_mode)
+            or state_metadata.st_nlink != 1
+            or state_metadata.st_uid != directory_metadata.st_uid
+            or stat.S_IMODE(state_metadata.st_mode) != 0o600
+        ):
+            raise ConfigError(
+                "deployment state must be one private regular file owned by "
+                "the current user with mode 0600"
+            )
+        return
+
+    try:
+        entries = list(state_dir.iterdir())
+    except OSError as exc:
+        raise ConfigError("state destination could not be inspected") from exc
+    for entry in entries:
+        if allow_history_dir and entry.name == "history":
+            metadata = entry.lstat()
+            if (
+                not stat.S_ISDIR(metadata.st_mode)
+                or metadata.st_uid != directory_metadata.st_uid
+                or stat.S_IMODE(metadata.st_mode) != 0o700
+            ):
+                raise ConfigError("state history must be a private owned directory")
+            continue
+        if entry.name not in allowed_files:
+            raise ConfigError(
+                "state directory is not empty and contains unknown entries"
+            )
+        metadata = entry.lstat()
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_nlink != 1
+            or metadata.st_uid != directory_metadata.st_uid
+            or stat.S_IMODE(metadata.st_mode) != 0o600
+        ):
+            raise ConfigError("managed state artifact must be a private owned file")
+
+
+class StatePublicationUncertain(ConfigError):
+    """The state rename may have completed, but durability is unconfirmed."""
+
+
+def _write_deployment_state(
+    path: Path, document: dict[str, object], verify: Callable[[], bool]
+) -> None:
+    """Publish a private state file and distinguish failures after the rename."""
+    ensure_directory_durable(path.parent)
+    descriptor, temporary = tempfile.mkstemp(prefix=".state.json.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, sort_keys=True, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except BaseException as exc:
+        # Only an unconsumed staging file proves that replace failed. The
+        # destination can also be unavailable after a successful rename.
+        try:
+            os.unlink(temporary)
+        except OSError:
+            raise StatePublicationUncertain("deployment state rename is uncertain") from exc
+        raise
+    try:
+        _fsync_directory(path.parent)
+        if not verify():
+            raise ConfigError("deployment state readback did not match the committed state")
+    except BaseException as exc:
+        raise StatePublicationUncertain("could not confirm published deployment state") from exc
+
+
 class StateStore:
     """Atomic private persistence for non-secret deployment ownership state."""
 
@@ -1624,103 +1878,29 @@ class StateStore:
     def _validate_destination(
         self, additional_allowed_files: frozenset[str] = frozenset()
     ) -> None:
-        if self.state_dir.is_symlink() or self.path.is_symlink():
-            raise ConfigError("state destination must not be a symbolic link")
-        if self.state_dir.exists() and not self.state_dir.is_dir():
-            raise ConfigError("state destination must be a directory")
-        if not self.state_dir.exists():
-            return
-        try:
-            directory_metadata = self.state_dir.lstat()
-        except OSError as exc:
-            raise ConfigError("state destination could not be inspected") from exc
-        if (
-            not stat.S_ISDIR(directory_metadata.st_mode)
-            or directory_metadata.st_uid != os.geteuid()
-            or stat.S_IMODE(directory_metadata.st_mode) != 0o700
-        ):
-            raise ConfigError(
-                "state destination must be owned by the current user with mode 0700"
+        validate_state_directory_destination(
+            self.state_dir,
+            self.path,
+            allowed_files=frozenset(
+                {
+                    "api.env",
+                    "api.template.xml",
+                    "authentik-edge.caddy",
+                    "authentik-edge.nginx.conf",
+                    "authentik-edge.traefik.yml",
+                    "deployment.compose.json",
+                    "install-attempt.json",
+                    "migration-v214.json",
+                    "proxy.env",
+                    "proxy.template.xml",
+                }
             )
-        if self.path.exists():
-            try:
-                state_metadata = self.path.lstat()
-            except OSError as exc:
-                raise ConfigError("state destination could not be inspected") from exc
-            if (
-                not stat.S_ISREG(state_metadata.st_mode)
-                or state_metadata.st_nlink != 1
-                or state_metadata.st_uid != directory_metadata.st_uid
-                or stat.S_IMODE(state_metadata.st_mode) != 0o600
-            ):
-                raise ConfigError(
-                    "deployment state must be one private regular file owned by "
-                    "the current user with mode 0600"
-                )
-            return
-
-        allowed_files = {
-            "api.env",
-            "api.template.xml",
-            "authentik-edge.caddy",
-            "authentik-edge.nginx.conf",
-            "authentik-edge.traefik.yml",
-            "deployment.compose.json",
-            "install-attempt.json",
-            "migration-v214.json",
-            "proxy.env",
-            "proxy.template.xml",
-        } | set(additional_allowed_files)
-        try:
-            entries = list(self.state_dir.iterdir())
-        except OSError as exc:
-            raise ConfigError("state destination could not be inspected") from exc
-        for entry in entries:
-            if entry.name == "history":
-                metadata = entry.lstat()
-                if (
-                    not stat.S_ISDIR(metadata.st_mode)
-                    or metadata.st_uid != directory_metadata.st_uid
-                    or stat.S_IMODE(metadata.st_mode) != 0o700
-                ):
-                    raise ConfigError("state history must be a private owned directory")
-                continue
-            if entry.name not in allowed_files:
-                raise ConfigError(
-                    "state directory is not empty and contains unknown entries"
-                )
-            metadata = entry.lstat()
-            if (
-                not stat.S_ISREG(metadata.st_mode)
-                or metadata.st_nlink != 1
-                or metadata.st_uid != directory_metadata.st_uid
-                or stat.S_IMODE(metadata.st_mode) != 0o600
-            ):
-                raise ConfigError("managed state artifact must be a private owned file")
+            | frozenset(additional_allowed_files),
+        )
 
     def save(self, state: DeploymentState) -> None:
         self._validate_destination()
-        ensure_directory_durable(self.state_dir)
-        payload = json.dumps(state.to_dict(), sort_keys=True, indent=2) + "\n"
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=".state.json.", dir=self.state_dir
-        )
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temporary_name, 0o600)
-            os.replace(temporary_name, self.path)
-            _fsync_directory(self.state_dir)
-        except BaseException:
-            try:
-                os.unlink(temporary_name)
-            except FileNotFoundError:
-                pass
-            raise
-        if self.load() != state:
-            raise ConfigError("deployment state readback did not match the committed state")
+        _write_deployment_state(self.path, state.to_dict(), lambda: self.load() == state)
 
     def load(self) -> DeploymentState:
         try:
@@ -1919,8 +2099,10 @@ class InstallAttemptStore:
             raise ConfigError("install attempt is not valid JSON") from exc
         return self._validate(payload)
 
-    def remove(self) -> None:
-        self.load()
+    def remove(self, *, expected: Mapping[str, object] | None = None) -> None:
+        current = self.load()
+        if expected is not None and current != expected:
+            raise ConfigError("install attempt changed before removal")
         try:
             self.path.unlink()
             _fsync_directory(self.state_dir)

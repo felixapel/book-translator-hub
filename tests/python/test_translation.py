@@ -141,7 +141,8 @@ def run():
     for ordinal, paragraph in enumerate(malformed_paragraphs):
         malformed_scope = server._cache_scope(
             tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
-            context_hash=malformed_contract.segment_context(ordinal), provider="local",
+            context_hash=malformed_contract.segment_context(ordinal),
+            provider=translator.cache_identity_for("local", "fake-model"),
             model="fake-model", prompt_hash=malformed_contract.prompt_hash,
             protocol_version=malformed_contract.protocol_version)
         check(f"segment protocol: recovered segment {ordinal} is not cached",
@@ -360,12 +361,14 @@ def run():
     fb_contract = translator.single_cache_contract("English", "Spanish")
     fb_scope = server._cache_scope(
         tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
-        context_hash=fb_contract.context_hash, provider="minimax",
+        context_hash=fb_contract.context_hash,
+        provider=translator.cache_identity_for("minimax", "fake-fallback"),
         model="fake-fallback", prompt_hash=fb_contract.prompt_hash,
         protocol_version=fb_contract.protocol_version)
     primary_scope = server._cache_scope(
         tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
-        context_hash=fb_contract.context_hash, provider="local",
+        context_hash=fb_contract.context_hash,
+        provider=translator.cache_identity_for("local", "fake-model"),
         model="fake-model", prompt_hash=fb_contract.prompt_hash,
         protocol_version=fb_contract.protocol_version)
     check("fb-scope: cached under the FALLBACK model key",
@@ -393,7 +396,9 @@ def run():
         allow_cloud_fallback=True,
     )
     check("attribution: fallback provider reported in batch results",
-          results[0][0] == "[FB] attribution_test_para" and results[0][1] == "minimax")
+          results[0][0] == "[FB] attribution_test_para"
+          and translator.provider_name_for_identity(results[0][1]) == "minimax"
+          and translator.model_for_provider(results[0][1]) == "fake-fallback")
     STATE["local_up"] = True
 
     # CORS grants only exact operator-configured origins. A private address is
@@ -607,7 +612,8 @@ def run():
     poison_contract = translator.single_cache_contract("English", "Spanish")
     poison_scope = server._cache_scope(
         tenant="legacy-anonymous", book_id="unscoped", chapter_id="unscoped",
-        context_hash=poison_contract.context_hash, provider="local",
+        context_hash=poison_contract.context_hash,
+        provider=translator.cache_identity_for("local", "fake-model"),
         model="fake-model", prompt_hash=poison_contract.prompt_hash,
         protocol_version=poison_contract.protocol_version)
     poison_key = cache_mod.compute_cache_key(

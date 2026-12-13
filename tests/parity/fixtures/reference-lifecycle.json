@@ -1,0 +1,3782 @@
+{
+  "mount_protocol": {
+    "rendered": "BTCTL_MOUNT_PLAN\t3\tdoctor\tunraid\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmount\tro\t/fixture/checkout with spaces\t1:2:41c0:1000:700:2\nmount\tro\t/fixture/state\t1:3:41c0:1000:700:2\nlock\tro\t/fixture/lock\t/run/btctl-lock\t1:4:41c0:1000:700:2\nsocket\tyes\n",
+    "synthetic": true
+  },
+  "records": [
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "4dc207ee0de8a8553216baadd39d220ad9e2534c714fb25149de48c6fe6cee50",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"installed\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "9380f6066c77a9b4df166caed7de89ac07acfd3814dfde54299f603016df8c05",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"adopted\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "5f2f4b484709742d84badd17b448b4ac2ba75036707a8311da2590d2fc040c3b",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"uninstalling\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "02cc7d36098d60a246c5b9cf7b2faa24f688bd660ac4cf1401bf73416b4ebc4b",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"uninstalled\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "64a7a3ea523fa8d6b86c76a7a0b5eb3004ecf83d371baee0334ee8d3802f80ca",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"rolled_back\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "833e1bb181de9ec194a67cb449137f33bb5762ec94f52994e470130f57abdb1a",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 2,\n  \"status\": \"installed\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "ff799e0209b658b48974e508f5b16ada401290ed0459e87c03aedfb3db192916",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 2,\n  \"status\": \"adopted\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "c63d171223464e357e2aa761bd2d993fe86951e9fd8b73b08b533a0105e2ca56",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 2,\n  \"status\": \"uninstalling\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "0cc5aa5f96c93dabe14ba35c2b48e69fb32a3b4f9233b90d7830c6e2768c1384",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 2,\n  \"status\": \"uninstalled\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 2,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "7c277b8c9970d512512092c7cb6373a4903ae8494031878e4c1a95f4fbc53dd9",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 2,\n  \"status\": \"rolled_back\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "installed",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "02ab0d4b7f0ac62178444dcfbe08ba1b49846a99198988409ff857dc6306a10c",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"installed\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "adopted",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "7148020ef4125de234b463a9eb7f0ae847f9fde07dc6343b5832523ad73a4c20",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"adopted\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalling",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "16acae285bb343c6d1f40921a3e573f9eac9d39cf17d3521ada5e12bfcd5426c",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"uninstalling\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalled",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "3776b74604c83ec5718d4b0cd5c8c4d8431a5c6981e37ac40cde9dcbac408739",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"uninstalled\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "split-state",
+      "input": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "auth_profile": "cwa-session",
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "reader_contract_version": "cwa-epub-v1",
+        "reader_type": "cwa",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "rolled_back",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "f3549d455c47b8edd96f195cf7e00b93d4f1805de756327d30319a0c2e43c2cd",
+      "utf8": "{\n  \"auth_profile\": \"cwa-session\",\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"reader_contract_version\": \"cwa-epub-v1\",\n  \"reader_type\": \"cwa\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"rolled_back\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "hub-state",
+      "input": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "installed",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "installed",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "bd319fcb25695f5e0154890981553f496122bf386c6063e52da4bc44de212d16",
+      "utf8": "{\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"readers\": {\n    \"cwa\": {\n      \"fixture\": true\n    }\n  },\n  \"resources\": {\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/hub-caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"hub\": {\n      \"name\": \"fixture-hub\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385,\n        8386\n      ],\n      \"role\": \"hub\"\n    },\n    \"reader_cwa\": {\n      \"name\": \"cwa\",\n      \"network\": \"cwa_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"reader_kavita\": {\n      \"name\": \"kavita\",\n      \"network\": \"kavita_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"session_key_cwa\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/cwa/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    },\n    \"session_key_kavita\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/kavita/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"installed\",\n  \"topology\": \"hub\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "hub-state",
+      "input": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "adopted",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "adopted",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "a0bef1ff354d4704ddc8298d2ead7db65fa60ead2c141050b183a3b2108265b1",
+      "utf8": "{\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"readers\": {\n    \"cwa\": {\n      \"fixture\": true\n    }\n  },\n  \"resources\": {\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/hub-caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"hub\": {\n      \"name\": \"fixture-hub\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385,\n        8386\n      ],\n      \"role\": \"hub\"\n    },\n    \"reader_cwa\": {\n      \"name\": \"cwa\",\n      \"network\": \"cwa_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"reader_kavita\": {\n      \"name\": \"kavita\",\n      \"network\": \"kavita_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"session_key_cwa\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/cwa/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    },\n    \"session_key_kavita\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/kavita/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"adopted\",\n  \"topology\": \"hub\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "hub-state",
+      "input": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalling",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalling",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "d60578df10c74e122e2b2c61af215b71fddaa84a49b351e5dd3c851ad87c9387",
+      "utf8": "{\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"readers\": {\n    \"cwa\": {\n      \"fixture\": true\n    }\n  },\n  \"resources\": {\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/hub-caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"hub\": {\n      \"name\": \"fixture-hub\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385,\n        8386\n      ],\n      \"role\": \"hub\"\n    },\n    \"reader_cwa\": {\n      \"name\": \"cwa\",\n      \"network\": \"cwa_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"reader_kavita\": {\n      \"name\": \"kavita\",\n      \"network\": \"kavita_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"session_key_cwa\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/cwa/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    },\n    \"session_key_kavita\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/kavita/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"uninstalling\",\n  \"topology\": \"hub\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "hub-state",
+      "input": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalled",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "uninstalled",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "5740f9c00be86f0b81448d992266ae563802500473205da54d5feb595df2ccf6",
+      "utf8": "{\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"readers\": {\n    \"cwa\": {\n      \"fixture\": true\n    }\n  },\n  \"resources\": {\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/hub-caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"hub\": {\n      \"name\": \"fixture-hub\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385,\n        8386\n      ],\n      \"role\": \"hub\"\n    },\n    \"reader_cwa\": {\n      \"name\": \"cwa\",\n      \"network\": \"cwa_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"reader_kavita\": {\n      \"name\": \"kavita\",\n      \"network\": \"kavita_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"session_key_cwa\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/cwa/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    },\n    \"session_key_kavita\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/kavita/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"uninstalled\",\n  \"topology\": \"hub\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "hub-state",
+      "input": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "rolled_back",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "22345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "readers": {
+          "cwa": {
+            "fixture": true
+          }
+        },
+        "resources": {
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/hub-café-🌱",
+            "retention": "always-preserve"
+          },
+          "hub": {
+            "name": "fixture-hub",
+            "ownership": "owned",
+            "published_ports": [
+              8385,
+              8386
+            ],
+            "role": "hub"
+          },
+          "reader_cwa": {
+            "name": "cwa",
+            "network": "cwa_fixture",
+            "ownership": "external"
+          },
+          "reader_kavita": {
+            "name": "kavita",
+            "network": "kavita_fixture",
+            "ownership": "external"
+          },
+          "session_key_cwa": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/cwa/reader_session_key",
+            "retention": "remove-on-uninstall"
+          },
+          "session_key_kavita": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-hub/data/kavita/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 3,
+        "status": "rolled_back",
+        "topology": "hub",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "44c028ac4d682a91eacfcb77774b8ee33ce1f83e3f34beac0e0521e84923ecb0",
+      "utf8": "{\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"readers\": {\n    \"cwa\": {\n      \"fixture\": true\n    }\n  },\n  \"resources\": {\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/hub-caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"hub\": {\n      \"name\": \"fixture-hub\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385,\n        8386\n      ],\n      \"role\": \"hub\"\n    },\n    \"reader_cwa\": {\n      \"name\": \"cwa\",\n      \"network\": \"cwa_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"reader_kavita\": {\n      \"name\": \"kavita\",\n      \"network\": \"kavita_fixture\",\n      \"ownership\": \"external\"\n    },\n    \"session_key_cwa\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/cwa/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    },\n    \"session_key_kavita\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-hub/data/kavita/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 3,\n  \"status\": \"rolled_back\",\n  \"topology\": \"hub\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "install-attempt",
+      "input": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "prepared",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "prepared",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "da849218160ff4d933a525edcf7de54e30283e8c514392704978781535582cf8",
+      "utf8": "{\n  \"cleanup_errors\": [],\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"prepared\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "install-attempt",
+      "input": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "starting",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "starting",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "4d71cf06a3bf791ea8154b7f8da34ae07f00a6763fd078ee248d558d013cc2f6",
+      "utf8": "{\n  \"cleanup_errors\": [],\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"starting\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "install-attempt",
+      "input": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "cleaned",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "cleanup_errors": [],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "cleaned",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "eda02b7a2e4617ec66bf5552ea90f06501029ef29da89236fdb5c4c0ae75edd4",
+      "utf8": "{\n  \"cleanup_errors\": [],\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"cleaned\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "install-attempt",
+      "input": {
+        "cleanup_errors": [
+          "synthetic cleanup failure"
+        ],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "cleanup-failed",
+        "version": "2.5.3"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "cleanup_errors": [
+          "synthetic cleanup failure"
+        ],
+        "config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "image": "fixture-image",
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "install_profile": "compose-existing",
+        "resources": {
+          "api": {
+            "name": "cwa-translate-api",
+            "ownership": "owned",
+            "published_ports": [],
+            "role": "api"
+          },
+          "data": {
+            "ownership": "external",
+            "path": "/fixture/café-🌱",
+            "retention": "always-preserve"
+          },
+          "private_network": {
+            "name": "cwa-translate-private",
+            "ownership": "owned"
+          },
+          "proxy": {
+            "name": "cwa-translate-proxy",
+            "ownership": "owned",
+            "published_ports": [
+              8385
+            ],
+            "role": "proxy"
+          },
+          "reader": {
+            "name": "synthetic-reader",
+            "ownership": "external",
+            "type": "cwa",
+            "version": "4.0.6"
+          },
+          "reader_network": {
+            "name": "fixture_network",
+            "ownership": "external"
+          },
+          "session_key": {
+            "ownership": "owned-credential",
+            "path": "/srv/synthetic-fixture/data/reader_session_key",
+            "retention": "remove-on-uninstall"
+          }
+        },
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema_version": 1,
+        "status": "cleanup-failed",
+        "version": "2.5.3"
+      },
+      "sha256_bytes": "873b1f9c1fa9b6e0e48b8fc2d8e82efbc6d324b1305ff78726cce0d4e1efcac3",
+      "utf8": "{\n  \"cleanup_errors\": [\n    \"synthetic cleanup failure\"\n  ],\n  \"config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"image\": \"fixture-image\",\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"install_profile\": \"compose-existing\",\n  \"resources\": {\n    \"api\": {\n      \"name\": \"cwa-translate-api\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [],\n      \"role\": \"api\"\n    },\n    \"data\": {\n      \"ownership\": \"external\",\n      \"path\": \"/fixture/caf\\u00e9-\\ud83c\\udf31\",\n      \"retention\": \"always-preserve\"\n    },\n    \"private_network\": {\n      \"name\": \"cwa-translate-private\",\n      \"ownership\": \"owned\"\n    },\n    \"proxy\": {\n      \"name\": \"cwa-translate-proxy\",\n      \"ownership\": \"owned\",\n      \"published_ports\": [\n        8385\n      ],\n      \"role\": \"proxy\"\n    },\n    \"reader\": {\n      \"name\": \"synthetic-reader\",\n      \"ownership\": \"external\",\n      \"type\": \"cwa\",\n      \"version\": \"4.0.6\"\n    },\n    \"reader_network\": {\n      \"name\": \"fixture_network\",\n      \"ownership\": \"external\"\n    },\n    \"session_key\": {\n      \"ownership\": \"owned-credential\",\n      \"path\": \"/srv/synthetic-fixture/data/reader_session_key\",\n      \"retention\": \"remove-on-uninstall\"\n    }\n  },\n  \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"schema_version\": 1,\n  \"status\": \"cleanup-failed\",\n  \"version\": \"2.5.3\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "prepared",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "prepared",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "3824766b7f73828dbec05451fc71d2ea1cea53f0b966609bbeb42558a53d352e",
+      "utf8": "{\n  \"attempt\": 1,\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"prepared\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "snapshot-complete",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "snapshot-complete",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "cdeb66210550132f400c5592f71c4d33b19a04028b7fe4285683cf2cdf07c417",
+      "utf8": "{\n  \"attempt\": 1,\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"snapshot-complete\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgraded",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgraded",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "855586020e394ccd728e61361bff94e31df6b560539e058431c05a0229d1d93d",
+      "utf8": "{\n  \"attempt\": 1,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"upgraded\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "261db037e4ed916cd2ff5291da120f8a1d85ce90dfae312a490ffc5825943f1b",
+      "utf8": "{\n  \"attempt\": 1,\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"upgrade-failed\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "13294e675e2262240ed35bdb603f5f9018a460d65d982c647267f97a0a8e7bf1",
+      "utf8": "{\n  \"attempt\": 1,\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"upgrade-failed\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "previous_install_id": "12345678-1234-4234-8234-123456789abc",
+        "previous_snapshot_path": "/fixture/previous",
+        "prior_rollback": {
+          "attempt": 1,
+          "install_id": "12345678-1234-4234-8234-123456789abc",
+          "legacy_container": "synthetic-legacy",
+          "legacy_container_id": "fixture-container-id",
+          "legacy_data_dir": "/fixture/legacy",
+          "legacy_image_id": "fixture-image-id",
+          "legacy_image_ref": "fixture-image-ref",
+          "legacy_initial_status": "running",
+          "schema_version": 1,
+          "snapshot_files": 2,
+          "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "snapshot_path": "/fixture/snapshot",
+          "snapshot_work_path": "/fixture/snapshot.partial",
+          "status": "prepared",
+          "target_data_dir": "/fixture/data",
+          "target_files": 2,
+          "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "target_reupgrade_status": "verified",
+          "target_work_path": "/fixture/data.partial"
+        },
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "reupgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "previous_install_id": "12345678-1234-4234-8234-123456789abc",
+        "previous_snapshot_path": "/fixture/previous",
+        "prior_rollback": {
+          "attempt": 1,
+          "install_id": "12345678-1234-4234-8234-123456789abc",
+          "legacy_container": "synthetic-legacy",
+          "legacy_container_id": "fixture-container-id",
+          "legacy_data_dir": "/fixture/legacy",
+          "legacy_image_id": "fixture-image-id",
+          "legacy_image_ref": "fixture-image-ref",
+          "legacy_initial_status": "running",
+          "schema_version": 1,
+          "snapshot_files": 2,
+          "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "snapshot_path": "/fixture/snapshot",
+          "snapshot_work_path": "/fixture/snapshot.partial",
+          "status": "prepared",
+          "target_data_dir": "/fixture/data",
+          "target_files": 2,
+          "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "target_reupgrade_status": "verified",
+          "target_work_path": "/fixture/data.partial"
+        },
+        "schema_version": 1,
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "reupgrade-failed",
+        "target_data_dir": "/fixture/data",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "8dd5328a0788097e13a2a5164a08f931098ed3f5086a2fbb61dbaee1275e1631",
+      "utf8": "{\n  \"attempt\": 1,\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"previous_install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"previous_snapshot_path\": \"/fixture/previous\",\n  \"prior_rollback\": {\n    \"attempt\": 1,\n    \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n    \"legacy_container\": \"synthetic-legacy\",\n    \"legacy_container_id\": \"fixture-container-id\",\n    \"legacy_data_dir\": \"/fixture/legacy\",\n    \"legacy_image_id\": \"fixture-image-id\",\n    \"legacy_image_ref\": \"fixture-image-ref\",\n    \"legacy_initial_status\": \"running\",\n    \"schema_version\": 1,\n    \"snapshot_files\": 2,\n    \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"snapshot_path\": \"/fixture/snapshot\",\n    \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n    \"status\": \"prepared\",\n    \"target_data_dir\": \"/fixture/data\",\n    \"target_files\": 2,\n    \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"target_reupgrade_status\": \"verified\",\n    \"target_work_path\": \"/fixture/data.partial\"\n  },\n  \"schema_version\": 1,\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"reupgrade-failed\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-journal-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "upgrade-journal-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "7a7e712da3e44f5e7005fb87d95cb293fbb33916086d28827e08307444d36326",
+      "utf8": "{\n  \"attempt\": 1,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"upgrade-journal-failed\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rollback-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rollback-failed",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "016fba24b5c1492cec16b94dbd1617598a870976ebbbbed6063ef671edd9c0e8",
+      "utf8": "{\n  \"attempt\": 1,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"rollback-failed\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rolled_back",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_reupgrade_status": "verified",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rolled_back",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_reupgrade_status": "verified",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "627b545aa0050068f81ecd10a2588c118537567555e2427edb61fe0f788f7f19",
+      "utf8": "{\n  \"attempt\": 1,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"rolled_back\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_reupgrade_status\": \"verified\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "legacy-journal",
+      "input": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rolled_back",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_reupgrade_reason": "missing-or-unsafe",
+        "target_reupgrade_status": "unavailable",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "attempt": 1,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "legacy_container": "synthetic-legacy",
+        "legacy_container_id": "fixture-container-id",
+        "legacy_data_dir": "/fixture/legacy",
+        "legacy_image_id": "fixture-image-id",
+        "legacy_image_ref": "fixture-image-ref",
+        "legacy_initial_status": "running",
+        "schema_version": 1,
+        "snapshot_files": 2,
+        "snapshot_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshot_path": "/fixture/snapshot",
+        "snapshot_work_path": "/fixture/snapshot.partial",
+        "status": "rolled_back",
+        "target_data_dir": "/fixture/data",
+        "target_files": 2,
+        "target_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target_reupgrade_reason": "missing-or-unsafe",
+        "target_reupgrade_status": "unavailable",
+        "target_work_path": "/fixture/data.partial"
+      },
+      "sha256_bytes": "c5445fd5b418c4f2b4681eb05aba6c819f2ae3650970498ffdd1f9a368f6c284",
+      "utf8": "{\n  \"attempt\": 1,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"legacy_container\": \"synthetic-legacy\",\n  \"legacy_container_id\": \"fixture-container-id\",\n  \"legacy_data_dir\": \"/fixture/legacy\",\n  \"legacy_image_id\": \"fixture-image-id\",\n  \"legacy_image_ref\": \"fixture-image-ref\",\n  \"legacy_initial_status\": \"running\",\n  \"schema_version\": 1,\n  \"snapshot_files\": 2,\n  \"snapshot_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"snapshot_path\": \"/fixture/snapshot\",\n  \"snapshot_work_path\": \"/fixture/snapshot.partial\",\n  \"status\": \"rolled_back\",\n  \"target_data_dir\": \"/fixture/data\",\n  \"target_files\": 2,\n  \"target_manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"target_reupgrade_reason\": \"missing-or-unsafe\",\n  \"target_reupgrade_status\": \"unavailable\",\n  \"target_work_path\": \"/fixture/data.partial\"\n}\n"
+    },
+    {
+      "family": "topology-journal",
+      "input": {
+        "copied": {},
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "prepared"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "copied": {},
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "prepared"
+      },
+      "sha256_bytes": "cac787b87b8a5a17f98278b6c2aeb689820e5ec1ba97470354e2549300b9a719",
+      "utf8": "{\n  \"copied\": {},\n  \"hub_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"initial_statuses\": {\n    \"cwa\": {\n      \"api\": \"running\",\n      \"proxy\": \"running\"\n    }\n  },\n  \"migration_id\": \"32345678-1234-4234-8234-123456789abc\",\n  \"schema_version\": 1,\n  \"sources\": {\n    \"cwa\": {\n      \"api_id\": \"fixture-api-id\",\n      \"api_name\": \"fixture-api\",\n      \"data_dir\": \"/fixture/split/data\",\n      \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n      \"proxy_id\": \"fixture-proxy-id\",\n      \"proxy_name\": \"fixture-proxy\",\n      \"reader\": \"cwa\",\n      \"state_dir\": \"/fixture/split/state\"\n    }\n  },\n  \"status\": \"prepared\"\n}\n"
+    },
+    {
+      "family": "topology-journal",
+      "input": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "copying"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "copying"
+      },
+      "sha256_bytes": "eeffc70bc86752dbe6b0441ff019e3815a5f6b1e01f4b784120e967810c1e841",
+      "utf8": "{\n  \"copied\": {\n    \"cwa\": {\n      \"files\": 2,\n      \"manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  },\n  \"hub_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"initial_statuses\": {\n    \"cwa\": {\n      \"api\": \"running\",\n      \"proxy\": \"running\"\n    }\n  },\n  \"migration_id\": \"32345678-1234-4234-8234-123456789abc\",\n  \"schema_version\": 1,\n  \"sources\": {\n    \"cwa\": {\n      \"api_id\": \"fixture-api-id\",\n      \"api_name\": \"fixture-api\",\n      \"data_dir\": \"/fixture/split/data\",\n      \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n      \"proxy_id\": \"fixture-proxy-id\",\n      \"proxy_name\": \"fixture-proxy\",\n      \"reader\": \"cwa\",\n      \"state_dir\": \"/fixture/split/state\"\n    }\n  },\n  \"status\": \"copying\"\n}\n"
+    },
+    {
+      "family": "topology-journal",
+      "input": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "error": "InstallError",
+        "hub_cleanup": "failed",
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "failed"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "error": "InstallError",
+        "hub_cleanup": "failed",
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "failed"
+      },
+      "sha256_bytes": "65a6e2428e803fbe97fe8a53ea1565a67640ca1bf48c17387e8626f90db02ad5",
+      "utf8": "{\n  \"copied\": {\n    \"cwa\": {\n      \"files\": 2,\n      \"manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  },\n  \"error\": \"InstallError\",\n  \"hub_cleanup\": \"failed\",\n  \"hub_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"initial_statuses\": {\n    \"cwa\": {\n      \"api\": \"running\",\n      \"proxy\": \"running\"\n    }\n  },\n  \"migration_id\": \"32345678-1234-4234-8234-123456789abc\",\n  \"schema_version\": 1,\n  \"sources\": {\n    \"cwa\": {\n      \"api_id\": \"fixture-api-id\",\n      \"api_name\": \"fixture-api\",\n      \"data_dir\": \"/fixture/split/data\",\n      \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n      \"proxy_id\": \"fixture-proxy-id\",\n      \"proxy_name\": \"fixture-proxy\",\n      \"reader\": \"cwa\",\n      \"state_dir\": \"/fixture/split/state\"\n    }\n  },\n  \"status\": \"failed\"\n}\n"
+    },
+    {
+      "family": "topology-journal",
+      "input": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hub_install_id": "22345678-1234-4234-8234-123456789abc",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "committed"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hub_install_id": "22345678-1234-4234-8234-123456789abc",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "committed"
+      },
+      "sha256_bytes": "a8dfc330e339928d089d6d9b5c594ef5e7542854340ef5f166f8e8e02203bae4",
+      "utf8": "{\n  \"copied\": {\n    \"cwa\": {\n      \"files\": 2,\n      \"manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  },\n  \"hub_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"hub_install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"initial_statuses\": {\n    \"cwa\": {\n      \"api\": \"running\",\n      \"proxy\": \"running\"\n    }\n  },\n  \"migration_id\": \"32345678-1234-4234-8234-123456789abc\",\n  \"schema_version\": 1,\n  \"sources\": {\n    \"cwa\": {\n      \"api_id\": \"fixture-api-id\",\n      \"api_name\": \"fixture-api\",\n      \"data_dir\": \"/fixture/split/data\",\n      \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n      \"proxy_id\": \"fixture-proxy-id\",\n      \"proxy_name\": \"fixture-proxy\",\n      \"reader\": \"cwa\",\n      \"state_dir\": \"/fixture/split/state\"\n    }\n  },\n  \"status\": \"committed\"\n}\n"
+    },
+    {
+      "family": "topology-journal",
+      "input": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hub_install_id": "22345678-1234-4234-8234-123456789abc",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "rolled_back"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "copied": {
+          "cwa": {
+            "files": 2,
+            "manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "hub_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hub_install_id": "22345678-1234-4234-8234-123456789abc",
+        "initial_statuses": {
+          "cwa": {
+            "api": "running",
+            "proxy": "running"
+          }
+        },
+        "migration_id": "32345678-1234-4234-8234-123456789abc",
+        "schema_version": 1,
+        "sources": {
+          "cwa": {
+            "api_id": "fixture-api-id",
+            "api_name": "fixture-api",
+            "data_dir": "/fixture/split/data",
+            "install_id": "12345678-1234-4234-8234-123456789abc",
+            "proxy_id": "fixture-proxy-id",
+            "proxy_name": "fixture-proxy",
+            "reader": "cwa",
+            "state_dir": "/fixture/split/state"
+          }
+        },
+        "status": "rolled_back"
+      },
+      "sha256_bytes": "34dc63c5acfa7bbf290df25081cd3e628ed4270361499ddd1fab341190891bee",
+      "utf8": "{\n  \"copied\": {\n    \"cwa\": {\n      \"files\": 2,\n      \"manifest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  },\n  \"hub_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"hub_install_id\": \"22345678-1234-4234-8234-123456789abc\",\n  \"initial_statuses\": {\n    \"cwa\": {\n      \"api\": \"running\",\n      \"proxy\": \"running\"\n    }\n  },\n  \"migration_id\": \"32345678-1234-4234-8234-123456789abc\",\n  \"schema_version\": 1,\n  \"sources\": {\n    \"cwa\": {\n      \"api_id\": \"fixture-api-id\",\n      \"api_name\": \"fixture-api\",\n      \"data_dir\": \"/fixture/split/data\",\n      \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n      \"proxy_id\": \"fixture-proxy-id\",\n      \"proxy_name\": \"fixture-proxy\",\n      \"reader\": \"cwa\",\n      \"state_dir\": \"/fixture/split/state\"\n    }\n  },\n  \"status\": \"rolled_back\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "prepared"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "prepared"
+      },
+      "sha256_bytes": "46c4e2ba56d44d41d5466f61cb96455206be8cac37635d195a37f1029e4d8653",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": null,\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"prepared\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "replacing"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "replacing"
+      },
+      "sha256_bytes": "b94291f8ceab7badbf3fa73cbbc4d1fffbd68b942a8bc74e0d793d0dca66e1e1",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": null,\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"replacing\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "verified"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "verified"
+      },
+      "sha256_bytes": "b317b9397b6905062d86c556ef955691052e13dd38141642e71e40e83d86019c",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": \"fixture-new-api\",\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"verified\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rolling-back"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rolling-back"
+      },
+      "sha256_bytes": "1e222f00a88443eab214f2305bd80f423e1828a12c61270628788e13c6070633",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": \"fixture-new-api\",\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"rolling-back\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rolling-back"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rolling-back"
+      },
+      "sha256_bytes": "5dbe2e65dd283011df46af1fa78fac45ff6d4a90bbab34845ad2f982731e6d4e",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": null,\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"rolling-back\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-failed"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-failed"
+      },
+      "sha256_bytes": "160e9bce27c70fdd0e84abc6cce240c4e169805cab21848069c10a35b8bb73bc",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": \"fixture-new-api\",\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"rollback-failed\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-failed"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": null,
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-failed"
+      },
+      "sha256_bytes": "dc35ed2d0f6924c11ab2e3927976e774736e50dc48098ee0da72a6282396e0c0",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": null,\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"rollback-failed\"\n}\n"
+    },
+    {
+      "family": "reconfigure-journal",
+      "input": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "restored_api_id": "fixture-restored-api",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-verified"
+      },
+      "mode": "0600",
+      "parent_mode": "0700",
+      "readback": {
+        "credentials_changed": false,
+        "custom_endpoint_changed": false,
+        "install_id": "12345678-1234-4234-8234-123456789abc",
+        "new_api_id": "fixture-new-api",
+        "new_config_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "new_snapshot_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "old_api_id": "fixture-old-api",
+        "old_config_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "old_snapshot_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "restored_api_id": "fixture-restored-api",
+        "role": "api",
+        "schema_version": 1,
+        "status": "rollback-verified"
+      },
+      "sha256_bytes": "da90b588acef7092d972f2e357901fdcb9640ab83562dbfe53e25273d328ddd5",
+      "utf8": "{\n  \"credentials_changed\": false,\n  \"custom_endpoint_changed\": false,\n  \"install_id\": \"12345678-1234-4234-8234-123456789abc\",\n  \"new_api_id\": \"fixture-new-api\",\n  \"new_config_fingerprint\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"new_snapshot_sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\n  \"old_api_id\": \"fixture-old-api\",\n  \"old_config_fingerprint\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"old_snapshot_sha256\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\n  \"restored_api_id\": \"fixture-restored-api\",\n  \"role\": \"api\",\n  \"schema_version\": 1,\n  \"status\": \"rollback-verified\"\n}\n"
+    }
+  ],
+  "scope": "synthetic record serialization and loader acceptance only; actual emitted shapes are separate"
+}

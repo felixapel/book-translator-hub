@@ -1,0 +1,78 @@
+# Exact historical Gitleaks fingerprints only. Never add path exemptions.
+
+# Configuration parser reading the LLM_API_KEY environment value with an empty default
+5581f7b79850f754a1a27f142b520a28214900fb:btctl_core.py:generic-api-key:641
+6f1d1192bc7afd48391438d7492db6b1999b287c:btctl_core.py:generic-api-key:325
+
+# File, cache and opaque synthetic subject digests from parity vectors and unit tests
+7e8ed99544d3afc8006e9b06c7c0a9b607aa787a:rust-runtime/crates/candidate/src/auth_tests.rs:generic-api-key:58
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:113
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:130
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:147
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:164
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:181
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:198
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:215
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:28
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:45
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:62
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:79
+b3e481a73d3691fa3853f44c82c40001873d7ddf:tests/parity/fixtures/reference-m2-foundation.json:generic-api-key:96
+c3896bc4070b3ac32982579d5e3ca543c9b8749f:tests/parity/fixtures/reference-source.json:generic-api-key:59
+c3896bc4070b3ac32982579d5e3ca543c9b8749f:tests/parity/fixtures/reference-source.json:generic-api-key:60
+c3896bc4070b3ac32982579d5e3ca543c9b8749f:tests/parity/fixtures/reference-source.json:generic-api-key:62
+c3896bc4070b3ac32982579d5e3ca543c9b8749f:tests/parity/fixtures/reference-source.json:generic-api-key:71
+c3896bc4070b3ac32982579d5e3ca543c9b8749f:tests/parity/fixtures/reference-source.json:generic-api-key:84
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-source.json:generic-api-key:12
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-source.json:generic-api-key:9
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:1337
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:20
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:24
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:28
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:32
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:36
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:40
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:44
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:48
+cda4db3c338aeea4791ea0e6d60c0a7ce3acdea4:tests/parity/fixtures/reference-vectors.json:generic-api-key:52
+
+# Fixture cookies for synthetic session tests
+2a553612d3f8a56e630d5b338f8a045d6e150527:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1196
+2a553612d3f8a56e630d5b338f8a045d6e150527:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1247
+2a553612d3f8a56e630d5b338f8a045d6e150527:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1591
+2a553612d3f8a56e630d5b338f8a045d6e150527:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1619
+98cbf5c9160756dca33416d67c3e317fea43945d:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1241
+98cbf5c9160756dca33416d67c3e317fea43945d:tests/parity/fixtures/reference-m4-scenarios.json:generic-api-key:1305
+
+# Prose describing registry key custody and attestation automation
+59da1d8fa2629cbf17c386c863d756d508c3be87:CHANGELOG.md:generic-api-key:87
+59da1d8fa2629cbf17c386c863d756d508c3be87:docs/decisions/ADR-008-source-only-releases.md:generic-api-key:14
+c27f6434138a374133bfb12cdc7eeabc1e8d4ace:CHANGELOG.md:generic-api-key:87
+c27f6434138a374133bfb12cdc7eeabc1e8d4ace:docs/decisions/ADR-008-source-only-releases.md:generic-api-key:14
+
+# Reader legacy cache identifiers
+3333ac97be67babbb664209606ea960eaa896623:tests/frontend/test_frontend.js:generic-api-key:829
+c06db4ac12f04afa70ea4b5f71452a67b7f91230:tests/frontend/test_frontend.js:generic-api-key:829
+
+# Smoke scripts using the fixed local container test authorization header
+4e5f4116fe69c926b596f71625fefcf831137c1c:scripts/container-smoke.sh:curl-auth-header:306
+4e5f4116fe69c926b596f71625fefcf831137c1c:scripts/container-smoke.sh:curl-auth-header:320
+60fcc1001f33299523350da650ea1d45c41c4388:scripts/btctl-lifecycle-smoke.sh:curl-auth-header:259
+60fcc1001f33299523350da650ea1d45c41c4388:scripts/container-smoke.sh:curl-auth-header:315
+60fcc1001f33299523350da650ea1d45c41c4388:scripts/container-smoke.sh:curl-auth-header:329
+6b14b1f723338d46ffb0728ed2571f104bd6856d:scripts/hub-container-smoke.sh:curl-auth-header:106
+bb54e851ca26d9c001645ad9ab775f3e7fe608c9:scripts/hub-container-smoke.sh:curl-auth-header:102
+f7286729e2ef28be847dc3c23a0eb35f891c8a62:scripts/btctl-lifecycle-smoke.sh:curl-auth-header:259
+
+# Synthetic option names and overrides for hub parity cases
+42cddab5b3f2cb573d660cdf2c661223507863dc:tools/parity/m5_hub.py:generic-api-key:468
+42cddab5b3f2cb573d660cdf2c661223507863dc:tools/parity/m5_hub.py:generic-api-key:470
+42cddab5b3f2cb573d660cdf2c661223507863dc:tools/parity/m5_hub.py:generic-api-key:471
+aa7977adc4d9cb1618082a78b15ba072a8ad4251:tools/parity/m5_hub.py:generic-api-key:468
+aa7977adc4d9cb1618082a78b15ba072a8ad4251:tools/parity/m5_hub.py:generic-api-key:470
+aa7977adc4d9cb1618082a78b15ba072a8ad4251:tools/parity/m5_hub.py:generic-api-key:471
+
+# Same hub parity fixtures with inline scanner directives disabled
+f1c95e41f165790af53f3eb001188aa26a0d030b:tools/parity/m5_hub.py:generic-api-key:468
+f1c95e41f165790af53f3eb001188aa26a0d030b:tools/parity/m5_hub.py:generic-api-key:470
+f1c95e41f165790af53f3eb001188aa26a0d030b:tools/parity/m5_hub.py:generic-api-key:471

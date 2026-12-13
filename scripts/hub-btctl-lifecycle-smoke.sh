@@ -16,6 +16,8 @@ STATE_DIR="$WORK_DIR/state"
 DATA_DIR="$WORK_DIR/data"
 BACKUP_DIR="$WORK_DIR/backup"
 ENV_FILE="$WORK_DIR/hub.env"
+PROVIDER_FIXTURE="$ROOT_DIR/tests/integration/engine_provider_fixture.py"
+PROVIDER_CONTAINER="${SMOKE_PREFIX}-provider"
 CWA_NETWORK="${SMOKE_PREFIX}-cwa-net"
 KAVITA_NETWORK="${SMOKE_PREFIX}-kavita-net"
 CWA_CONTAINER="${SMOKE_PREFIX}-cwa"
@@ -41,7 +43,7 @@ cleanup() {
     local status=$?
     trap - EXIT HUP INT TERM
     set +e
-    docker rm -f -v "$HUB_CONTAINER" "$CWA_CONTAINER" "$KAVITA_CONTAINER" \
+    docker rm -f -v "$HUB_CONTAINER" "$CWA_CONTAINER" "$KAVITA_CONTAINER" "$PROVIDER_CONTAINER" \
         >/dev/null 2>&1 || true
     docker network rm "$CWA_NETWORK" "$KAVITA_NETWORK" >/dev/null 2>&1 || true
     docker image rm "$CWA_IMAGE" "$KAVITA_IMAGE" >/dev/null 2>&1 || true
@@ -71,6 +73,10 @@ PY
 
 CWA_PORT="$(free_port)"
 KAVITA_PORT="$(free_port)"
+while [ "$KAVITA_PORT" = "$CWA_PORT" ]; do
+    KAVITA_PORT="$(free_port)"
+done
+test -r "$PROVIDER_FIXTURE"
 docker network create "$CWA_NETWORK" >/dev/null
 docker network create "$KAVITA_NETWORK" >/dev/null
 docker tag "$SMOKE_IMAGE" "$CWA_IMAGE"
@@ -85,6 +91,10 @@ docker run -d --name "$KAVITA_CONTAINER" --network "$KAVITA_NETWORK" \
     --label org.opencontainers.image.version=0.9.0.2 \
     --mount "type=bind,src=${ROOT_DIR}/tests/python/test_kavita_auth_fixture.py,dst=/fixture.py,readonly" \
     --entrypoint python "$KAVITA_IMAGE" /fixture.py >/dev/null
+docker run -d --name "$PROVIDER_CONTAINER" --network "$KAVITA_NETWORK" \
+    --read-only --tmpfs /tmp \
+    --mount "type=bind,src=${PROVIDER_FIXTURE},dst=/fixture.py,readonly" \
+    --entrypoint python "$SMOKE_IMAGE" /fixture.py >/dev/null
 
 for _ in $(seq 1 30); do
     if docker exec "$CWA_CONTAINER" python -c \
@@ -92,6 +102,9 @@ for _ in $(seq 1 30); do
         >/dev/null 2>&1 \
         && docker exec "$KAVITA_CONTAINER" python -c \
         'import socket; socket.create_connection(("127.0.0.1",5000),1).close()' \
+        >/dev/null 2>&1 \
+        && docker exec "$PROVIDER_CONTAINER" python -c \
+            'import socket; socket.create_connection(("127.0.0.1",8000),1).close()' \
         >/dev/null 2>&1; then
         break
     fi
@@ -101,6 +114,8 @@ docker exec "$CWA_CONTAINER" python -c \
     'import socket; socket.create_connection(("127.0.0.1",8083),1).close()'
 docker exec "$KAVITA_CONTAINER" python -c \
     'import socket; socket.create_connection(("127.0.0.1",5000),1).close()'
+docker exec "$PROVIDER_CONTAINER" python -c \
+    'import socket; socket.create_connection(("127.0.0.1",8000),1).close()'
 
 {
     printf 'BT_TOPOLOGY=hub\n'
@@ -130,7 +145,7 @@ docker exec "$KAVITA_CONTAINER" python -c \
     printf 'LLM_PROVIDER=local\n'
     printf 'LLM_MODEL=smoke-model\n'
     printf 'LLM_API_KEY=\n'
-    printf 'BT_LOCAL_URL=http://host.docker.internal:2819/v1/chat/completions\n'
+    printf 'BT_LOCAL_URL=http://%s:8000/v1/chat/completions\n' "$PROVIDER_CONTAINER"
     printf 'BT_MAX_CONCURRENT=2\n'
     printf 'BT_MAX_UPSTREAM_INFLIGHT=2\n'
 } >"$ENV_FILE"
@@ -141,12 +156,31 @@ assert_doctor() {
         | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and all(c["status"]=="ok" for c in r["checks"]),r'
 }
 
+api_each_reader() {
+    local action="$1" reader port mode
+    for reader in cwa kavita; do
+        case "$reader" in
+            cwa) port="$CWA_PORT"; mode=cwa-reader-session ;;
+            kavita) port="$KAVITA_PORT"; mode=bearer ;;
+        esac
+        local -a connection=(--base "http://127.0.0.1:$port"
+            --origin "http://127.0.0.1:$port" --cookie-file "$WORK_DIR/$reader.cookie")
+        # Reauthenticate after reinstall: sessions rotate, tenant identity must not.
+        python3 "$ROOT_DIR/scripts/engine_smoke_tools.py" login "${connection[@]}" --mode "$mode"
+        python3 "$ROOT_DIR/scripts/engine_smoke_tools.py" "$action" "${connection[@]}" retained
+    done
+}
+
 # This is deliberately caller-owned mode 0700. UID 101 cannot traverse it
 # until the lifecycle normalizes it, which reproduces the fresh-install edge.
 test "$(stat -c '%u:%g:%a' "$DATA_DIR")" = "$(id -u):$(id -g):700"
 "$ROOT_DIR/btctl" --repository "$ROOT_DIR" plan --env "$ENV_FILE" --json >/dev/null
 "$ROOT_DIR/btctl" --repository "$ROOT_DIR" install --env "$ENV_FILE" --yes --json >/dev/null
 assert_doctor
+"$ROOT_DIR/btctl" --repository "$ROOT_DIR" doctor --env "$ENV_FILE" --deep --json \
+    | python3 "$ROOT_DIR/scripts/engine_smoke_tools.py" doctor-deep-ok
+api_each_reader write
+api_each_reader verify
 test "$(stat -c '%u:%a' "$DATA_DIR")" = "101:2750"
 declare -A tenant_key_before session_key_before
 for reader in cwa kavita; do
@@ -157,6 +191,7 @@ for reader in cwa kavita; do
 done
 
 "$ROOT_DIR/btctl" --repository "$ROOT_DIR" uninstall --env "$ENV_FILE" --yes --json >/dev/null
+cp "$STATE_DIR/state.json" "$WORK_DIR/prior-uninstalled.json"
 for reader in cwa kavita; do
     docker run --rm --network none --user 101:102 --read-only \
         --cap-drop ALL --security-opt no-new-privileges:true \
@@ -172,7 +207,19 @@ done
 # therefore exercised by the same supported btctl workflow.
 "$ROOT_DIR/btctl" --repository "$ROOT_DIR" install --env "$ENV_FILE" --yes --json >/dev/null
 assert_doctor
+python3 - "$STATE_DIR/history" "$WORK_DIR/prior-uninstalled.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+history, prior = map(Path, sys.argv[1:])
+state = json.loads(prior.read_text())
+archives = list(history.glob('*-uninstalled.json'))
+assert len(archives) == 1, archives
+assert archives[0].name == f"{state['install_id']}-uninstalled.json"
+assert json.loads(archives[0].read_text()) == state
+PY
 # Sessions are revoked by the fresh key; cache and glossary tenants are not.
+api_each_reader verify
 for reader in cwa kavita; do
     test "$(docker exec "$HUB_CONTAINER" sha256sum "/app/data/$reader/tenant_key" | cut -d' ' -f1)" = "${tenant_key_before[$reader]}"
     test "$(docker exec "$HUB_CONTAINER" sha256sum "/app/data/$reader/reader_session_key" | cut -d' ' -f1)" != "${session_key_before[$reader]}"

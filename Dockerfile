@@ -12,6 +12,10 @@ LABEL org.opencontainers.image.title="Book Translator Hub" \
       org.opencontainers.image.licenses="GPL-3.0-only" \
       org.opencontainers.image.version="$BUILD_VERSION" \
       org.opencontainers.image.revision="$BUILD_REVISION"
+# Runtime contract read by the local operator (ADR-023): the engine and the
+# bt-admin ABI versions this image implements.
+LABEL io.book-translator.engine="python" \
+      io.book-translator.admin-abi="1"
 
 # Reserve the published service identity before package scripts allocate system
 # users and groups. Keep ownership compatible with existing installations.
@@ -31,8 +35,9 @@ RUN apk add --no-cache \
     libxml2=2.13.9-r5 \
     musl=1.2.6-r3 \
     musl-utils=1.2.6-r3 \
-    nginx=1.30.8-r2 \
+    nginx=1.30.9-r0 \
     pcre2=10.49-r0 \
+    sqlite-libs=3.54.1-r0 \
     ssl_client=1.37.0-r32 \
     zlib=1.4-r0
 
@@ -52,7 +57,8 @@ COPY static/loader.js static/translator.css static/translator.js ./static/
 COPY proxy/nginx-main.conf proxy/nginx.conf.template proxy/render_config.py ./proxy/
 COPY proxy/edge_trust.py proxy/header_contract.py ./proxy/
 COPY docker-entrypoint.sh ./
-RUN chmod 755 docker-entrypoint.sh
+COPY bt_admin.py ./bt-admin
+RUN chmod 755 docker-entrypoint.sh bt-admin
 
 # Apply the existing private data-directory ownership and permissions.
 RUN chmod -R a+rX /app \

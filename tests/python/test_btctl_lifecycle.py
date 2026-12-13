@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import shutil
 import sqlite3
@@ -16,10 +17,12 @@ from unittest import mock
 from btctl_compose import (
     ComposeInstaller,
     InstallError,
+    _install_attempt_payload,
     _write_private_json,
+    render_schema1_compose,
     render_schema2_compose,
 )
-from btctl_core import DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
+from btctl_core import DeploymentPlan, InstallAttemptStore, InstallConfig, ReleaseIdentity, StateStore
 from btctl_lifecycle import (
     DeploymentDoctor,
     LegacyUpgrade,
@@ -31,6 +34,7 @@ from btctl_lifecycle import (
     _tree_manifest,
 )
 from tests.python.test_btctl_compose import FakeDocker, values
+from tests.python.install_faults import interrupt_publication
 
 
 class LifecycleDocker(FakeDocker):
@@ -40,7 +44,8 @@ class LifecycleDocker(FakeDocker):
     def probe_image_version(self, image_id, expected_version):
         self.calls.append(("probe_image_version", image_id, expected_version))
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop_container", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -76,6 +81,30 @@ class LifecycleTests(unittest.TestCase):
         state = ComposeInstaller(docker).install(config, plan, root)
         docker.networks[plan.resources["private_network"]["name"]]["Internal"] = True
         return config, plan, docker, state
+
+    def test_pre_grace_compose_document_stays_valid_but_partial_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            configured = dict(values(root), BT_REQUEST_DEADLINE_SECONDS="600.5")
+            config = InstallConfig.from_mapping(configured, self.identity)
+            plan = DeploymentPlan.from_config(config)
+            docker = LifecycleDocker()
+            ComposeInstaller(docker).install(config, plan, root)
+            docker.networks[plan.resources["private_network"]["name"]]["Internal"] = True
+            path = Path(config.state_dir) / "deployment.compose.json"
+            document = json.loads(path.read_text())
+            services = document["services"]
+            self.assertEqual(services["api"]["stop_grace_period"], "781s")
+            del services["api"]["stop_grace_period"]
+            path.write_text(json.dumps(document))
+            self.assertFalse(DeploymentDoctor(docker).run(config, plan).ok)
+            del services["proxy"]["stop_grace_period"]
+            del services["proxy"]["stop_signal"]
+            path.write_text(json.dumps(document))
+            report = DeploymentDoctor(docker).run(config, plan)
+            self.assertTrue(report.ok, report.checks)
+            RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(sorted(docker.stop_budgets.values()), [781, 781])
 
     def migration_fixture(self, root: Path, *, read_write: bool = True):
         config = InstallConfig.from_mapping(values(root), self.identity)
@@ -559,6 +588,36 @@ class LifecycleTests(unittest.TestCase):
             removed = RuntimeUninstaller(docker).uninstall(config, plan)
             self.assertEqual(removed.status, "uninstalled")
 
+    def test_legacy_schema_one_compose_remains_doctor_and_uninstall_compatible(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, state = self.installed(root)
+            resources = copy.deepcopy(state.resources)
+            resources["cwa"] = resources.pop("reader")
+            resources["cwa_network"] = resources.pop("reader_network")
+            resources.pop("session_key")
+            legacy = replace(state, schema_version=1, resources=resources)
+            store = StateStore(Path(config.state_dir))
+            store.save(legacy)
+            document = Path(config.state_dir) / "deployment.compose.json"
+            _write_private_json(document, render_schema1_compose(config, plan, state.install_id))
+            for name in ("api.env", "proxy.env"):
+                (Path(config.state_dir) / name).unlink()
+            (Path(config.data_dir) / "reader_session_key").unlink()
+            image = docker.images[config.image]
+            image["Config"]["Labels"] = {key: value for key, value in image["Config"]["Labels"].items()
+                                            if key.startswith("io.cwa-translate.")}
+            docker.compose_up(document, config.install_name)
+            before = store.path.read_bytes()
+            report = DeploymentDoctor(docker).run(config, plan)
+            self.assertTrue(report.ok, report.to_dict())
+            self.assertEqual(store.path.read_bytes(), before)
+            removed = RuntimeUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(removed.status, "uninstalled")
+            self.assertEqual(removed.schema_version, 1)
+            self.assertTrue((Path(config.data_dir) / "translations.db").is_file())
+            self.assertFalse([call for call in docker.calls if call[0] == "remove_data_credential"])
+
     def test_doctor_deep_probes_only_after_structural_success(self):
         with tempfile.TemporaryDirectory() as directory:
             config, plan, docker, _ = self.installed(Path(directory))
@@ -644,6 +703,13 @@ class LifecycleTests(unittest.TestCase):
             self.assertTrue(Path(config.data_dir).is_dir())
             self.assertTrue(Path(config.backup_dir).parent.is_dir())
             self.assertEqual(StateStore(Path(config.state_dir)).load(), state)
+            # The image is inspected right before the key removal so an
+            # admin-ABI (Rust) runtime is served through bt-admin.
+            removal = next(
+                index for index, call in enumerate(docker.calls)
+                if call[0] == "remove_data_credential"
+            )
+            self.assertEqual(docker.calls[removal - 1], ("inspect_image", config.image))
             for role in ("proxy", "api"):
                 name = str(plan.resources[role]["name"])
                 stop_index = docker.calls.index(("stop_container", name))
@@ -1260,6 +1326,51 @@ class LifecycleTests(unittest.TestCase):
             )
             self.assertTrue((preserved_target / "translations.db").is_file())
 
+    def test_pending_publication_does_not_restart_the_legacy_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = self.migration_fixture(root)
+            upgrade = LegacyUpgrade(docker)
+            store = StateStore(Path(config.state_dir))
+            legacy = migration_values["BT_LEGACY_CONTAINER"]
+            with interrupt_publication(store, "replace"), self.assertRaisesRegex(
+                InstallError, "doctor"
+            ):
+                upgrade.upgrade(config, plan, repository, migration_values)
+            self.assertNotIn(("start_container", legacy), docker.calls)
+            self.assertEqual(docker.containers[legacy]["State"]["Status"], "exited")
+            attempt = store.state_dir / "install-attempt.json"
+            self.assertTrue(attempt.is_file())
+            state = store.load()
+            self.assertEqual(upgrade.upgrade(config, plan, repository, migration_values), state)
+            self.assertFalse(attempt.exists())
+            self.assertEqual(MigrationJournalStore(store.state_dir).load()["status"], "upgraded")
+            self.assertNotIn(("start_container", legacy), docker.calls)
+
+    def test_upgrade_adopts_exact_starting_attempt_after_process_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = self.migration_fixture(root)
+            upgrade = LegacyUpgrade(docker)
+            store = StateStore(Path(config.state_dir))
+            state = upgrade.upgrade(config, plan, repository, migration_values)
+            journal = MigrationJournalStore(store.state_dir)
+            interrupted = journal.load()
+            interrupted["status"] = "snapshot-complete"
+            interrupted.pop("install_id")
+            journal.save(interrupted)
+            attempts = InstallAttemptStore(store.state_dir)
+            attempts.save(_install_attempt_payload(plan, state.install_id, status="starting"))
+            store.path.unlink()
+            docker.calls.clear()
+
+            recovered = upgrade.upgrade(config, plan, repository, migration_values)
+            self.assertEqual(recovered.install_id, state.install_id)
+            self.assertEqual(recovered.status, "adopted")
+            self.assertFalse(attempts.path.exists())
+            self.assertEqual(journal.load()["status"], "upgraded")
+            self.assertNotIn(("start_container", migration_values["BT_LEGACY_CONTAINER"]), docker.calls)
+
     def test_upgrade_adopts_live_runtime_after_state_commit_crash(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1672,6 +1783,85 @@ class LifecycleTests(unittest.TestCase):
             self.assertIn(
                 ("wait_healthy", ("book-translator-v214-rollback",), 90),
                 docker.calls[before:],
+            )
+
+    def test_v3_legacy_upgrade_and_rollback_refuse_recorded_v2_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = (
+                self.migration_fixture(root)
+            )
+            LegacyUpgrade(docker).upgrade(
+                config, plan, repository, migration_values
+            )
+            v3 = InstallConfig.from_mapping(
+                values(root),
+                ReleaseIdentity(version="3.0.0", sha="3" * 40),
+            )
+            plan_v3 = DeploymentPlan.from_config(v3)
+            state_path = Path(config.state_dir) / "state.json"
+            journal_path = MigrationJournalStore(Path(config.state_dir)).path
+            state_bytes = state_path.read_bytes()
+            journal_bytes = journal_path.read_bytes()
+            legacy_status = docker.containers["book-translator-v214-rollback"][
+                "State"
+            ]["Status"]
+            before = len(docker.calls)
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).upgrade(
+                    v3, plan_v3, repository, migration_values
+                )
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).rollback(v3, plan_v3)
+            self.assertEqual(state_path.read_bytes(), state_bytes)
+            self.assertEqual(journal_path.read_bytes(), journal_bytes)
+            self.assertFalse(
+                {"stop_container", "start_container", "build_image"}
+                & {call[0] for call in docker.calls[before:]}
+            )
+            self.assertEqual(
+                docker.containers["book-translator-v214-rollback"]["State"][
+                    "Status"
+                ],
+                legacy_status,
+            )
+
+    def test_v3_fresh_legacy_upgrade_refuses_v2_source_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, plan, docker, migration_values, repository = (
+                self.migration_fixture(root)
+            )
+            v3 = InstallConfig.from_mapping(
+                values(root),
+                ReleaseIdentity(version="3.0.0", sha="3" * 40),
+            )
+            before = len(docker.calls)
+            with self.assertRaisesRegex(
+                InstallError, "refuses to manage a v2 install"
+            ):
+                LegacyUpgrade(docker).upgrade(
+                    v3,
+                    DeploymentPlan.from_config(v3),
+                    repository,
+                    migration_values,
+                )
+            self.assertFalse(
+                MigrationJournalStore(Path(config.state_dir)).path.exists()
+            )
+            self.assertFalse(
+                {"stop_container", "start_container", "build_image"}
+                & {call[0] for call in docker.calls[before:]}
+            )
+            self.assertEqual(
+                docker.containers["book-translator-v214-rollback"]["State"][
+                    "Status"
+                ],
+                "running",
             )
 
 

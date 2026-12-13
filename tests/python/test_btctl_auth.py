@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from btctl_auth import render_authentik_edge
@@ -142,6 +143,189 @@ class AuthentikEdgeConfigTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ConfigError, "Nginx.*http"):
                 InstallConfig.from_mapping(configured, self.identity)
+
+    def test_nginx_edge_strips_client_identity_headers_toward_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = InstallConfig.from_mapping(
+                values(Path(directory), "nginx"), self.identity
+            )
+            content = render_authentik_edge(
+                config, DeploymentPlan.from_config(config)
+            ).content
+            api_block = content.split("location ^~ /bt-api/ {", 1)[1].split(
+                "\nlocation = ", 1
+            )[0]
+            self.assertIn(
+                "proxy_pass http://cwa-translate-test-api:8390/;", api_block
+            )
+            clears = {
+                "X-authentik-uid": (
+                    "proxy_set_header X-authentik-uid $bt_authentik_uid;"
+                ),
+                "X-BT-Subject": 'proxy_set_header X-BT-Subject "";',
+                "X-BT-Roles": 'proxy_set_header X-BT-Roles "";',
+                "Forwarded": 'proxy_set_header Forwarded "";',
+                "Cookie": 'proxy_set_header Cookie "";',
+            }
+            for header, token in clears.items():
+                with self.subTest(header=header):
+                    self.assertIn(token, api_block)
+            # The uid reaching the API is the authenticated subrequest value,
+            # never the client-supplied header.
+            self.assertLess(
+                api_block.index("auth_request_set $bt_authentik_uid"),
+                api_block.index(clears["X-authentik-uid"]),
+            )
+            # The outpost location clears the identity headers before
+            # proxying to Authentik; it forwards the caller's Cookie to
+            # Authentik itself, so the Cookie clear above is API-scoped.
+            outpost_block = content.split(
+                "location = /outpost.goauthentik.io/auth/nginx {", 1
+            )[1]
+            for header in (
+                "X-authentik-uid",
+                "X-BT-Subject",
+                "X-BT-Roles",
+                "Forwarded",
+            ):
+                with self.subTest(outpost_header=header):
+                    token = f'proxy_set_header {header} "";'
+                    self.assertIn(token, outpost_block)
+                    self.assertLess(
+                        outpost_block.index(token),
+                        outpost_block.index("proxy_pass "),
+                    )
+
+    def test_traefik_edge_strips_client_identity_headers_toward_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = InstallConfig.from_mapping(
+                values(Path(directory), "traefik"), self.identity
+            )
+            prefix = config.install_name
+            content = render_authentik_edge(
+                config, DeploymentPlan.from_config(config)
+            ).content
+            # Execution order on the router: clear client identity, run
+            # Authentik forward-auth, sanitize, then strip the prefix.
+            order = [
+                content.index(f"- {prefix}-{name}")
+                for name in (
+                    "clear-client-identity",
+                    "authentik",
+                    "sanitize-api",
+                    "strip-prefix",
+                )
+            ]
+            self.assertEqual(order, sorted(order))
+            clear_block = content.split(
+                f"{prefix}-clear-client-identity:\n", 1
+            )[1].split(f"{prefix}-authentik:", 1)[0]
+            authentik_block = content.split(f"{prefix}-authentik:\n", 1)[1].split(
+                f"{prefix}-sanitize-api:", 1
+            )[0]
+            sanitize_block = content.split(f"{prefix}-sanitize-api:\n", 1)[1].split(
+                f"{prefix}-strip-prefix:", 1
+            )[0]
+            for header in ("X-authentik-uid", "X-BT-Subject", "X-BT-Roles"):
+                with self.subTest(location="clear-client-identity", header=header):
+                    self.assertIn(f'{header}: ""', clear_block)
+            with self.subTest(header="Forwarded"):
+                self.assertTrue(
+                    'Forwarded: ""' in clear_block
+                    or 'Forwarded: ""' in sanitize_block,
+                    "traefik template must strip the client Forwarded header",
+                )
+            # Only the authenticated uid is re-injected, from the
+            # forward-auth response, never from the client.
+            with self.subTest(header="X-authentik-uid", location="forward-auth"):
+                self.assertIn("- X-authentik-uid", authentik_block)
+                self.assertIn("trustForwardHeader: false", authentik_block)
+            for header in ("Cookie", "X-BT-Subject", "X-BT-Roles"):
+                with self.subTest(location="sanitize-api", header=header):
+                    self.assertIn(f'{header}: ""', sanitize_block)
+            self.assertIn('url: "http://cwa-translate-test-api:8390"', content)
+
+    def test_caddy_edge_strips_client_identity_headers_toward_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = InstallConfig.from_mapping(
+                values(Path(directory), "caddy"), self.identity
+            )
+            content = render_authentik_edge(
+                config, DeploymentPlan.from_config(config)
+            ).content
+            pre_auth, rest = content.split("forward_auth ", 1)
+            post_auth = rest.split("reverse_proxy ", 1)[0]
+            for header in ("X-authentik-uid", "X-BT-Subject", "X-BT-Roles"):
+                with self.subTest(location="pre-auth", header=header):
+                    self.assertIn(f"request_header -{header}", pre_auth)
+            # Only the authenticated uid is copied back, from forward-auth.
+            with self.subTest(header="X-authentik-uid", location="forward-auth"):
+                self.assertIn("copy_headers X-Authentik-Uid", rest)
+            for header in ("Cookie", "X-BT-Subject", "X-BT-Roles", "Forwarded"):
+                with self.subTest(location="post-auth", header=header):
+                    self.assertIn(f"request_header -{header}", post_auth)
+            self.assertIn(
+                "reverse_proxy http://cwa-translate-test-api:8390", content
+            )
+
+    def test_authentik_version_security_floors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = values(Path(directory), "nginx")
+            for version in ("2026.2.4", "2026.5.3"):
+                with self.subTest(version=version, accepted=False), (
+                    self.assertRaisesRegex(ConfigError, "BT_AUTHENTIK_VERSION")
+                ):
+                    InstallConfig.from_mapping(
+                        {**base, "BT_AUTHENTIK_VERSION": version}, self.identity
+                    )
+            for version in ("2026.2.5", "2026.5.4"):
+                with self.subTest(version=version, accepted=True):
+                    config = InstallConfig.from_mapping(
+                        {**base, "BT_AUTHENTIK_VERSION": version}, self.identity
+                    )
+                    self.assertEqual(config.authentik_version, version)
+
+    def test_https_outpost_is_rejected_only_for_nginx(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            https_outpost = "https://authentik-outpost:9443"
+            with self.subTest(reverse_proxy="nginx"), self.assertRaisesRegex(
+                ConfigError, "Nginx.*http"
+            ):
+                InstallConfig.from_mapping(
+                    {
+                        **values(root, "nginx"),
+                        "BT_AUTHENTIK_OUTPOST_URL": https_outpost,
+                    },
+                    self.identity,
+                )
+            for reverse_proxy in ("traefik", "caddy"):
+                with self.subTest(reverse_proxy=reverse_proxy):
+                    config = InstallConfig.from_mapping(
+                        {
+                            **values(root, reverse_proxy),
+                            "BT_AUTHENTIK_OUTPOST_URL": https_outpost,
+                        },
+                        self.identity,
+                    )
+                    content = render_authentik_edge(
+                        config, DeploymentPlan.from_config(config)
+                    ).content
+                    self.assertIn(https_outpost, content)
+
+    def test_render_authentik_edge_rejects_non_authentik_forwarded_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = InstallConfig.from_mapping(
+                values(Path(directory), "nginx"), self.identity
+            )
+            plan = DeploymentPlan.from_config(config)
+            for profile in ("cwa-session", "reader-session"):
+                with self.subTest(auth_profile=profile), self.assertRaisesRegex(
+                    ConfigError, "BT_AUTH_PROFILE=authentik-forwarded"
+                ):
+                    render_authentik_edge(
+                        replace(config, auth_profile=profile), plan
+                    )
 
 
 if __name__ == "__main__":

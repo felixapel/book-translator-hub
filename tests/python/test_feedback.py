@@ -5,6 +5,7 @@ and the /feedback + /feedback/summary HTTP endpoints.
 """
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
@@ -12,6 +13,7 @@ from unittest import mock
 os.environ.setdefault("BT_AUTH_MODE", "disabled")
 os.environ.setdefault("BT_ALLOW_INSECURE_AUTH", "true")
 
+from cache import CacheStore
 import feedback
 import server
 
@@ -40,6 +42,41 @@ class FeedbackStorageTests(unittest.TestCase):
     def tearDown(self):
         self._env.stop()
         self._tmp.cleanup()
+
+    def test_legacy_and_new_keys_converge_without_raw_text(self):
+        path = os.environ["DB_PATH"]
+        raw = "synthetic paragraph"
+        digest = "\x1fbtf1:16a5a50b711061286b156137c329f83de93ff3ce00daebe766a864848fbec7a5"
+        feedback.record_feedback("tenant", "book", raw, 1)
+        feedback.record_feedback("other", "book", raw, 1)
+        with sqlite3.connect(path) as db:
+            keys = {row[0] for row in db.execute("SELECT para_key FROM feedback_v1")}
+            self.assertIn(digest, keys)
+            self.assertNotIn(raw, keys)
+            self.assertEqual(len(keys), 2)
+            db.execute("UPDATE feedback_v1 SET para_key=?", (raw,))
+        for _ in range(2):
+            store = CacheStore(path, ttl_days=3, max_entries=100)
+            store.init()
+            store.close()
+        with sqlite3.connect(path) as db:
+            self.assertEqual(keys, {row[0] for row in db.execute("SELECT para_key FROM feedback_v1")})
+        with mock.patch.object(feedback, "FEEDBACK_MAX_ENTRIES", 1):
+            feedback.record_feedback("tenant", "book", raw, -1)
+        self.assertEqual(feedback.get_summary("tenant", "book")["score"], -1)
+        self.assertEqual(feedback.get_summary("other", "book")["score"], 1)
+
+    def test_reopening_after_legacy_writer_keeps_latest_vote(self):
+        path = os.environ["DB_PATH"]
+        feedback.record_feedback("tenant", "book", "sample", 1)
+        with sqlite3.connect(path) as db:
+            db.execute("""INSERT INTO feedback_v1 SELECT tenant_hash, book_hash,
+                          'sample', -1, created_at, '2999-01-01' FROM feedback_v1""")
+        store = CacheStore(path, ttl_days=3, max_entries=100)
+        store.init()
+        store.close()
+        self.assertEqual(feedback.get_summary("tenant", "book")["score"], -1)
+        self.assertEqual(feedback.get_summary("tenant", "book")["total"], 1)
 
     def test_record_and_summary_roundtrip(self):
         self.assertEqual(

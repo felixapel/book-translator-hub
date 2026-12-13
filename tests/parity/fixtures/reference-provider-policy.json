@@ -1,0 +1,230 @@
+{
+  "eligibility": [
+    {
+      "allow_cloud_fallback": false,
+      "eligible": [
+        "local"
+      ],
+      "fallback": null,
+      "policy": {
+        "fallback": null,
+        "primary": "local"
+      },
+      "primary": "local"
+    },
+    {
+      "allow_cloud_fallback": true,
+      "eligible": [
+        "local"
+      ],
+      "fallback": null,
+      "policy": {
+        "fallback": null,
+        "primary": "local"
+      },
+      "primary": "local"
+    },
+    {
+      "allow_cloud_fallback": false,
+      "eligible": [
+        "local"
+      ],
+      "fallback": "openai",
+      "policy": {
+        "fallback": "remote",
+        "primary": "local"
+      },
+      "primary": "local"
+    },
+    {
+      "allow_cloud_fallback": true,
+      "eligible": [
+        "local",
+        "openai"
+      ],
+      "fallback": "openai",
+      "policy": {
+        "fallback": "remote",
+        "primary": "local"
+      },
+      "primary": "local"
+    },
+    {
+      "allow_cloud_fallback": false,
+      "eligible": [
+        "openai",
+        "local"
+      ],
+      "fallback": "local",
+      "policy": {
+        "fallback": "local",
+        "primary": "remote"
+      },
+      "primary": "openai"
+    },
+    {
+      "allow_cloud_fallback": true,
+      "eligible": [
+        "openai",
+        "local"
+      ],
+      "fallback": "local",
+      "policy": {
+        "fallback": "local",
+        "primary": "remote"
+      },
+      "primary": "openai"
+    },
+    {
+      "allow_cloud_fallback": false,
+      "eligible": [
+        "openai"
+      ],
+      "fallback": "anthropic",
+      "policy": {
+        "fallback": "remote",
+        "primary": "remote"
+      },
+      "primary": "openai"
+    },
+    {
+      "allow_cloud_fallback": true,
+      "eligible": [
+        "openai",
+        "anthropic"
+      ],
+      "fallback": "anthropic",
+      "policy": {
+        "fallback": "remote",
+        "primary": "remote"
+      },
+      "primary": "openai"
+    }
+  ],
+  "retry_after": [
+    {
+      "input": null,
+      "seconds": null
+    },
+    {
+      "input": "",
+      "seconds": null
+    },
+    {
+      "input": "0",
+      "seconds": null
+    },
+    {
+      "input": "1",
+      "seconds": 1
+    },
+    {
+      "input": " 3 ",
+      "seconds": 3
+    },
+    {
+      "input": "30",
+      "seconds": 30
+    },
+    {
+      "input": "31",
+      "seconds": 30
+    },
+    {
+      "input": "100000",
+      "seconds": 30
+    },
+    {
+      "input": "1000000",
+      "seconds": null
+    },
+    {
+      "input": "tomorrow",
+      "seconds": null
+    }
+  ],
+  "scope": "offline consent policy, Retry-After and streaming error classification",
+  "stream_error_classification": [
+    {
+      "http_status": 400,
+      "result": {
+        "fallback_eligible": false,
+        "retry_after_seconds": null,
+        "retryable": false
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 401,
+      "result": {
+        "fallback_eligible": false,
+        "retry_after_seconds": null,
+        "retryable": false
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 403,
+      "result": {
+        "fallback_eligible": false,
+        "retry_after_seconds": null,
+        "retryable": false
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 408,
+      "result": {
+        "fallback_eligible": true,
+        "retry_after_seconds": null,
+        "retryable": true
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 429,
+      "result": {
+        "fallback_eligible": false,
+        "retry_after_seconds": 3,
+        "retryable": false
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 500,
+      "result": {
+        "fallback_eligible": true,
+        "retry_after_seconds": null,
+        "retryable": true
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 502,
+      "result": {
+        "fallback_eligible": true,
+        "retry_after_seconds": null,
+        "retryable": true
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 503,
+      "result": {
+        "fallback_eligible": true,
+        "retry_after_seconds": null,
+        "retryable": true
+      },
+      "retry_after_header": "3"
+    },
+    {
+      "http_status": 504,
+      "result": {
+        "fallback_eligible": true,
+        "retry_after_seconds": null,
+        "retryable": true
+      },
+      "retry_after_header": "3"
+    }
+  ]
+}

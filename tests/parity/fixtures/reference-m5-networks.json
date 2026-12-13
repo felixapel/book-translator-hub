@@ -1,0 +1,253 @@
+{
+ "cases": [
+  {
+   "status": 0,
+   "value": ""
+  },
+  {
+   "status": 0,
+   "value": ","
+  },
+  {
+   "status": 0,
+   "value": " , "
+  },
+  {
+   "status": 0,
+   "value": ",,"
+  },
+  {
+   "status": 0,
+   "value": "127.0.0.1/32"
+  },
+  {
+   "status": 0,
+   "value": "127.0.0.1"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/8,192.168.0.0/16"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.1/8"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/255.0.0.0"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/0.255.255.255"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/08"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/33"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/-1"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/"
+  },
+  {
+   "status": 1,
+   "value": "/8"
+  },
+  {
+   "status": 1,
+   "value": "010.0.0.0/8"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.256/8"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0.0"
+  },
+  {
+   "status": 1,
+   "value": " 10.0.0.0/8"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/8 "
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/8, 192.168.0.0/16"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/8,,192.168.0.0/16"
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/8,"
+  },
+  {
+   "status": 0,
+   "value": ",10.0.0.0/8"
+  },
+  {
+   "status": 0,
+   "value": "\t,10.0.0.0/8"
+  },
+  {
+   "status": 0,
+   "value": " "
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/8, "
+  },
+  {
+   "status": 0,
+   "value": "10.0.0.0/8, "
+  },
+  {
+   "status": 0,
+   "value": "::1"
+  },
+  {
+   "status": 0,
+   "value": "::1/128"
+  },
+  {
+   "status": 0,
+   "value": "::/0"
+  },
+  {
+   "status": 0,
+   "value": "fe80::/10"
+  },
+  {
+   "status": 0,
+   "value": "fe80::1%eth0"
+  },
+  {
+   "status": 0,
+   "value": "fe80::1%eth0/64"
+  },
+  {
+   "status": 1,
+   "value": "[::1]"
+  },
+  {
+   "status": 0,
+   "value": "::ffff:192.0.2.1/128"
+  },
+  {
+   "status": 1,
+   "value": "2001:db8::/129"
+  },
+  {
+   "status": 0,
+   "value": "2001:db8::/032"
+  },
+  {
+   "status": 1,
+   "value": "2001:db8:::1"
+  },
+  {
+   "status": 1,
+   "value": "2001:db8::1/ffff::"
+  },
+  {
+   "status": 0,
+   "value": "1.2.3.4/255.255.255.0"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/255.0.255.0"
+  },
+  {
+   "status": 0,
+   "value": "0.0.0.0/0"
+  },
+  {
+   "status": 0,
+   "value": "255.255.255.255/32"
+  },
+  {
+   "status": 1,
+   "value": "localhost"
+  },
+  {
+   "status": 1,
+   "value": "example.com/8"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/24/24"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4 /24"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/ 24"
+  },
+  {
+   "status": 1,
+   "value": "１.2.3.4"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.٤"
+  },
+  {
+   "status": 1,
+   "value": "10.0.0.0/٨"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/+8"
+  },
+  {
+   "status": 1,
+   "value": "+1.2.3.4"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/8\n"
+  },
+  {
+   "status": 1,
+   "value": "1_0.0.0.0/8"
+  },
+  {
+   "status": 1,
+   "value": "1.2.3.4/0x8"
+  },
+  {
+   "status": 1,
+   "value": "0x1.2.3.4"
+  },
+  {
+   "status": 1,
+   "value": "127.1"
+  },
+  {
+   "status": 0,
+   "value": "2001:db8::/64,10.0.0.0/8,127.0.0.1"
+  },
+  {
+   "status": 1,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ ],
+ "script": "import ipaddress,sys; [ipaddress.ip_network(c, strict=False) for c in sys.argv[1].split(\",\") if c.strip()] or True"
+}

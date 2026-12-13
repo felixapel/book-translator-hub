@@ -1,8 +1,7 @@
 """Per-paragraph translation feedback: thumbs up/down quality signals.
 
 Stored in the shared SQLite database (``DB_PATH``) in table ``feedback_v1``.
-Paragraphs are identified by the opaque client paragraph key (a hash of the
-source text plus book/chapter scope); raw book text is never stored. Tenant
+The client key is hashed again with tenant and book scope before storage. Tenant
 and book identifiers are hashed one-way before storage, matching the privacy
 contract of ``cache.py`` and ``glossary.py``. Traffic is low (user taps), so
 each call uses a short-lived connection instead of a pooled store.
@@ -17,7 +16,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cache import connect_metadata_table
+from cache import connect_metadata_table, feedback_storage_key
 from envconfig import env_int
 
 log = logging.getLogger("book-translator.feedback")
@@ -40,7 +39,7 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _normalize_key(value: str) -> str:
+def _normalize_key(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError("feedback paragraph key must be a string")
     value = value.strip()
@@ -57,7 +56,7 @@ def _normalize_key(value: str) -> str:
 
 
 def _normalize_rating(value: object) -> int:
-    if value == RATING_UP or value == RATING_DOWN:
+    if type(value) is int and value in (RATING_UP, RATING_DOWN):
         return int(value)
     if value == "up":
         return RATING_UP
@@ -88,7 +87,7 @@ def record_feedback(
     tenant: str, book_id: str, para_key: str, rating: object
 ) -> dict[str, object]:
     """Insert or replace one paragraph rating. Returns the stored record."""
-    key = _normalize_key(para_key)
+    client_key = _normalize_key(para_key)
     score = _normalize_rating(rating)
     conn = _connect()
     try:
@@ -96,6 +95,12 @@ def record_feedback(
         # cannot both pass the caps.
         conn.execute("BEGIN IMMEDIATE")
         tenant_hash, book_hash = _hash(tenant), _hash(book_id)
+        key = feedback_storage_key(tenant_hash, book_hash, client_key)
+        # Direct library callers may not have initialized the cache yet.
+        conn.execute(
+            "DELETE FROM feedback_v1 WHERE tenant_hash=? AND book_hash=? AND para_key=?",
+            (tenant_hash, book_hash, client_key),
+        )
         count = conn.execute(
             f"""SELECT COUNT(*) FROM {FEEDBACK_TABLE}
                 WHERE tenant_hash = ? AND book_hash = ?
@@ -134,7 +139,7 @@ def record_feedback(
         raise
     finally:
         conn.close()
-    return {"para_key": key, "rating": score}
+    return {"para_key": client_key, "rating": score}
 
 
 def get_summary(tenant: str, book_id: str) -> dict[str, int]:

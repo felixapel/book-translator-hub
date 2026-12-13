@@ -7,23 +7,28 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
     steps:
+      - name: Check out candidate tag
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ gitea.ref }}
+          path: candidate
+          fetch-depth: 0
       # Execute the validator from authoritative main, not from a candidate
       # tag that has not yet passed the ancestry and mirror checks.
       - name: Check out trusted release policy
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           ref: main
           path: trusted
-          fetch-depth: 1
-      - name: Check out candidate tag
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          ref: ${{ gitea.ref }}
-          path: candidate
           fetch-depth: 0
       - name: Set up Python
         run: |
@@ -31,11 +36,13 @@ jobs:
             apt-get update && apt-get install -y --no-install-recommends python3
           fi
           python3 --version
-      - name: Refresh authoritative main ref
+      # Both checkouts dropped their tokens. Use the same authenticated
+      # main snapshot for ancestry and for the preflight code.
+      - name: Bind authoritative main ref to the trusted checkout
         run: |
           set -eu
-          timeout 60 git -C candidate fetch --no-tags origin \
-            '+refs/heads/main:refs/remotes/origin/main'
+          timeout 60 git -C candidate fetch --no-tags ../trusted \
+            '+HEAD:refs/remotes/origin/main'
       - name: Validate version, commit, ancestry, and public mirror
         env:
           RELEASE_TAG: ${{ gitea.ref_name }}
@@ -52,9 +59,12 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     env:
-      BT_COVERAGE_FAIL_UNDER: "60"
+      BT_COVERAGE_FAIL_UNDER: "80.5"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Set up Python
         run: |
           if ! command -v python3 >/dev/null 2>&1; then
@@ -76,43 +86,188 @@ jobs:
           set -e
           python3 -m pip install --break-system-packages --require-hashes --only-binary=:all: -r requirements/requirements-audit.txt
           python3 -m pip_audit -r requirements/requirements.txt --strict --disable-pip --no-deps
-      - run: git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-      - run: git ls-files -z -- btctl '*.sh' | xargs -0 -r -n 1 bash -n
-      - run: python3 -m tests.python.test_translation
-      - run: python3 -m tests.python.test_hardening
-      - run: python3 scripts/check_docs.py
-      - run: python3 -m coverage erase
-      - run: python3 -m coverage run --branch --source=. --omit='.venv/*,tests/*,tools/*' -m unittest discover -v -s tests/python -t .
-      - run: python3 -m coverage report --precision=1 --show-missing --fail-under="$BT_COVERAGE_FAIL_UNDER"
+      - run: >-
+          python3 -m pip install --break-system-packages --require-hashes --only-binary=:all: -r requirements/requirements-quality.txt
+      - run: bash scripts/ci-backend.sh
+        env:
+          BT_COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}
 
   frontend:
     needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".node-version"
-      - run: node -c static/translator.js
-      - run: node -c static/loader.js
       - run: npm ci
       - run: npm audit --audit-level=high
-      - run: npm test
+      - run: bash scripts/ci-frontend.sh
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:e2e
 
+  # Frozen source-only evidence; the production backend and image gates
+  # remain independent. Full history is required for the reference archive.
+  # Mirrors CI's reference-parity job; this workflow carries no job timeout.
+  reference-parity:
+    needs: preflight
+    runs-on: ubuntu-latest
+    # The fixtures record the production interpreter (Python 3.11.15, the
+    # reference Dockerfile base). A distribution 3.11 patch release differs,
+    # e.g. in IPv4-mapped address text, so pin the exact upstream release.
+    container:
+      image: python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3
+    steps:
+      - name: Prepare reference CI tools
+        # The Gitea runner executes JS actions using node inside the job
+        # container. These are ephemeral CI tools, not runtime image inputs.
+        run: |
+          set -e
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git nodejs
+          node --version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check immutable reference corpus and case inventory
+        env:
+          PYTHON: /usr/local/bin/python3.11
+        run: sh scripts/ci-reference-parity.sh
+
+  # Candidate source gate on the exact tag tree; does not build or publish
+  # a runtime image. Mirrors CI's rust-candidate job without the timeout.
+  rust-candidate:
+    needs: preflight
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663
+    steps:
+      - name: Prepare candidate CI tools
+        # The Gitea runner executes JS actions using node inside the job
+        # container. These are ephemeral CI tools, not runtime image inputs.
+        run: |
+          set -e
+          if ! command -v node >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1 || ! python3 -c "import ensurepip" 2>/dev/null; then
+            apt-get update && apt-get install -y --no-install-recommends nodejs python3 python3-venv util-linux
+          fi
+          node --version
+          python3 --version
+          command -v setpriv
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check frozen Rust candidate toolchain and tests
+        working-directory: rust-runtime
+        run: |
+          set -e
+          rustc --version
+          cargo --version
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo build --release --locked --workspace
+          cargo build --locked --example m2_roundtrip
+      - name: Check disposable non-root candidate lifecycle, M2 service and M3 scenarios
+        run: sh scripts/ci-rust-candidate-smoke.sh
+      - name: Cross-engine synthetic storage and EPUB round-trip
+        run: sh scripts/ci-reference-parity.sh --m2-roundtrip rust-runtime/target/debug/examples/m2_roundtrip
+
+  # Gate for the candidate's locked crate graph on the exact tag tree,
+  # mirroring CI's rust-audit job. The auditor is built from its own
+  # lockfile at a pinned version; it never touches the runtime image.
+  rust-audit:
+    needs: preflight
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663
+    steps:
+      - name: Prepare audit CI tools
+        # The Gitea runner executes JS actions using node inside the job
+        # container. These are ephemeral CI tools, not runtime image inputs.
+        run: |
+          set -e
+          if ! command -v node >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends nodejs
+          fi
+          node --version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit
+        run: cargo install --locked cargo-audit --version 0.23.0
+      - name: Audit Rust deps
+        working-directory: rust-runtime
+        run: cargo audit --deny yanked
+
   docker-smoke:
     needs: preflight
-    # Docker is available only on the runner's host-capable label.
-    runs-on: weebdb-docker
+    # Use the separate disposable release pool after tag verification.
+    runs-on: bt-tag-docker-ephemeral
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Derive repository-scoped Docker names
         run: sh scripts/ci-docker-names.sh
       - name: Verify Docker daemon
         run: docker version
+      - name: Run the Python-vs-Rust differential check on the pinned reference interpreter
+        # Neither source job can run this gate: reference-parity has no
+        # cargo, and rust-candidate's Debian Python is 3.11.2, not the
+        # pinned 3.11.15. This job has a Docker daemon, so build the example
+        # in the rust-candidate image and run the unittest in the
+        # reference-parity image. Both are Debian bookworm, so the glibc
+        # example binary runs in the slim Python image. Every output lives
+        # in one temp dir that the exit trap removes.
+        run: |
+          set -eu
+          differential_tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$differential_tmp"' EXIT
+          mkdir -p "$differential_tmp/cargo-home" "$differential_tmp/cargo-target" \
+            "$differential_tmp/home" "$differential_tmp/venv" "$differential_tmp/workspace"
+          # Materialise the checkout on the host, then overlay the frozen
+          # reference revision: tools/parity/source.py then verifies the
+          # pinned tree without needing git inside the Python container.
+          tar --exclude=.git --exclude=./node_modules \
+            --exclude=./rust-runtime/target \
+            -cf "$differential_tmp/checkout.tar" .
+          tar -xf "$differential_tmp/checkout.tar" -C "$differential_tmp/workspace"
+          git archive --format=tar ddcaa33fe59b3e2785658202a48a308776c4b0d0 \
+            > "$differential_tmp/reference.tar"
+          tar -xf "$differential_tmp/reference.tar" -C "$differential_tmp/workspace"
+          # Install the frozen lock into a venv with the pinned interpreter;
+          # the test run below then needs no network and no git.
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp-out/home \
+            -v "$differential_tmp/workspace:/work:ro" \
+            -v "$differential_tmp:/tmp-out" -w /work \
+            python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 \
+            sh -c 'python3 -m venv /tmp-out/venv && /tmp-out/venv/bin/python -m pip install --require-hashes --only-binary=:all: -r /work/requirements/requirements.txt'
+          # Build the example in the pinned Rust image (network for crates).
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e CARGO_HOME=/tmp-out/cargo-home \
+            -e CARGO_TARGET_DIR=/tmp-out/cargo-target \
+            -e HOME=/tmp-out/home \
+            -v "$PWD:/work:ro" -v "$differential_tmp:/tmp-out" \
+            -w /work/rust-runtime \
+            rust:1.96.1-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663 \
+            cargo build --locked --example differential
+          test -x "$differential_tmp/cargo-target/debug/examples/differential"
+          # The venv python links to the container interpreter, so check the
+          # venv marker on the host instead of following that link.
+          test -f "$differential_tmp/venv/pyvenv.cfg"
+          # Run the gate on the pinned reference interpreter, offline.
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e BT_DIFFERENTIAL_BINARY=/tmp-out/cargo-target/debug/examples/differential \
+            -e BT_REQUIRE_DIFFERENTIAL=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
+            -v "$differential_tmp/workspace:/work:ro" \
+            -v "$differential_tmp:/tmp-out:ro" -w /work \
+            python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 \
+            /tmp-out/venv/bin/python -m unittest -v tests.parity.test_differential
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".node-version"
@@ -127,24 +282,33 @@ jobs:
           else
             npx playwright install --only-shell chromium
           fi
-      - name: Build image
-        run: docker build -t "$SMOKE_IMAGE" .
-      - name: Exercise independent hardened roles
-        run: ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise exact-edge nginx and native browser sessions
-        run: ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
-      - name: Exercise the managed lifecycle and migration
-        run: ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
-      - name: Exercise the stock-Unraid bootstrap without host Python
-        run: ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
-      - name: Exercise the Community Applications combined profile
-        run: ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
-      - name: Exercise the universal one-container hub
-        run: ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
-      - name: Exercise the managed hub fresh and retained lifecycle
-        run: ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
-      - name: Remove the run-scoped smoke image
-        # Self-hosted runners share one Docker daemon across runs. Workflows
-        # avoid conditionals, so failed runs rely on host-side image pruning.
-        # Cleanup must not fail a run whose gates passed; errors stay visible.
-        run: docker image rm "$SMOKE_IMAGE" || true
+      - name: Build and verify disposable image
+        env:
+          RELEASE_TAG: ${{ gitea.ref_name }}
+          RELEASE_SHA: ${{ gitea.sha }}
+        run: |
+          set -eu
+          trap 'docker image rm "$SMOKE_IMAGE" "$SMOKE_IMAGE-rust" || echo "Image cleanup failed" >&2' EXIT
+          docker build -t "$SMOKE_IMAGE" .
+          ./scripts/container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/edge-trust-smoke.sh "$SMOKE_IMAGE"
+          ./scripts/btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX"
+          ./scripts/btctl-bootstrap-smoke.sh "$SMOKE_PREFIX"
+          ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-ca"
+          ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hub"
+          ./scripts/hub-btctl-lifecycle-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hl"
+          ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-abi"
+          docker build -f Dockerfile.rust --build-arg "BUILD_VERSION=$(tr -d '\n' < VERSION)" --build-arg "BUILD_REVISION=$RELEASE_SHA" -t "$SMOKE_IMAGE-rust" .
+          test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "io.book-translator.engine"}}')" = "rust"
+          test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "${RELEASE_TAG#v}"
+          test "$(docker image inspect "$SMOKE_IMAGE-rust" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$RELEASE_SHA"
+          ./scripts/rust-image-inventory.sh "$SMOKE_IMAGE-rust"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/ca-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-ca"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/hub-container-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-hub"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/rust-browser-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-browser"
+          BT_TOPOLOGY_SMOKE_DISPOSABLE=1 ./scripts/ci-topology-qualification.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-top"
+          FIXTURE_IMAGE="$SMOKE_IMAGE" ./scripts/admin-abi-smoke.sh "$SMOKE_IMAGE-rust" "$SMOKE_PREFIX-rs-abi"
+          ./scripts/engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-es"
+          ./scripts/hub-engine-switch-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-hes"
+          ./scripts/ca-digest-rollback-smoke.sh "$SMOKE_IMAGE" "$SMOKE_PREFIX-cad"

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
 
+from btctl_core import ConfigError, local_allowed_ipv6
 from proxy.edge_trust import parse_edge_trusted_proxies
 from proxy.header_contract import validate_reader_identity_header
 from proxy.render_config import ProxyConfigError, render_outputs
@@ -50,6 +51,7 @@ _PROVIDER_OVERRIDES = {
     "LLM_FALLBACK_CUSTOM_ENDPOINT": "LLM_FALLBACK_CUSTOM_ENDPOINT",
     "LLM_FALLBACK_CUSTOM_API_KEY": "LLM_FALLBACK_CUSTOM_API_KEY",
     "LOCAL_URL": "BT_LOCAL_URL",
+    "LOCAL_ALLOWED_IPV6": "BT_LOCAL_ALLOWED_IPV6",
 }
 _PROCESS_KEYS = {
     "HOME",
@@ -172,6 +174,36 @@ def _worker_timeout(environment: Mapping[str, str]) -> int:
     return max(120, math.ceil(deadline + 30))
 
 
+def entrypoint_worker_timeout() -> int:
+    """Parse decimal, exponent and padded seconds without shell arithmetic."""
+    try:
+        return _worker_timeout(os.environ)
+    except HubConfigError:
+        # Keep startup validation in the API, which reports invalid inputs by name.
+        return _worker_timeout({})
+
+
+def graceful_timeout_seconds(environment: Mapping[str, str]) -> int:
+    """Gunicorn drain allowance after SIGTERM, above the worker timeout.
+
+    Admits the longest worker occupation (request deadline plus the
+    60 s stream-drain allowance) plus margin, so a busy worker is
+    drained, not cut, on shutdown.
+    """
+    return _worker_timeout(environment) + 60
+
+
+def supervisor_stop_seconds(environment: Mapping[str, str]) -> int:
+    """One overall budget for the supervisor to reap signalled children."""
+    # Rust drains storage after HTTP, then allows exit and forced reap.
+    return graceful_timeout_seconds(environment) + 60
+
+
+def docker_stop_seconds(environment: Mapping[str, str]) -> int:
+    """Outer `docker stop` grace; must exceed the supervisor budget."""
+    return supervisor_stop_seconds(environment) + 30
+
+
 def _origin(source: Mapping[str, str], name: str, *, upstream_port: int | None = None) -> str:
     raw = _required(source, name)
     try:
@@ -250,6 +282,10 @@ def _provider_environment(source: Mapping[str, str], reader: str) -> dict[str, s
 
 
 def _validate_provider_environment(environment: Mapping[str, str], reader: str) -> None:
+    try:
+        local_allowed_ipv6(environment.get("BT_LOCAL_ALLOWED_IPV6", ""))
+    except ConfigError as exc:
+        raise HubConfigError(f"{reader} {exc}") from exc
     providers = {
         "local", "openai", "anthropic", "gemini", "groq", "together",
         "minimax", "deepseek", "openrouter", "openai-compatible",
@@ -558,6 +594,8 @@ def process_specs(config: HubConfig) -> tuple[ProcessSpec, ...]:
                 "/dev/shm",
                 "--timeout",
                 str(_worker_timeout(reader.environment)),
+                "--graceful-timeout",
+                str(graceful_timeout_seconds(reader.environment)),
                 "server:app",
             ),
             environment=dict(reader.environment),
@@ -670,22 +708,51 @@ def prepare_runtime(
     )
 
 
-def _stop_processes(processes: list[object], stop_signals: list[int]) -> None:
-    """Stop each child with its per-role signal, then reap with escalation."""
+def _stop_processes(
+    processes: list[object],
+    stop_signals: list[int],
+    *,
+    names: list[str] | None = None,
+    budget_seconds: int | None = None,
+) -> None:
+    """Signal every child, then reap within one overall budget.
+
+    All children were signalled together, so the budget is shared
+    rather than stacked per child past the outer docker stop budget.
+    Expiry is an explicit, logged forced kill with a bounded reap.
+    """
+    if budget_seconds is None:
+        budget_seconds = supervisor_stop_seconds({})
+    labels = (
+        list(names)
+        if names is not None
+        else [f"child-{index}" for index in range(len(processes))]
+    )
     for process, stop_signal in zip(processes, stop_signals):
         try:
             process.send_signal(stop_signal)
         except OSError:
             pass
-    for process in processes:
+    deadline = time.monotonic() + budget_seconds
+    for process, label in zip(processes, labels):
+        remaining = max(0.0, deadline - time.monotonic())
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=remaining)
+            continue
         except subprocess.TimeoutExpired:
-            try:
-                process.kill()
-            except OSError:
-                pass
-            process.wait()
+            pass
+        print(
+            f"[hub] event=forced_kill name={label} budget={budget_seconds}",
+            file=sys.stderr,
+        )
+        try:
+            process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=max(0.0, deadline + 10 - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            print(f"[hub] event=forced_kill_timeout name={label}", file=sys.stderr)
 
 
 def supervise(
@@ -698,6 +765,8 @@ def supervise(
     """Run every enabled reader and fail the whole container on one child exit."""
     processes: list[object] = []
     stop_signals: list[int] = []
+    stop_names: list[str] = []
+    stop_budget = supervisor_stop_seconds({})
     stopping = False
     old_handlers: dict[signal.Signals, object] = {}
 
@@ -719,6 +788,10 @@ def supervise(
             signal.SIGQUIT if spec.name == "nginx" else signal.SIGTERM
             for spec in specs
         ]
+        stop_names = [spec.name for spec in specs]
+        stop_budget = max(
+            supervisor_stop_seconds(reader.environment) for reader in config.readers
+        )
         for spec in specs:
             print(f"[hub] event=child_start name={spec.name}", file=sys.stderr)
             processes.append(popen_factory(spec.argv, env=spec.environment))
@@ -730,15 +803,24 @@ def supervise(
                         f"[hub] event=child_exit name={spec.name} status={returncode}",
                         file=sys.stderr,
                     )
-                    _stop_processes(processes, stop_signals)
+                    _stop_processes(
+                        processes,
+                        stop_signals,
+                        names=stop_names,
+                        budget_seconds=stop_budget,
+                    )
                     return returncode or 1
             sleep(1)
-        _stop_processes(processes, stop_signals)
+        _stop_processes(
+            processes, stop_signals, names=stop_names, budget_seconds=stop_budget
+        )
         return 0
     except BaseException:
         # A failed spawn or a monitor fault must not orphan children that
         # already started: stop everything before propagating the failure.
-        _stop_processes(processes, stop_signals)
+        _stop_processes(
+            processes, stop_signals, names=stop_names, budget_seconds=stop_budget
+        )
         raise
     finally:
         if install_signal_handlers:

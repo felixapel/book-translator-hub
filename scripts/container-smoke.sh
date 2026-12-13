@@ -9,6 +9,22 @@ if [[ ! "$SMOKE_PREFIX" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,48}$ ]]; then
     exit 64
 fi
 
+# FIXTURE_IMAGE hosts only Python fixtures and helpers (reader and provider
+# stubs, file-preparing one-shots); every role under test runs SMOKE_IMAGE.
+# ENGINE comes from the image label and selects the few engine-specific checks.
+FIXTURE_IMAGE="${FIXTURE_IMAGE:-$SMOKE_IMAGE}"
+ENGINE="$(docker image inspect "$SMOKE_IMAGE" \
+    --format '{{with .Config.Labels}}{{index . "io.book-translator.engine"}}{{end}}')"
+ENGINE="${ENGINE:-python}"
+case "$ENGINE" in
+    python|rust) ;;
+    *) echo "unsupported runtime engine label: $ENGINE" >&2; exit 64 ;;
+esac
+if [ "$ENGINE" = rust ] && [ "$FIXTURE_IMAGE" = "$SMOKE_IMAGE" ]; then
+    echo "FIXTURE_IMAGE must name a Python fixture image for the rust engine" >&2
+    exit 64
+fi
+
 API_CONTAINER="${SMOKE_PREFIX}-api"
 PROXY_CONTAINER="${SMOKE_PREFIX}-proxy"
 CWA_CONTAINER="${SMOKE_PREFIX}-cwa-strong"
@@ -55,7 +71,7 @@ sandbox=(
 )
 
 # Run a dependency-free, minimal CWA v4.0.6 strong-session model from the
-# checkout inside the candidate image. It exercises ProxyFix(x_for=1), the
+# checkout inside the fixture image. It exercises ProxyFix(x_for=1), the
 # address/User-Agent session fingerprint, and /ajax/emailstat's HTML-vs-JSON
 # contract without pulling another mutable application image into this gate.
 FIXTURE_SOURCE="$(pwd)/tests/python/test_cwa_strong_fixture.py"
@@ -64,7 +80,7 @@ docker run -d --name "$CWA_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
     --mount "type=bind,src=${FIXTURE_SOURCE},dst=/fixture/test_cwa_strong_fixture.py,readonly" \
     --entrypoint python \
-    "$SMOKE_IMAGE" /fixture/test_cwa_strong_fixture.py >/dev/null
+    "$FIXTURE_IMAGE" /fixture/test_cwa_strong_fixture.py >/dev/null
 
 cwa_ready=false
 for _ in $(seq 1 30); do
@@ -191,13 +207,13 @@ curl -sf -c "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
     | grep -q '"authenticated":true'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H 'User-Agent: Wrong-Browser/1.0' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${API_PORT}/metrics")" = "401"
+    "http://127.0.0.1:${API_PORT}/provider-policy")" = "401"
 
 # Exercise the managed opaque-session boundary. Raw CWA credentials may reach
 # only the exact exchange endpoint; ordinary API routes receive only the
@@ -240,13 +256,13 @@ if [[ ! "$PLUGIN_COOKIE" =~ ^__Host-bt-session=[A-Za-z0-9_-]{32,128}$ ]]; then
 fi
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -b "$CWA_COOKIE_JAR" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H 'User-Agent: Wrong-Browser/1.0' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -X DELETE \
     -H "Cookie: ${PLUGIN_COOKIE}; session=cwa-cookie-must-not-reach-api" \
     -H "User-Agent: ${BROWSER_UA}" \
@@ -255,7 +271,7 @@ curl -sf -X DELETE \
     | grep -q '"status":"revoked"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 
 # An exact Kavita fixture proves both stock HTML proxying and native bearer
 # exchange. Its account DTO includes unrelated auth-key data; the broker uses
@@ -273,7 +289,7 @@ docker run -d --name "$KAVITA_CONTAINER" --network "$SMOKE_NETWORK" \
     "${sandbox[@]}" \
     --mount "type=bind,src=${KAVITA_FIXTURE_SOURCE},dst=/fixture/test_kavita_auth_fixture.py,readonly" \
     -e "KAVITA_FIXTURE_VERSION=${KAVITA_SMOKE_VERSION}" \
-    --entrypoint python "$SMOKE_IMAGE" \
+    --entrypoint python "$FIXTURE_IMAGE" \
     /fixture/test_kavita_auth_fixture.py >/dev/null
 for _ in $(seq 1 30); do
     if docker exec "$KAVITA_CONTAINER" python -c \
@@ -340,10 +356,10 @@ if [[ ! "$PLUGIN_COOKIE" =~ ^__Host-bt-session=[A-Za-z0-9_-]{32,128}$ ]]; then
 fi
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Authorization: Bearer container-smoke-kavita-access' \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 curl -sf -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 curl -sf -X DELETE \
     -H "Cookie: ${PLUGIN_COOKIE}; .AspNetCore.Cookies=oidc-cookie-must-not-reach-api" \
     -H "User-Agent: ${BROWSER_UA}" \
@@ -352,7 +368,7 @@ curl -sf -X DELETE \
     | grep -q '"status":"revoked"'
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H "Cookie: ${PLUGIN_COOKIE}" -H "User-Agent: ${BROWSER_UA}" \
-    "http://127.0.0.1:${PROXY_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${PROXY_PORT}/bt-api/provider-policy")" = "401"
 
 # Render the managed Authentik/Nginx edge fragment, validate it with the nginx
 # binary shipped in the candidate, and exercise a successful auth subrequest.
@@ -428,7 +444,7 @@ chmod 0755 "$EDGE_DIR"
 chmod 0644 "$EDGE_DIR/authentik.conf" "$EDGE_DIR/nginx.conf"
 
 docker run -d --name "$OUTPOST_CONTAINER" --network "$SMOKE_NETWORK" \
-    --read-only --tmpfs /tmp --entrypoint python "$SMOKE_IMAGE" -c '
+    --read-only --tmpfs /tmp --entrypoint python "$FIXTURE_IMAGE" -c '
 from http.server import BaseHTTPRequestHandler, HTTPServer
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -497,22 +513,22 @@ done
 
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'X-authentik-uid: forged-direct-user' \
-    "http://127.0.0.1:${API_PORT}/metrics")" = "401"
+    "http://127.0.0.1:${API_PORT}/provider-policy")" = "401"
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Host: books.example.test' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy")" = "401"
 test "$(curl -sS -o /dev/null -w '%{http_code}' \
     -H 'Host: books.example.test' \
     -H 'Cookie: authentik_session=missing' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics")" = "401"
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy")" = "401"
 curl -sf \
     -H 'Host: books.example.test' \
     -H 'Cookie: authentik_session=valid; browser_only=must-not-reach-api' \
     -H 'X-authentik-uid: forged-browser-user' \
     -H 'X-BT-Subject: forged-alternate-user' \
     -H 'X-BT-Roles: admin' \
-    "http://127.0.0.1:${EDGE_PORT}/bt-api/metrics" \
-    | grep -q '"total_requests"'
+    "http://127.0.0.1:${EDGE_PORT}/bt-api/provider-policy" \
+    | grep -q '"generation"'
 
 for container in "$API_CONTAINER" "$PROXY_CONTAINER"; do
     test "$(docker exec "$container" id -u)" = "101"
@@ -567,10 +583,17 @@ done
 # Only this temporary subdirectory is mounted. EDGE_DIR stays host-private.
 chmod 755 "$certs"
 chmod 444 "$certs"/*.key "$certs"/*.crt
-docker run --rm --network none --add-host reader.test:127.0.0.1 "${sandbox[@]}" --pids-limit 128 \
-    --mount "type=bind,src=$(pwd)/tests,dst=/fixture,readonly" \
-    --mount "type=bind,src=$certs,dst=/fixture-certs,readonly" \
-    --mount "type=bind,src=$certs/trusted.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
-    --entrypoint python "$SMOKE_IMAGE" /fixture/integration/proxy_transport_smoke.py
+# The driver imports the Python image's own API and proxy renderer and runs its
+# nginx, so it is python-engine-only. The rust image ships the same nginx apk
+# pin and the same rendered configuration (covered by the M4 proxy corpus).
+if [ "$ENGINE" = python ]; then
+    docker run --rm --network none --add-host reader.test:127.0.0.1 "${sandbox[@]}" --pids-limit 128 \
+        --mount "type=bind,src=$(pwd)/tests,dst=/fixture,readonly" \
+        --mount "type=bind,src=$certs,dst=/fixture-certs,readonly" \
+        --mount "type=bind,src=$certs/trusted.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
+        --entrypoint python "$SMOKE_IMAGE" /fixture/integration/proxy_transport_smoke.py
+else
+    echo "proxy transport driver skipped for the ${ENGINE} engine (python-only)" >&2
+fi
 
 echo "container roles, sandbox, routing, and independent shutdown: OK"

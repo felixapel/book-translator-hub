@@ -22,6 +22,13 @@ context, provider, prompt, and protocol dimensions that v1 cannot represent.
 - Normalize the unreleased draft layout atomically: rename its v2 table to
   `translations_v2` and restore `translations_v1` to `translations`.
 - Fail closed on unknown or ambiguous table layouts.
+- Compatibility clarification: if both `translations` and `translations_v1`
+  already exist and both match the exact v1 schema, preserve them separately.
+  Neither is served by v2; v1 rollback continues to read `translations` only.
+  The older draft table may contain different rows for the same cache key, so
+  no automatic merge, rename, or deletion is safe. This is the existing
+  reference behavior, not a conversion of either historical table. Ambiguous
+  duplicate v2 layouts and malformed schemas remain refused.
 - Require an offline `/app/data` snapshot before upgrading production even
   though the side-by-side layout supports an in-place code rollback.
 

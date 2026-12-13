@@ -194,6 +194,75 @@ the socket into the exporter. The production image is separate and runs both
 long-lived roles as uid `101`, gid `102` with a read-only root filesystem and no
 capabilities.
 
+## Runtime engine selection
+
+For a fresh install (no existing install record), the runtime engine is a
+pure function of the validated release identity's major version
+(`ReleaseIdentity.version` in the clean checkout): major 2 selects the
+Python engine and the root `Dockerfile`; major 3 selects the Rust engine
+and passes `Dockerfile.rust` explicitly to the same exact-source image
+builder; any other major is refused. Selection never comes from an
+environment variable, an image-tag substring, a branch or host state. It
+applies to split Compose, split Unraid and hub installs, keeps the
+engine-qualified image name (`-rust` suffix), the engine and revision
+image labels, the verified image ID and the existing state shape, and the
+containerized Unraid dispatcher carries the same policy through its
+operator image with no new host Python, Git or compiler requirement for
+ordinary install (the dispatcher still refuses `switch-engine` and
+`rollback-engine`). With the current `VERSION` (the 2.x line) selection
+remains Python until the separate v3.0.0 version change. `adopt` stays
+Python-only.
+
+Existing installs do not consult the checkout identity for their engine.
+`doctor`, `uninstall` and `reconfigure` resolve it from the install's
+ADR-025 journal when present and from the recorded image's
+`io.book-translator.engine` label (split state records the image tag; hub
+state records `resources.hub.image_id`), verifying the
+`io.book-translator.revision` label against the recorded revision. The
+journal takes precedence; any journal/label disagreement, a malformed or
+partial label set, or a revision mismatch fails closed. A recorded major-2
+install (including a Python-labeled or unlabeled recorded image) is
+refused by a major-3 operator unless the journal records a v2-origin
+conversion, and symmetrically for a major-2 operator facing a recorded
+major-3 install. A missing recorded image is reported by `doctor` as a
+failed `image` check, refuses `reconfigure` before any mutation, and
+leaves `uninstall` on its previous behavior: the journal-resolved owned
+runtime is removed exactly as before, for journaled Rust installs and for
+fresh v3 Rust installs alike. Images without revision labels
+(pre-operator or foreign images) are refused for `doctor`, `uninstall`
+and `reconfigure` management.
+
+A fresh v3 install (recorded major 3 with no v2-origin journal) has no
+path back to Python: `switch-engine` (either engine) and `rollback-engine`
+refuse. Move a fresh v3.x to a later v3.y only by `uninstall` followed by
+`install` from the newer exact checkout on the same identity and data
+path; there is no update command and `upgrade` remains the v2.1.4-only
+migration. On the v3 fix-forward path only — the checkout major is 3 or
+the archived completed state's major is 3 — reinstall after a completed
+uninstall also refuses, before any container, state or data change, a
+checkout version lower than the archived completed state's version or a
+completed state that does not exactly equal its `history/` archive entry
+(full state equality with `history/<install-id>-<status>.json` when that
+entry is present, in addition to the resource and data-path identity
+checks). Neither new check applies to a major-2 reinstall, which keeps
+its previous behavior. Conversions from v2 keep requiring
+`--accept-candidate-engine`; that candidate acknowledgement is retired
+only for fresh v3 installs and their owned lifecycle operations.
+
+A major-3 checkout on an unjournaled major-2 install is converted only
+by the explicit ADR-025 command `switch-engine --engine rust
+--accept-candidate-engine`: without the candidate flag the command
+refuses and writes no journal, and with it the journal it creates
+records the major-2 origin (prior version, engine, revision and image),
+after which `rollback-engine` and a further `switch-engine` work as the
+journaled pair. A Python switch target from a major-3 checkout still
+refuses. Other commands that would manage the major-2 install from a
+major-3 checkout refuse before any mutation unless that journaled
+conversion exists: `migrate-topology` (recorded hub and source states),
+`rollback-topology` (recorded hub), legacy `upgrade`/`rollback`, and
+`reconfigure` (through the recorded-image reader); `adopt` stays
+Python-only and therefore also refuses a Rust-selected major-3 config.
+
 ## Generated artifacts
 
 The Compose profile writes a private mode-`0600` Compose JSON document and

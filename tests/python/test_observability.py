@@ -218,6 +218,33 @@ class ObservabilityContractTests(unittest.TestCase):
             "failures": 1,
         })
 
+    def test_shared_reader_cannot_access_operator_snapshots_or_log_identifiers(self):
+        server.AUTHENTICATOR = RequestAuthenticator(
+            mode="forwarded", identity_trusted_proxies=("127.0.0.1/32",),
+        )
+        with (mock.patch.object(server, "API_TOKEN", "operator-synthetic"),
+              mock.patch.object(server, "get_cache_stats", return_value={"total_entries": 12}),
+              self.assertLogs(server.log, "INFO") as logs):
+            server._invalidate_stats_cache()
+            self.addCleanup(server._invalidate_stats_cache)
+            for path in ("/stats", "/metrics"):
+                for subject in ("tenant-a", "tenant-b"):
+                    headers = {"X-BT-Subject": subject}
+                    denied = self.client.get(path, headers=headers)
+                    self.assertEqual(denied.status_code, 401)
+                    self.assertEqual(denied.headers["Cache-Control"], "no-store")
+                    self.assertNotIn("total_entries", denied.get_json())
+                allowed = self.client.get(path, headers={
+                    "X-BT-Subject": "staff", "X-BT-Token": "operator-synthetic",
+                })
+                self.assertEqual(allowed.status_code, 200)
+                self.assertEqual(allowed.headers["Cache-Control"], "no-store")
+            self.client.get("/synthetic-private?text=synthetic-secret", headers=headers)
+        output = " ".join(logs.output)
+        self.assertIn("path=<unmatched>", output)
+        for marker in ("synthetic-private", "synthetic-secret", "operator-synthetic", "tenant-a", "tenant-b"):
+            self.assertNotIn(marker, output)
+
     def test_stats_snapshot_is_cached_then_invalidated_by_writes(self):
         try:
             server._invalidate_stats_cache()

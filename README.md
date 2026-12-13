@@ -34,7 +34,7 @@
 - **Per-book glossary:** Pin how names and terms are translated so they stay consistent across chapters.
 - **Visible work first:** The first visible paragraph is sent on its own, and visible paragraphs go ahead of a bounded lookahead window. Latency still depends on the provider, model, network and cache.
 - **Layered cache:** An in-memory cache in the browser and a private SQLite (WAL) cache on the server, so a re-read chapter is not translated again. Managed profiles do not store translated text in browser storage.
-- **Export:** Save the translated chapter as a small EPUB for offline reading.
+- **Export:** Save the translated chapter as a small EPUB for offline reading. The whole chapter is counted first; if paragraphs are missing (failed, unvisited or oversized), a dialog shows the translated/missing counts and asks for explicit confirmation before downloading a partial EPUB. Missing paragraphs are translated only with your explicit consent in that dialog, and complete vs. partial downloads are labelled as such.
 - **Manual activation:** Every book opens with translation off. Book text is sent only after the reader turns a mode on.
 - **E-Ink display mode:** A high-contrast, low-motion presentation for compatible e-readers; verify it on your device.
 - **Stock readers, no fork:** A proxy injects one script tag into the stock CWA or Kavita page. Upstream images and libraries are never modified, and translations are never written back.

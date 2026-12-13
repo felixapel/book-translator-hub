@@ -95,6 +95,36 @@ class CacheV2Tests(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
+    def test_reject_unsupported_version_before_ddl_or_wal(self):
+        for version in (-1, 3, 2147483647):
+            path = self.cache_dir / f"future-{version}.db"
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE newer(payload TEXT)")
+            conn.execute(f"PRAGMA user_version={version}")
+            conn.close()
+            before = path.read_bytes()
+            with self.subTest(version=version):
+                with self.assertRaisesRegex(RuntimeError, "unsupported cache schema version"):
+                    CacheStore(path, ttl_days=30, max_entries=3)
+                with self.assertRaisesRegex(RuntimeError, "unsupported cache schema version"):
+                    cache.connect_metadata_table(path, "feedback", lambda c: c.execute("CREATE TABLE feedback(x)"))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertFalse(Path(str(path) + "-wal").exists())
+
+    def test_recognized_markers_upgrade_idempotently(self):
+        self.store.close()
+        for version in (0, 1, 2):
+            with self.subTest(version=version):
+                conn = sqlite3.connect(self.db_path)
+                conn.execute(f"PRAGMA user_version={version}")
+                conn.close()
+                store = CacheStore(self.db_path, ttl_days=30, max_entries=3)
+                try:
+                    self.assertEqual(store.connection().execute("PRAGMA user_version").fetchone(), (2,))
+                    self.assertEqual(store.connection().execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                finally:
+                    store.close()
+
     def test_scope_dimensions_and_content_are_all_part_of_key(self) -> None:
         baseline = self.store.compute_key("same text", "English", "Spanish", scope())
         variants = [
@@ -256,6 +286,89 @@ class CacheV2Tests(unittest.TestCase):
             connection.execute("SELECT COUNT(*) FROM translations_v2").fetchone()[0],
             self.store.max_entries,
         )
+
+    def test_hit_flush_failure_never_fails_reads_and_recovers(self) -> None:
+        # A transient write failure during hit-counter flushing
+        # must not fail reads that already found a valid translation.
+        store = CacheStore(
+            Path(self.tmp.name) / "flush-failure-cache" / "translations.db",
+            ttl_days=30,
+            max_entries=1000,
+            hit_flush_threshold=3,
+            now=self.clock,
+        )
+        self.addCleanup(store.close)
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+
+        def deny_update(action, table, _column, _database, _trigger):
+            if action == sqlite3.SQLITE_UPDATE and table == "translations_v2":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(deny_update)
+        try:
+            with self.assertLogs("book-translator.cache", level="ERROR"):
+                for _ in range(100):
+                    self.assertEqual(
+                        store.get("hello", "English", "Spanish", scope()),
+                        "hola",
+                    )
+            # Counters stay bounded while flushing keeps failing: the cap
+            # is ten times the flush threshold.
+            self.assertEqual(store._pending_hits_total, 30)
+            self.assertEqual(
+                store.get_many(
+                    [("hello", "English", "Spanish", scope())],
+                    record_hit=True,
+                ),
+                ["hola"],
+            )
+            # An explicit flush stays visible instead of failing silently.
+            with self.assertRaises(sqlite3.Error):
+                store.stats()
+        finally:
+            conn.set_authorizer(None)
+
+        # Recovery persists exactly the buffered counts, once.
+        self.assertEqual(store.flush_hits(), 30)
+        for _ in range(3):
+            self.assertEqual(
+                store.get("hello", "English", "Spanish", scope()), "hola")
+        self.assertEqual(store.stats()["total_hits"], 33)
+        self.assertEqual(store.flush_hits(), 0)
+        self.assertEqual(store.stats()["total_hits"], 33)
+
+    def test_automatic_accounting_does_not_hide_integrity_failures(self):
+        store = self.store
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+        conn.execute("""CREATE TRIGGER reject_update BEFORE UPDATE ON translations_v2
+                        BEGIN SELECT RAISE(ABORT, 'constraint'); END""")
+        try:
+            for _ in range(99):
+                store.get("hello", "English", "Spanish", scope())
+            with self.assertRaises(sqlite3.IntegrityError):
+                store.get("hello", "English", "Spanish", scope())
+        finally:
+            conn.execute("DROP TRIGGER reject_update")
+        self.assertEqual(store.flush_hits(), 100)
+
+    def test_automatic_flush_backs_off_and_retries_without_losing_counts(self):
+        store = self.store
+        store.put("hello", "English", "Spanish", "hola", scope())
+        conn = store.connection()
+        conn.execute("PRAGMA query_only=ON")
+        with mock.patch("time.monotonic", return_value=42), self.assertLogs("book-translator.cache") as logs:
+            for _ in range(120):
+                self.assertEqual(store.get("hello", "English", "Spanish", scope()), "hola")
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(store._pending_hits_total, 120)
+        conn.execute("PRAGMA query_only=OFF")
+        with mock.patch("time.monotonic", return_value=44):
+            store.get("hello", "English", "Spanish", scope())
+        self.assertEqual(store._pending_hits_total, 0)
+        self.assertEqual(store.stats()["total_hits"], 121)
 
     def test_cache_hit_does_not_write_until_counters_are_flushed(self) -> None:
         self.store.put("hello", "English", "Spanish", "hola", scope())
@@ -484,6 +597,23 @@ class CacheV2Tests(unittest.TestCase):
             self.store.connection().execute("PRAGMA integrity_check").fetchone()[0],
             "ok",
         )
+
+    def test_two_valid_legacy_tables_are_preserved_without_merging_or_serving_rows(self) -> None:
+        self.store.close()
+        with sqlite3.connect(self.db_path) as conn:
+            for table, translation in (("translations", "old primary"), ("translations_v1", "old draft")):
+                create_v1_table(conn, table)
+                conn.execute(f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             ("same-key", "old source", "English", "Spanish", translation,
+                              "legacy", self.clock().isoformat(), 1))
+        self.store = CacheStore(self.db_path, ttl_days=30, max_entries=3, now=self.clock)
+        self.assertIsNone(self.store.get("old source", "English", "Spanish", scope()))
+        self.store.put("old source", "English", "Spanish", "new v2", scope())
+        self.assertEqual(self.store.get("old source", "English", "Spanish", scope()), "new v2")
+        self.assertEqual(self.store.stats()["legacy_tables_preserved"], 2)
+        for table, translation in (("translations", "old primary"), ("translations_v1", "old draft")):
+            self.assertEqual(self.store.connection().execute(f"SELECT cache_key, translated_text FROM {table}").fetchall(),
+                             [("same-key", translation)])
 
     def test_draft_normalization_rolls_back_if_second_rename_fails(self) -> None:
         self.store.put(

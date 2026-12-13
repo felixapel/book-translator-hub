@@ -10,45 +10,82 @@ from contextlib import contextmanager
 import fcntl
 import re
 import shutil
+import stat
 import tempfile
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
+from btctl_engine import (
+    cross_major_refusal,
+    journal_records_v2_origin,
+    journal_records_v2_origin_for_install,
+    recorded_state,
+    switch_in_progress,
+)
 
 from btctl_compose import (
+    _container_environment,
+    _matches_compose_artifact,
+    InstallCommitPending,
     InstallError,
+    _publish_install,
+    _reconcile_install,
+    _committed_attempt,
     _bounded_error,
     _cleaned_attempt_matches,
     _container_networks,
     _has_exact_reader_version,
     _install_attempt_payload,
+    _require_runtime_engine,
 )
 from btctl_core import (
     ConfigError,
     InstallAttemptStore,
+    LABEL_INSTALL_ID_KEY,
+    LABEL_MANAGED_BY_KEY,
+    LABEL_MANAGED_BY_VALUE,
+    LABEL_REVISION_KEY,
+    LABEL_ROLE_KEY,
+    LABEL_SOURCE_KEY,
+    LABEL_TOPOLOGY_KEY,
+    LABEL_VERSION_KEY,
     OperationLock,
     operation_lock_targets,
     ReleaseIdentity,
+    is_lower_release_version,
+    is_v3_fix_forward_path,
+    stable_engine_for_version,
     StateStore,
     _absolute_dir,
+    _write_deployment_state,
     _require_disjoint_directories,
     ensure_directory_durable,
     paths_overlap,
     read_private_text,
     redact_mapping,
+    validate_state_directory_destination,
 )
 from btctl_lifecycle import (
     _make_tree_durable,
     _secure_copy_atomic,
     _sqlite_integrity,
     _tree_manifest,
+    _retained_database_identity,
 )
-from hub_runtime import HubConfig, HubConfigError, _PROCESS_KEYS
+from hub_runtime import HubConfig, HubConfigError, _PROCESS_KEYS, docker_stop_seconds
 
 
 HUB_STATE_SCHEMA_VERSION = 3
+HUB_STATE_ALLOWED_FILES = frozenset(
+    {
+        "deployment.hub.compose.json",
+        "hub.env",
+        "install-attempt.json",
+        "topology-migration.json",
+    }
+)
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _ACTIVE_STATES = {"installed", "adopted"}
 
@@ -90,7 +127,8 @@ def _runtime_environment(values: Mapping[str, str], runtime: HubConfig) -> dict[
             name in _PROCESS_KEYS
             or name.startswith("BT_CWA_LLM_")
             or name.startswith("BT_KAVITA_LLM_")
-            or name in {"BT_CWA_LOCAL_URL", "BT_KAVITA_LOCAL_URL"}
+            or name in {"BT_CWA_LOCAL_URL", "BT_KAVITA_LOCAL_URL",
+                        "BT_CWA_LOCAL_ALLOWED_IPV6", "BT_KAVITA_LOCAL_ALLOWED_IPV6"}
             or name.startswith("BT_CWA_MAX_")
             or name.startswith("BT_KAVITA_MAX_")
         )
@@ -143,10 +181,15 @@ class HubInstallConfig:
     reader_networks: dict[str, str]
     reader_image_ids: dict[str, str]
     environment: dict[str, str] = field(repr=False)
+    # Operator-side runtime engine (ADR-025); see InstallConfig.engine.
+    engine: str = "python"
 
     @property
     def image(self) -> str:
-        return f"local/book-translator-hub:{self.identity.version}-{self.identity.sha[:12]}"
+        return (
+            f"local/book-translator-hub:{self.identity.version}-{self.identity.sha[:12]}"
+            f"{'-rust' if self.engine == 'rust' else ''}"
+        )
 
     @classmethod
     def from_mapping(
@@ -201,6 +244,7 @@ class HubInstallConfig:
             reader_networks=networks,
             reader_image_ids=image_ids,
             environment=_runtime_environment(values, runtime),
+            engine=stable_engine_for_version(identity.version),
         )
 
 
@@ -378,29 +422,10 @@ class HubStateStore:
         self.path = self.state_dir / "state.json"
 
     def save(self, state: HubState) -> None:
-        if self.state_dir.is_symlink() or self.path.is_symlink():
-            raise ConfigError("hub state destination must not be a symbolic link")
-        ensure_directory_durable(self.state_dir)
-        descriptor, temporary = tempfile.mkstemp(prefix=".state.json.", dir=self.state_dir)
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(state.to_dict(), handle, sort_keys=True, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temporary, 0o600)
-            os.replace(temporary, self.path)
-            directory = os.open(self.state_dir, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        except BaseException:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-            raise
+        validate_state_directory_destination(
+            self.state_dir, self.path, allowed_files=HUB_STATE_ALLOWED_FILES
+        )
+        _write_deployment_state(self.path, state.to_dict(), lambda: self.load() == state)
 
     def load(self) -> HubState:
         try:
@@ -412,6 +437,8 @@ class HubStateStore:
             raise ConfigError("hub state is invalid JSON") from exc
 
     def archive(self, state: HubState) -> Path:
+        if self.load() != state:
+            raise ConfigError("hub state changed before it could be archived")
         if state.status not in {"uninstalled", "rolled_back"}:
             raise ConfigError("only completed hub state can be archived")
         history = self.state_dir / "history"
@@ -434,12 +461,12 @@ class HubStateStore:
 
 def _labels(config: HubInstallConfig, install_id: str) -> dict[str, str]:
     return {
-        "io.book-translator.managed-by": "btctl",
-        "io.book-translator.install-id": install_id,
-        "io.book-translator.role": "hub",
-        "io.book-translator.topology": "hub",
-        "io.book-translator.version": config.identity.version,
-        "io.book-translator.revision": config.identity.sha,
+        LABEL_MANAGED_BY_KEY: LABEL_MANAGED_BY_VALUE,
+        LABEL_INSTALL_ID_KEY: install_id,
+        LABEL_ROLE_KEY: "hub",
+        LABEL_TOPOLOGY_KEY: "hub",
+        LABEL_VERSION_KEY: config.identity.version,
+        LABEL_REVISION_KEY: config.identity.sha,
     }
 
 
@@ -458,6 +485,7 @@ def render_hub_compose(
         for network, key in network_keys.items()
     }
     service = {
+        "stop_grace_period": f"{_hub_docker_stop_seconds(config)}s",
         "image": config.image,
         "pull_policy": "never",
         "container_name": config.install_name,
@@ -546,6 +574,7 @@ def _write_private_environment(path: Path, values: Mapping[str, str]) -> None:
 
 @dataclass(frozen=True, slots=True)
 class HubContainerSpec:
+    stop_seconds: int
     name: str
     image: str
     env_file: Path
@@ -562,6 +591,66 @@ class HubDoctorReport:
 
     def to_dict(self) -> dict[str, object]:
         return {"ok": self.ok, "checks": self.checks}
+
+
+def _verify_completed_hub_state(config: HubInstallConfig, prior: HubState) -> None:
+    if prior.status not in {"uninstalled", "rolled_back"}:
+        raise InstallError("active hub deployment state already exists")
+    if (
+        prior.install_profile != config.install_profile
+        or not isinstance(prior.resources.get("hub"), dict)
+        or not isinstance(prior.resources.get("data"), dict)
+        or prior.resources["hub"].get("name") != config.install_name
+        or prior.resources["data"].get("path") != config.data_dir
+    ):
+        raise InstallError("completed hub state belongs to different resources")
+    if is_v3_fix_forward_path(config.identity.version, prior.version):
+        try:
+            lower = is_lower_release_version(config.identity.version, prior.version)
+        except ConfigError as exc:
+            raise InstallError(
+                "completed hub state recorded version is invalid; refusing reinstall"
+            ) from exc
+        if lower:
+            raise InstallError(
+                f"checkout version {config.identity.version} is lower than the "
+                f"completed hub version {prior.version}; refusing reinstall"
+            )
+        history_dir = Path(config.state_dir) / "history"
+        history_name = f"{prior.install_id}-{prior.status}.json"
+        if (history_dir / history_name).exists() or (history_dir / history_name).is_symlink():
+            try:
+                archived = json.loads(
+                    read_private_text(history_dir, history_name, label="hub state history")
+                )
+            except (ConfigError, json.JSONDecodeError) as exc:
+                raise InstallError(
+                    "completed hub state does not match its archived state history"
+                ) from exc
+            if archived != prior.to_dict():
+                raise InstallError(
+                    "completed hub state does not match its archived state history"
+                )
+    # Include readers the replacement configuration might no longer enable.
+    if prior.resources["hub"].get("removed") is not True or not set(prior.readers) <= {"cwa", "kavita"}:
+        raise InstallError("completed hub state has incomplete removal evidence")
+    for reader in prior.readers:
+        credential = prior.resources.get(f"session_key_{reader}")
+        if (
+            not isinstance(credential, dict)
+            or credential.get("path") != str(Path(config.data_dir) / reader / "reader_session_key")
+            or credential.get("ownership") != "owned-credential"
+            or credential.get("retention") != "remove-on-uninstall"
+            or credential.get("removed") is not True
+        ):
+            raise InstallError("completed hub state has incomplete removal evidence")
+
+
+def _hub_docker_stop_seconds(config: HubInstallConfig) -> int:
+    """Outer docker stop grace nesting above every reader's supervisor."""
+    return max(
+        docker_stop_seconds(reader.environment) for reader in config.runtime.readers
+    )
 
 
 class HubInstaller:
@@ -598,10 +687,16 @@ class HubInstaller:
         *,
         require_healthy: bool,
         expected_image_id: str = "",
+        expected_container_id: str | None = None,
     ) -> dict:
         container = self.docker.inspect_container(config.install_name)
         if container is None:
             raise InstallError("hub container is missing")
+        container_id = container.get("Id")
+        if not isinstance(container_id, str) or not container_id or (
+            expected_container_id is not None and container_id != expected_container_id
+        ):
+            raise InstallError("hub container identity does not match")
         labels = container.get("Config", {}).get("Labels", {})
         if any(labels.get(key) != value for key, value in _labels(config, install_id).items()):
             raise InstallError("hub container ownership labels do not match")
@@ -690,11 +785,12 @@ class HubInstaller:
         if (
             not isinstance(identifier, str)
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", identifier)
-            or labels.get("io.book-translator.version") != config.identity.version
-            or labels.get("io.book-translator.revision") != config.identity.sha
-            or labels.get("io.book-translator.topology") != "hub"
+            or labels.get(LABEL_VERSION_KEY) != config.identity.version
+            or labels.get(LABEL_REVISION_KEY) != config.identity.sha
+            or labels.get(LABEL_TOPOLOGY_KEY) != "hub"
         ):
             raise InstallError("built hub image identity does not match")
+        _require_runtime_engine(config, labels, identifier)
         return identifier
 
     def _probe(self, config: HubInstallConfig) -> None:
@@ -729,14 +825,7 @@ class HubInstaller:
         prior: HubState | None = None
         if store.path.exists():
             prior = store.load()
-            if prior.status not in {"uninstalled", "rolled_back"}:
-                raise InstallError("active hub deployment state already exists")
-            if (
-                prior.install_profile != config.install_profile
-                or prior.resources.get("hub", {}).get("name") != config.install_name
-                or prior.resources.get("data", {}).get("path") != config.data_dir
-            ):
-                raise InstallError("completed hub state belongs to different resources")
+            _verify_completed_hub_state(config, prior)
         data = Path(config.data_dir)
         if data.is_symlink() or (data.exists() and not data.is_dir()):
             raise InstallError("BT_DATA_DIR must be one real directory")
@@ -777,6 +866,49 @@ class HubInstaller:
                 "reader session credential cleanup did not complete"
             )
 
+    def _create_runtime(
+        self,
+        config: HubInstallConfig,
+        install_id: str,
+        compose_path: Path,
+        environment_path: Path,
+        *,
+        image_id: str = "",
+    ) -> None:
+        """Start the hub from its written Compose document or Unraid spec."""
+        if config.install_profile == "compose-existing":
+            self.docker.compose_up(compose_path, config.install_name)
+            return
+        first = config.runtime.readers[0]
+        self.docker.create_hub_container(
+            HubContainerSpec(
+                stop_seconds=_hub_docker_stop_seconds(config),
+                name=config.install_name,
+                image=image_id or config.image,
+                env_file=environment_path,
+                labels=_labels(config, install_id),
+                primary_network=config.reader_networks[first.name],
+                data_dir=Path(config.data_dir),
+                ports=tuple(
+                    (reader.published_port, reader.proxy_port)
+                    for reader in config.runtime.readers
+                ),
+            )
+        )
+        for reader in config.runtime.readers[1:]:
+            network = config.reader_networks[reader.name]
+            if network != config.reader_networks[first.name]:
+                self.docker.connect_network(network, config.install_name)
+        self.docker.start_container(config.install_name)
+
+
+    def _resume_install(self, config: HubInstallConfig, plan: HubPlan) -> HubState | None:
+        directory = Path(config.state_dir)
+        return _reconcile_install(
+            HubStateStore(directory), InstallAttemptStore(directory), plan,
+            lambda: HubDoctor(self.docker).run(config, plan, _operation_locked=True).ok,
+        )
+
     def install(
         self,
         config: HubInstallConfig,
@@ -795,6 +927,9 @@ class HubInstaller:
                     allow_existing_data=allow_existing_data,
                     _operation_locked=True,
                 )
+        recovered = self._resume_install(config, plan)
+        if recovered is not None:
+            return recovered
         attempt_store = InstallAttemptStore(
             Path(config.state_dir),
             additional_allowed_files=frozenset(
@@ -834,7 +969,6 @@ class HubInstaller:
         image_id = ""
         data_dir = Path(config.data_dir)
         started = False
-        state_committed = False
         session_keys_preexisting: dict[str, bool] = {}
         compose_path = state_dir / "deployment.hub.compose.json"
         environment_path = state_dir / "hub.env"
@@ -842,12 +976,18 @@ class HubInstaller:
             attempt["status"] = "starting"
             attempt_store.save(attempt)
             image_labels = {
-                "io.book-translator.version": config.identity.version,
-                "io.book-translator.revision": config.identity.sha,
-                "io.book-translator.source": "local-checkout",
-                "io.book-translator.topology": "hub",
+                LABEL_VERSION_KEY: config.identity.version,
+                LABEL_REVISION_KEY: config.identity.sha,
+                LABEL_SOURCE_KEY: "local-checkout",
+                LABEL_TOPOLOGY_KEY: "hub",
             }
-            self.docker.build_image(Path(repository), config.image, image_labels)
+            if config.engine == "rust":
+                self.docker.build_image(
+                    Path(repository), config.image, image_labels,
+                    dockerfile="Dockerfile.rust",
+                )
+            else:
+                self.docker.build_image(Path(repository), config.image, image_labels)
             image_id = self._verify_image(config)
             ensure_directory_durable(data_dir, enforce_existing_mode=False)
             reader_names = tuple(
@@ -873,30 +1013,11 @@ class HubInstaller:
                 )
                 self.docker.compose_validate(compose_path, config.install_name)
                 started = True
-                self.docker.compose_up(compose_path, config.install_name)
+                self._create_runtime(config, install_id, compose_path, environment_path)
             else:
                 _write_private_environment(environment_path, config.environment)
-                first = config.runtime.readers[0]
                 started = True
-                self.docker.create_hub_container(
-                    HubContainerSpec(
-                        name=config.install_name,
-                        image=config.image,
-                        env_file=environment_path,
-                        labels=_labels(config, install_id),
-                        primary_network=config.reader_networks[first.name],
-                        data_dir=data_dir,
-                        ports=tuple(
-                            (reader.published_port, reader.proxy_port)
-                            for reader in config.runtime.readers
-                        ),
-                    )
-                )
-                for reader in config.runtime.readers[1:]:
-                    network = config.reader_networks[reader.name]
-                    if network != config.reader_networks[first.name]:
-                        self.docker.connect_network(network, config.install_name)
-                self.docker.start_container(config.install_name)
+                self._create_runtime(config, install_id, compose_path, environment_path)
             self.docker.wait_healthy(
                 [config.install_name], self.health_timeout_seconds
             )
@@ -908,31 +1029,54 @@ class HubInstaller:
                 expected_image_id=image_id,
             )
             resources = copy.deepcopy(plan.resources)
-            resources["hub"]["id"] = container.get("Id", "")
+            resources["hub"]["id"] = container["Id"]
             resources["hub"]["image_id"] = image_id
             state = replace(
                 HubState.new(install_id=install_id, plan=plan),
                 resources=resources,
             )
-            state_store = HubStateStore(state_dir)
-            if prior_state is not None:
-                state_store.archive(prior_state)
-            state_store.save(state)
-            state_committed = True
-            attempt_store.remove()
-            return state
+            return _publish_install(
+                HubStateStore(state_dir), state, prior_state, attempt_store, config
+            )
+        except InstallCommitPending:
+            raise
         except BaseException as exc:
-            if state_committed:
-                raise InstallError(
-                    "hub runtime state committed but install-attempt cleanup failed; "
-                    "run doctor before further lifecycle operations"
-                ) from exc
             cleanup_errors: list[str] = []
+            # A build or preparation failure cannot certify runtime cleanup.
+            # Keep existing completed retry evidence exactly as the split
+            # installers do, or remove the newly created pre-runtime attempt.
+            if not started:
+                try:
+                    if retry_evidence is None:
+                        attempt_store.remove()
+                    else:
+                        attempt_store.save(retry_evidence)
+                except BaseException as cleanup_exc:
+                    cleanup_errors.append(_bounded_error("journal", cleanup_exc))
+                    attempt["status"] = "cleanup-failed"
+                    attempt["cleanup_errors"] = cleanup_errors
+                    try:
+                        attempt_store.save(attempt)
+                    except BaseException:
+                        pass
+                    raise InstallError(
+                        f"{exc}; cleanup failed: {'; '.join(cleanup_errors)}"
+                    ) from exc
+                raise
             if started:
                 try:
                     if config.install_profile == "compose-existing" and compose_path.exists():
-                        self.docker.compose_down(compose_path, config.install_name)
+                        self.docker.compose_down(
+                            compose_path,
+                            config.install_name,
+                            _hub_docker_stop_seconds(config),
+                        )
                     elif self.docker.inspect_container(config.install_name) is not None:
+                        # Stop gracefully within the nested budget before
+                        # the forced removal; never SIGKILL-first.
+                        self.docker.stop_container(
+                            config.install_name, _hub_docker_stop_seconds(config)
+                        )
                         self.docker.remove_container(config.install_name)
                 except BaseException as cleanup_exc:
                     cleanup_errors.append(_bounded_error("compose" if config.install_profile == "compose-existing" else "hub container", cleanup_exc))
@@ -973,6 +1117,14 @@ class HubInstaller:
             raise
 
 
+def _recorded_hub_image_id(state: HubState) -> str:
+    """The exact hub image ID recorded in state, or "" when none is recorded."""
+    image_id = str(state.resources.get("hub", {}).get("image_id", ""))
+    if image_id and not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        raise InstallError("hub state image identity is invalid")
+    return image_id
+
+
 class HubDoctor:
     def __init__(self, docker):
         self.docker = docker
@@ -983,7 +1135,16 @@ class HubDoctor:
         plan: HubPlan,
         *,
         deep: bool = False,
+        _operation_locked: bool = False,
     ) -> HubDoctorReport:
+        if not _operation_locked:
+            with OperationLock(Path(config.state_dir), create=False):
+                return self.run(
+                    config,
+                    plan,
+                    deep=deep,
+                    _operation_locked=True,
+                )
         checks: list[dict[str, str]] = []
 
         def check(name: str, operation) -> bool:
@@ -1012,20 +1173,29 @@ class HubDoctor:
 
         if not check("state", state_check):
             return HubDoctorReport(False, checks)
+        attempts = InstallAttemptStore(Path(config.state_dir))
+        if attempts.path.exists() or attempts.path.is_symlink():
+            check("install-attempt", lambda: _committed_attempt(attempts, holder["state"], plan))
         installer = HubInstaller(self.docker)
         check("docker", self.docker.require_available)
         check("external-readers", lambda: installer._verify_readers(config))
-        check(
-            "runtime",
-            lambda: installer._verify_hub(
+        def verify_runtime() -> None:
+            recorded_image_id = _recorded_hub_image_id(holder["state"])
+            # Inspect the recorded image before the container so a runtime
+            # image that declares the admin ABI (the Python-free Rust image
+            # after a recorded engine switch) is probed through bt-admin.
+            self.docker.inspect_image(recorded_image_id or config.image)
+            installer._verify_hub(
                 config,
                 holder["state"].install_id,
                 require_healthy=True,
-                expected_image_id=str(
-                    holder["state"].resources.get("hub", {}).get("image_id", "")
+                expected_container_id=str(
+                    holder["state"].resources.get("hub", {}).get("id", "")
                 ),
-            ),
-        )
+                expected_image_id=recorded_image_id,
+            )
+
+        check("runtime", verify_runtime)
         check("runtime-dependencies", lambda: installer._probe(config))
 
         def verify_artifacts() -> None:
@@ -1060,8 +1230,8 @@ class HubDoctor:
                     raise InstallError(
                         "hub Compose artifact is not trustworthy"
                     ) from exc
-                if actual_compose != render_hub_compose(
-                    config, plan, holder["state"].install_id
+                if not _matches_compose_artifact(
+                    actual_compose, render_hub_compose(config, plan, holder["state"].install_id)
                 ):
                     raise InstallError("hub Compose artifact has drifted")
 
@@ -1070,7 +1240,7 @@ class HubDoctor:
         check(
             "data-isolation",
             lambda: self.docker.verify_hub_data_directory(
-                config.image,
+                _recorded_hub_image_id(holder["state"]) or config.image,
                 Path(config.data_dir),
                 tuple(reader.name for reader in config.runtime.readers),
             ),
@@ -1084,6 +1254,47 @@ class HubDoctor:
 
             check("providers", verify_providers)
         return HubDoctorReport(all(item["status"] == "ok" for item in checks), checks)
+
+
+def _hub_removal_evidence(data_dir: Path, readers: tuple[str, ...]) -> dict[str, dict]:
+    """Host-visible metadata only; reader contents can be private to UID 101."""
+    def directory(path: Path):
+        try:
+            metadata = path.lstat()
+        except OSError as exc:
+            raise InstallError(
+                "hub reader session data directory is unavailable; restore the data volume and retry"
+            ) from exc
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise InstallError("hub reader session data path is not a directory")
+        return metadata
+
+    root = directory(data_dir)
+    evidence = {}
+    for reader in readers:
+        reader_dir = data_dir / reader
+        child = directory(reader_dir)
+        evidence[reader] = {
+            "removal_data_identity": [root.st_dev, root.st_ino, child.st_dev, child.st_ino,
+                                      root.st_uid, child.st_uid],
+            "removal_database_identity": _retained_database_identity(reader_dir, child),
+        }
+    return evidence
+
+
+def _hub_removal_matches(credential: dict, evidence: dict) -> bool:
+    saved = credential.get("removal_data_identity")
+    current = evidence["removal_data_identity"]
+    if saved == current:
+        return True
+    # Like split uninstall, allow changed mount device numbers only with
+    # unchanged root/reader inodes and independent retained DB metadata.
+    database = credential.get("removal_database_identity")
+    return (
+        isinstance(saved, list) and len(saved) == 6
+        and saved[1] == current[1] and saved[3:] == current[3:]
+        and database is not None and database == evidence["removal_database_identity"]
+    )
 
 
 class HubUninstaller:
@@ -1106,40 +1317,8 @@ class HubUninstaller:
             raise InstallError("hub deployment is not active")
         if state.config_fingerprint != plan.config_fingerprint:
             raise InstallError("hub state does not match this plan")
-        attempt_store = InstallAttemptStore(
-            Path(config.state_dir),
-            additional_allowed_files=frozenset(
-                {
-                    "deployment.hub.compose.json",
-                    "hub.env",
-                    "topology-migration.json",
-                }
-            ),
-        )
-        committed_attempt = False
-        if attempt_store.path.exists():
-            try:
-                attempt = attempt_store.load()
-            except ConfigError as exc:
-                raise InstallError(
-                    "hub install attempt could not be reconciled"
-                ) from exc
-            committed_attempt = (
-                attempt.get("status") == "starting"
-                and attempt.get("install_id") == state.install_id
-                and attempt.get("version") == state.version
-                and attempt.get("revision") == state.revision
-                and attempt.get("image") == state.image
-                and attempt.get("config_fingerprint")
-                == state.config_fingerprint
-                and attempt.get("install_profile") == state.install_profile
-                and attempt.get("resources") == plan.resources
-                and attempt.get("cleanup_errors") == []
-            )
-            if not committed_attempt:
-                raise InstallError(
-                    "hub install attempt does not match committed state"
-                )
+        attempt_store = InstallAttemptStore(store.state_dir)
+        committed_attempt = _committed_attempt(attempt_store, state, plan)
         if state.status == "uninstalled":
             if committed_attempt:
                 try:
@@ -1149,12 +1328,13 @@ class HubUninstaller:
                         "hub uninstall completed but install-attempt reconciliation failed"
                     ) from exc
             return state
-        expected_image_id = str(state.resources.get("hub", {}).get("image_id", ""))
+        expected_image_id = _recorded_hub_image_id(state)
         if self.docker.inspect_container(config.install_name) is not None:
             HubInstaller(self.docker)._verify_hub(
                 config,
                 state.install_id,
                 require_healthy=False,
+                expected_container_id=str(state.resources.get("hub", {}).get("id", "")),
                 expected_image_id=expected_image_id,
             )
         current = state
@@ -1163,8 +1343,15 @@ class HubUninstaller:
             store.save(current)
         compose_path = Path(config.state_dir) / "deployment.hub.compose.json"
         if config.install_profile == "compose-existing" and compose_path.exists():
-            self.docker.compose_down(compose_path, config.install_name)
+            self.docker.compose_down(
+                compose_path, config.install_name, _hub_docker_stop_seconds(config)
+            )
         elif self.docker.inspect_container(config.install_name) is not None:
+            # Stop gracefully within the nested budget before the forced
+            # removal; never SIGKILL-first.
+            self.docker.stop_container(
+                config.install_name, _hub_docker_stop_seconds(config)
+            )
             self.docker.remove_container(config.install_name)
         if self.docker.inspect_container(config.install_name) is not None:
             raise InstallError("hub container removal did not complete")
@@ -1185,13 +1372,49 @@ class HubUninstaller:
             if resource.get("removed") is not True:
                 pending_credentials.append(reader)
         if pending_credentials:
+            # Use the recorded image and learn whether it declares the admin
+            # ABI (a Python-free runtime after an engine switch).
+            image = expected_image_id or config.image
+            self.docker.inspect_image(image)
+            data_dir = Path(config.data_dir)
+            pending = tuple(pending_credentials)
+            evidence = _hub_removal_evidence(data_dir, pending)
+            changed = tuple(reader for reader in pending if (
+                "removal_data_identity" in resources[f"session_key_{reader}"]
+                and not _hub_removal_matches(resources[f"session_key_{reader}"], evidence[reader])
+            ))
+            if changed:
+                # A restored, still-present owned key can be reverified by
+                # the existing image ABI. Absence on a different volume is
+                # not sufficient evidence that unlink committed.
+                present = self.docker.inspect_hub_data_credentials(image, data_dir, changed)
+                if any(present.get(reader) is not True for reader in changed):
+                    raise InstallError(
+                        "hub reader session data directory identity changed; "
+                        "restore the original volume or the owned key from backup and retry"
+                    )
+            for reader in pending:
+                resource = resources[f"session_key_{reader}"]
+                if "removal_data_identity" not in resource or reader in changed:
+                    resource["removal_started"] = True
+                    resource.update(evidence[reader])
+            current = replace(current, resources=resources)
+            store.save(current)
+            if _hub_removal_evidence(data_dir, pending) != evidence:
+                raise InstallError("hub reader session data directory identity changed; restore the data volume and retry")
             self.docker.remove_hub_data_credentials(
-                config.image,
-                Path(config.data_dir),
-                tuple(pending_credentials),
+                image,
+                data_dir,
+                pending,
             )
-            for reader in pending_credentials:
-                resources[f"session_key_{reader}"]["removed"] = True
+            if _hub_removal_evidence(data_dir, pending) != evidence:
+                raise InstallError("hub reader session data directory identity changed; restore the data volume and retry")
+            for reader in pending:
+                resource = resources[f"session_key_{reader}"]
+                resource["removed"] = True
+                resource.pop("removal_started", None)
+                resource.pop("removal_data_identity", None)
+                resource.pop("removal_database_identity", None)
         completed = replace(current, status="uninstalled", resources=resources)
         store.save(completed)
         if committed_attempt:
@@ -1252,6 +1475,38 @@ class HubTopologyMigration:
         self.docker = docker
         self.health_timeout_seconds = health_timeout_seconds
 
+    def _refuse_cross_major(
+        self, config: HubInstallConfig, source_paths: list[Path] = ()
+    ) -> None:
+        """Refuse managing another major's install before any mutation.
+
+        A recorded hub state is checked against this checkout, as is every
+        migration source state. A source counts as journaled only when a
+        journal under the hub backup directory records its install ID with
+        a v2 prior runtime; otherwise the guard fails closed.
+        """
+        checkout_major = config.identity.major_version
+        recorded = recorded_state(config)
+        if recorded is not None:
+            refusal = cross_major_refusal(
+                checkout_major,
+                recorded.get("version"),
+                v2_origin=journal_records_v2_origin(config),
+            )
+            if refusal:
+                raise InstallError(refusal)
+        for path in source_paths:
+            state = StateStore(self._state_directory(Path(path))).load()
+            refusal = cross_major_refusal(
+                checkout_major,
+                state.version,
+                v2_origin=journal_records_v2_origin_for_install(
+                    config.backup_dir, state.install_id
+                ),
+            )
+            if refusal:
+                raise InstallError(refusal)
+
     @staticmethod
     def _state_directory(path: Path) -> Path:
         candidate = Path(path)
@@ -1287,6 +1542,10 @@ class HubTopologyMigration:
             state = StateStore(state_dir).load()
             if state.status not in _ACTIVE_STATES:
                 raise InstallError("migration source state is not active")
+            if not isinstance(state.image, str) or not state.image:
+                raise InstallError("migration source image identity is incomplete")
+            if state.image.endswith("-rust"):
+                raise InstallError("topology migration requires the original Python source; run rollback-engine first")
             reader = state.reader_type
             if reader not in expected or reader in sources:
                 raise InstallError("migration source readers do not match the hub")
@@ -1514,7 +1773,11 @@ class HubTopologyMigration:
                 "topology migration must run as root to preserve private source credentials"
             )
         normalized = [self._state_directory(path) for path in source_paths]
+        self._refuse_cross_major(config, normalized)
         with self._source_locks(config, normalized):
+            self._refuse_cross_major(config, normalized)
+            if switch_in_progress(config):
+                raise InstallError("topology migration is refused while an engine switch is recorded; run rollback-engine first")
             ensure_directory_durable(Path(config.state_dir))
             data_root = Path(config.data_dir)
             ensure_directory_durable(data_root, enforce_existing_mode=False)
@@ -1554,14 +1817,20 @@ class HubTopologyMigration:
                     recovered.status in _ACTIVE_STATES
                     and recovered.config_fingerprint == plan.config_fingerprint
                 ):
-                    HubInstaller(self.docker)._verify_hub(
-                        config,
-                        recovered.install_id,
-                        require_healthy=True,
-                        expected_image_id=str(
-                            recovered.resources.get("hub", {}).get("image_id", "")
-                        ),
-                    )
+                    installer = HubInstaller(self.docker)
+                    pending = installer._resume_install(config, plan)
+                    if pending is None:
+                        installer._verify_hub(
+                            config,
+                            recovered.install_id,
+                            require_healthy=True,
+                            expected_container_id=str(recovered.resources.get("hub", {}).get("id", "")),
+                            expected_image_id=str(
+                                recovered.resources.get("hub", {}).get("image_id", "")
+                            ),
+                        )
+                    elif pending != recovered:
+                        raise InstallError("hub state changed during migration recovery")
                     journal["status"] = "committed"
                     journal["hub_install_id"] = recovered.install_id
                     self._save_journal(config, journal)
@@ -1577,7 +1846,12 @@ class HubTopologyMigration:
                 for reader, source in sources.items():
                     for role in ("proxy", "api"):
                         if statuses[reader][role] == "running":
-                            self.docker.stop_container(str(source[f"{role}_name"]))
+                            name = str(source[f"{role}_name"])
+                            container = self.docker.inspect_container(name)
+                            if container is None or container.get("Id") != source[f"{role}_id"]:
+                                raise InstallError("migration source container identity drifted")
+                            seconds = docker_stop_seconds(_container_environment(container))
+                            self.docker.stop_container(name, seconds)
                 for reader, source in sources.items():
                     source_data = Path(str(source["data_dir"]))
                     evidence = copied.get(reader)
@@ -1600,6 +1874,10 @@ class HubTopologyMigration:
                     allow_existing_data=True,
                     _operation_locked=True,
                 )
+            except InstallCommitPending:
+                # A published hub may be serving writes. Preserve the copy
+                # journal and never restart the split writers on this path.
+                raise
             except BaseException as exc:
                 cleanup_failed = False
                 if installed_state is not None:
@@ -1650,6 +1928,7 @@ class HubTopologyMigration:
     def rollback(
         self, config: HubInstallConfig, plan: HubPlan
     ) -> HubState:
+        self._refuse_cross_major(config)
         preview = self._load_journal(config)
         preview_sources = preview.get("sources", {})
         if not isinstance(preview_sources, dict):
@@ -1660,22 +1939,37 @@ class HubTopologyMigration:
             if isinstance(source, dict)
         ]
         with self._source_locks(config, [self._state_directory(path) for path in source_state_dirs]):
+            if switch_in_progress(config):
+                raise InstallError("topology rollback is refused while an engine switch is recorded; run rollback-engine first")
             journal = self._load_journal(config)
             if journal.get("migration_id") != preview.get("migration_id"):
                 raise InstallError("topology migration journal changed during rollback")
             if journal.get("sources") != preview_sources:
                 raise InstallError("topology migration sources changed during rollback")
-            if journal.get("status") == "rolled_back":
-                self._restart_sources(journal)
-                return HubStateStore(Path(config.state_dir)).load()
-            if journal.get("status") != "committed":
+            status = journal.get("status")
+            if status not in {"committed", "rolled_back"}:
                 raise InstallError("only a committed topology migration can roll back")
-            state = HubUninstaller(self.docker).uninstall(
-                config, plan, _operation_locked=True
-            )
+            store = HubStateStore(Path(config.state_dir))
+            state = store.load()
+            if (journal.get("hub_install_id") != state.install_id
+                    or journal.get("hub_fingerprint") != plan.config_fingerprint
+                    or state.config_fingerprint != plan.config_fingerprint):
+                raise InstallError("topology migration journal does not match the hub deployment")
+            if status == "rolled_back" and state.status != "rolled_back":
+                raise InstallError("rolled-back topology journal does not match final hub state")
+            if status == "committed":
+                self._verify_source_containers(preview_sources)
+            if state.status != "rolled_back":
+                state = HubUninstaller(self.docker).uninstall(config, plan, _operation_locked=True)
+            _verify_completed_hub_state(config, state)
+            if self.docker.inspect_container(config.install_name) is not None:
+                raise InstallError("hub container removal did not complete")
+            if status == "rolled_back":
+                return state
             self._restart_sources(journal)
             rolled_back = replace(state, status="rolled_back")
-            HubStateStore(Path(config.state_dir)).save(rolled_back)
+            if state.status != "rolled_back":
+                store.save(rolled_back)
             journal["status"] = "rolled_back"
             self._save_journal(config, journal)
             return rolled_back

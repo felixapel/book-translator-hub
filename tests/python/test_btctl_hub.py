@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +27,7 @@ from btctl_core import (
     StateStore,
 )
 from btctl_hub import (
+    HUB_STATE_ALLOWED_FILES,
     HUB_STATE_SCHEMA_VERSION,
     HubDoctor,
     HubInstallConfig,
@@ -35,11 +37,14 @@ from btctl_hub import (
     HubStateStore,
     HubTopologyMigration,
     HubUninstaller,
+    _hub_removal_matches,
     _write_private_environment,
     _write_private_json,
     render_hub_compose,
 )
 from tests.python.test_btctl_compose import values as split_values
+from scripts.engine_smoke_tools import topology_journal_check
+from tests.python.install_faults import interrupt_publication
 
 
 IDENTITY = ReleaseIdentity(
@@ -92,7 +97,8 @@ class TopologyDocker:
     def inspect_container(self, name):
         return self.containers.get(name)
 
-    def stop_container(self, name):
+    def stop_container(self, name, timeout_seconds=30):
+        self.__dict__.setdefault("stop_budgets", {})[name] = timeout_seconds
         self.calls.append(("stop", name))
         self.containers[name]["State"]["Status"] = "exited"
 
@@ -255,6 +261,7 @@ class HubBtctlTests(unittest.TestCase):
 
         self.assertEqual(set(document["services"]), {"hub"})
         service = document["services"]["hub"]
+        self.assertEqual(service["stop_grace_period"], "270s")
         self.assertNotIn("environment", service)
         self.assertEqual(
             service["env_file"],
@@ -292,6 +299,83 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(store.path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(Path(config.state_dir).stat().st_mode & 0o777, 0o700)
 
+    def test_hub_state_store_save_refuses_unknown_entry_in_uninitialized_dir(self):
+        self.assertEqual(
+            HUB_STATE_ALLOWED_FILES,
+            frozenset(
+                {
+                    "deployment.hub.compose.json",
+                    "hub.env",
+                    "install-attempt.json",
+                    "topology-migration.json",
+                }
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            stray = state_dir / "stray.txt"
+            stray.write_text("stray", encoding="utf-8")
+            stray.chmod(0o600)
+
+            with self.assertRaisesRegex(ConfigError, "unknown entries"):
+                HubStateStore(state_dir).save(state)
+
+            self.assertFalse((state_dir / "state.json").exists())
+
+    def test_hub_state_store_save_refuses_symlinked_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            real_dir = root / "real-state"
+            real_dir.mkdir()
+            real_dir.chmod(0o700)
+            link_dir = root / "state-link"
+            link_dir.symlink_to(real_dir, target_is_directory=True)
+
+            with self.assertRaisesRegex(ConfigError, "symbolic link"):
+                HubStateStore(link_dir).save(state)
+            self.assertFalse((real_dir / "state.json").exists())
+
+            state_file_link = real_dir / "state.json"
+            outside = root / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            state_file_link.symlink_to(outside)
+            with self.assertRaisesRegex(ConfigError, "symbolic link"):
+                HubStateStore(real_dir).save(state)
+
+    def test_hub_state_store_save_refuses_non_private_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o755)
+
+            with self.assertRaisesRegex(ConfigError, "mode 0700"):
+                HubStateStore(state_dir).save(state)
+
+            self.assertFalse((state_dir / "state.json").exists())
+            self.assertEqual(state_dir.stat().st_mode & 0o777, 0o755)
+
     def test_hub_profile_rejects_the_split_only_authentik_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             values = hub_values(Path(directory))
@@ -300,7 +384,8 @@ class HubBtctlTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigError, "unsupported"):
                 HubInstallConfig.from_mapping(values, IDENTITY)
 
-    def test_compose_install_builds_one_hub_and_commits_verified_state(self):
+    @staticmethod
+    def _hub_docker():
         class Docker:
             def __init__(self):
                 self.image = None
@@ -340,10 +425,13 @@ class HubBtctlTests(unittest.TestCase):
                 self.calls.append("data")
                 path.chmod(0o700)
                 self.calls.append(("data-readers", tuple(readers)))
+                self.keys = {reader: path / reader / "reader_session_key" for reader in readers}
+                for key in self.keys.values():
+                    key.parent.mkdir(mode=0o700, exist_ok=True)
 
             def inspect_hub_data_credentials(self, _image, _path, readers):
                 self.calls.append("inspect-credentials")
-                return {reader: False for reader in readers}
+                return {reader: self.keys[reader].is_file() for reader in readers}
 
             def compose_validate(self, document, _project):
                 self.calls.append("validate")
@@ -352,6 +440,12 @@ class HubBtctlTests(unittest.TestCase):
             def compose_up(self, _document, _project):
                 self.calls.append("up")
                 service = self.document["services"]["hub"]
+                for reader in ("cwa", "kavita"):
+                    (Path(service["volumes"][0]["source"]) / reader).mkdir(exist_ok=True)
+                for key in self.keys.values():
+                    if not key.exists():
+                        key.write_bytes(b"s" * 32)
+                        key.chmod(0o600)
                 environment = {}
                 env_path = Path(service["env_file"][0]["path"])
                 for line in env_path.read_text(encoding="utf-8").splitlines():
@@ -396,6 +490,21 @@ class HubBtctlTests(unittest.TestCase):
                     },
                 }
 
+            def create_hub_container(self, spec):
+                self.document = {"services": {"hub": {
+                    "env_file": [{"path": str(spec.env_file)}],
+                    "labels": spec.labels,
+                    "volumes": [{"source": str(spec.data_dir)}],
+                    "tmpfs": ["/tmp:rw,noexec,nosuid,size=128m,uid=101,gid=102,mode=700"],
+                }}}
+                self.compose_up(None, None)
+
+            def connect_network(self, network, name):
+                self.calls.append(("connect", network, name))
+
+            def start_container(self, name):
+                self.calls.append(("start", name))
+
             def wait_healthy(self, names, _timeout):
                 self.calls.append(("healthy", tuple(names)))
 
@@ -408,17 +517,76 @@ class HubBtctlTests(unittest.TestCase):
             def probe_sqlite(self, _container, _path):
                 self.calls.append("sqlite")
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
                 self.calls.append("down")
                 self.hub = None
 
-            def remove_hub_data_credentials(self, _image, _path, _readers):
-                self.calls.append("remove-credentials")
+            def remove_container(self, _name):
+                self.calls.append("down")
+                self.hub = None
 
+            def remove_hub_data_credentials(self, _image, _path, readers):
+                self.calls.append("remove-credentials")
+                for reader in readers:
+                    self.keys[reader].unlink()
+
+            def verify_hub_data_directory(self, _image, _path, readers):
+                self.calls.append("verify-data")
+                if not all(self.keys[reader].is_file() for reader in readers):
+                    raise InstallError("missing test session key")
+
+        return Docker()
+
+    def test_hub_pending_publication_preserves_runtime_until_verified_retry(self):
+        profiles = ("compose-existing", "unraid")
+        for profile, phase in product(profiles, ("replace", "fsync", "readback")):
+            with self.subTest(profile=profile, phase=phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                values = {**hub_values(root), "BT_INSTALL_PROFILE": profile}
+                config = HubInstallConfig.from_mapping(values, IDENTITY)
+                plan = HubPlan.from_config(config)
+                docker = self._hub_docker()
+                installer = HubInstaller(docker)
+                store = HubStateStore(Path(config.state_dir))
+                attempt = InstallAttemptStore(store.state_dir)
+                with interrupt_publication(store, phase), self.assertRaisesRegex(
+                    InstallError, "doctor"
+                ):
+                    installer.install(config, plan, root)
+                state = store.load()
+                self.assertEqual(attempt.load()["status"], "starting")
+                self.assertEqual(attempt.load()["install_id"], state.install_id)
+                self.assertEqual(docker.hub["Id"], state.resources["hub"]["id"])
+                self.assertNotIn("down", docker.calls)
+                self.assertNotIn("remove-credentials", docker.calls)
+                report = HubDoctor(docker).run(config, plan)
+                self.assertTrue(report.ok, report.checks)
+                self.assertTrue(attempt.path.exists())
+                docker.calls.clear()
+                state.resources["hub"]["id"] = ""
+                store.save(state)
+                self.assertFalse(HubDoctor(docker).run(config, plan).ok)
+                state.resources["hub"]["id"] = docker.hub["Id"]
+                store.save(state)
+                docker.hub["Id"] = "foreign-container"
+                with self.assertRaises(InstallError):
+                    installer.install(config, plan, root)
+                with self.assertRaisesRegex(InstallError, "identity"):
+                    HubUninstaller(docker).uninstall(config, plan)
+                self.assertTrue(attempt.path.exists())
+                docker.hub["Id"] = state.resources["hub"]["id"]
+                self.assertEqual(installer.install(config, plan, root), state)
+                self.assertFalse(attempt.path.exists())
+                for key in docker.keys.values():
+                    self.assertEqual(key.read_bytes(), b"s" * 32)
+                self.assertFalse({"build", "up", "down", "data", "remove-credentials"}
+                                 .intersection(docker.calls))
+
+    def test_compose_install_builds_one_hub_and_commits_verified_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
-            docker = Docker()
+            docker = self._hub_docker()
             state = HubInstaller(docker).install(
                 config,
                 HubPlan.from_config(config),
@@ -502,9 +670,11 @@ class HubBtctlTests(unittest.TestCase):
 
     def test_failed_hub_cleanup_is_recorded_and_reported(self):
         class Docker:
-            def __init__(self, plan):
+            def __init__(self, plan, failure):
                 self.plan = plan
                 self.image = None
+                self.failure = failure
+                self.data_path = None
 
             def require_available(self):
                 pass
@@ -532,37 +702,46 @@ class HubBtctlTests(unittest.TestCase):
 
             def prepare_hub_data_directory(self, _image, path, readers):
                 path.mkdir(parents=True, exist_ok=True)
+                self.data_path = path
                 for reader in readers:
                     (path / reader).mkdir(exist_ok=True)
 
             def inspect_hub_data_credentials(self, _image, _path, readers):
-                return {reader: False for reader in readers}
+                return {reader: (self.data_path / reader / "reader_session_key").exists() for reader in readers}
 
             def compose_validate(self, _document, _project):
                 pass
 
             def compose_up(self, _document, _project):
+                for reader in self.plan.readers:
+                    key = self.data_path / reader / "reader_session_key"
+                    key.write_bytes(b"x" * 32)
+                    key.chmod(0o600)
                 raise RuntimeError("synthetic start failure")
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
+                if self.failure == "compose":
+                    raise RuntimeError("synthetic cleanup failure")
+
+            def remove_hub_data_credentials(self, _image, _path, _readers):
                 raise RuntimeError("synthetic cleanup failure")
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
-            plan = HubPlan.from_config(config)
+        for failure in ("compose", "reader session credential"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+                plan = HubPlan.from_config(config)
 
-            with self.assertRaisesRegex(
-                InstallError, "cleanup failed: compose: synthetic cleanup failure"
-            ):
-                HubInstaller(Docker(plan)).install(config, plan, root)
+                with self.assertRaisesRegex(
+                    InstallError, f"cleanup failed: {failure}: synthetic cleanup failure"
+                ):
+                    HubInstaller(Docker(plan, failure)).install(config, plan, root)
 
-            attempt = InstallAttemptStore(Path(config.state_dir)).load()
-            self.assertEqual(attempt["status"], "cleanup-failed")
-            self.assertEqual(
-                attempt["cleanup_errors"],
-                ["compose: synthetic cleanup failure"],
-            )
+                attempt = InstallAttemptStore(Path(config.state_dir)).load()
+                self.assertEqual(attempt["status"], "cleanup-failed")
+                self.assertEqual(attempt["cleanup_errors"], [f"{failure}: synthetic cleanup failure"])
+                for reader in plan.readers:
+                    self.assertTrue((Path(config.data_dir) / reader / "reader_session_key").exists())
 
     def test_cleaned_hub_attempt_allows_exact_retry_with_retained_data(self):
         class Docker:
@@ -619,7 +798,7 @@ class HubBtctlTests(unittest.TestCase):
                     key.write_bytes(b"x" * 32)
                     key.chmod(0o600)
 
-            def compose_down(self, _document, _project):
+            def compose_down(self, _document, _project, _timeout_seconds=20):
                 self.hub = None
 
             def remove_data_credential(self, _image, path, filename):
@@ -649,9 +828,14 @@ class HubBtctlTests(unittest.TestCase):
                 mock.patch.object(installer, "_probe"),
                 mock.patch.object(installer, "_verify_hub", return_value=verified),
             ):
+                attempt_store = InstallAttemptStore(Path(config.state_dir))
+                with mock.patch.object(docker, "build_image", side_effect=InstallError("pre-runtime build failed")):
+                    with self.assertRaisesRegex(InstallError, "pre-runtime build failed"):
+                        installer.install(config, plan, root)
+                self.assertFalse(attempt_store.path.exists())
                 with self.assertRaisesRegex(RuntimeError, "synthetic health failure"):
                     installer.install(config, plan, root)
-                attempt = InstallAttemptStore(Path(config.state_dir)).load()
+                attempt = attempt_store.load()
                 self.assertEqual(attempt["status"], "cleaned")
                 for reader in plan.readers:
                     self.assertFalse(
@@ -660,9 +844,95 @@ class HubBtctlTests(unittest.TestCase):
                     self.assertTrue(
                         (Path(config.data_dir) / reader / "translations.db").exists()
                     )
+                with mock.patch.object(docker, "build_image", side_effect=InstallError("retry build failed")):
+                    with self.assertRaisesRegex(InstallError, "retry build failed"):
+                        installer.install(config, plan, root)
+                self.assertEqual(attempt_store.load(), attempt)
+                with mock.patch.object(docker, "build_image") as build:
+                    changed = replace(plan, config_fingerprint="0" * 64)
+                    with self.assertRaisesRegex(InstallError, "not exact completed cleanup evidence"):
+                        installer.install(config, changed, root)
+                    build.assert_not_called()
+                self.assertEqual(attempt_store.load(), attempt)
                 state = installer.install(config, plan, root)
 
+                # Reinstall must archive the exact completed prior state,
+                # preserving both databases rather than touching an empty file.
+                for reader in plan.readers:
+                    database = Path(config.data_dir) / reader / "translations.db"
+                    with closing(sqlite3.connect(database)) as db:
+                        db.execute("CREATE TABLE translations_v2 (text TEXT)")
+                        db.execute("INSERT INTO translations_v2 VALUES (?)", (reader,))
+                        db.commit()
+                with mock.patch.object(HubInstaller, "_verify_hub", return_value=verified):
+                    removed = HubUninstaller(docker).uninstall(config, plan)
+                replacement = installer.install(config, plan, root)
+                archive = Path(config.state_dir) / "history" / f"{removed.install_id}-uninstalled.json"
+                self.assertEqual(json.loads(archive.read_text()), removed.to_dict())
+                self.assertNotEqual(replacement.install_id, state.install_id)
+                for reader in plan.readers:
+                    database = Path(config.data_dir) / reader / "translations.db"
+                    with closing(sqlite3.connect(database)) as db:
+                        self.assertEqual(db.execute("SELECT text FROM translations_v2").fetchall(), [(reader,)])
+
             self.assertEqual(state.status, "installed")
+            self.assertFalse(InstallAttemptStore(Path(config.state_dir)).path.exists())
+
+    def test_unraid_hub_network_attachment_failure_can_retry_exact_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping({**hub_values(root), "BT_INSTALL_PROFILE": "unraid"}, IDENTITY)
+            plan = HubPlan.from_config(config)
+            docker = mock.Mock()
+            container = None
+            fail_once = True
+
+            def create(spec):
+                nonlocal container
+                self.assertEqual(spec.name, config.install_name)
+                self.assertEqual(spec.primary_network, "cwa_default")
+                container = {"Id": "hub-id"}
+
+            def connect(network, name):
+                nonlocal fail_once
+                self.assertEqual((network, name), ("kavita_default", config.install_name))
+                if fail_once:
+                    fail_once = False
+                    raise InstallError("synthetic second network attachment failure")
+
+            def remove(_name):
+                nonlocal container
+                container = None
+
+            def prepare(_image, path, readers):
+                for reader in readers:
+                    (path / reader).mkdir(parents=True, exist_ok=True)
+
+            docker.inspect_container.side_effect = lambda _name: container
+            docker.create_hub_container.side_effect = create
+            docker.connect_network.side_effect = connect
+            docker.remove_container.side_effect = remove
+            docker.prepare_hub_data_directory.side_effect = prepare
+            docker.inspect_hub_data_credentials.side_effect = lambda _image, _path, readers: {reader: False for reader in readers}
+            installer = HubInstaller(docker)
+            with (mock.patch.object(installer, "_verify_readers"),
+                  mock.patch.object(installer, "_verify_image", return_value="sha256:" + "a" * 64),
+                  mock.patch.object(installer, "_probe"),
+                  mock.patch.object(installer, "_verify_hub", side_effect=lambda *args, **kwargs: container)):
+                with self.assertRaisesRegex(InstallError, "second network attachment failure"):
+                    installer.install(config, plan, root)
+                attempt = InstallAttemptStore(Path(config.state_dir)).load()
+                self.assertEqual(attempt["status"], "cleaned")
+                self.assertIsNone(container)
+                docker.start_container.assert_not_called()
+                docker.remove_container.assert_called_once_with(config.install_name)
+                # Cleanup stops gracefully (nested hub budget) before removal.
+                docker.stop_container.assert_called_once_with(config.install_name, 270)
+                installed = installer.install(config, plan, root)
+            self.assertEqual(installed.status, "installed")
+            self.assertEqual(docker.create_hub_container.call_count, 2)
+            self.assertEqual(docker.connect_network.call_count, 2)
+            docker.start_container.assert_called_once_with(config.install_name)
             self.assertFalse(InstallAttemptStore(Path(config.state_dir)).path.exists())
 
     def test_hub_cleanup_preserves_preexisting_reader_session_keys(self):
@@ -758,7 +1028,7 @@ class HubBtctlTests(unittest.TestCase):
                     config, plan, root, allow_existing_data=True
                 )
 
-            attempt = InstallAttemptStore(
+            attempt_store = InstallAttemptStore(
                 state_dir,
                 additional_allowed_files=frozenset(
                     {
@@ -767,8 +1037,12 @@ class HubBtctlTests(unittest.TestCase):
                         "topology-migration.json",
                     }
                 ),
-            ).load()
-            self.assertEqual(attempt["status"], "cleaned")
+            )
+            # Pre-runtime failure must leave the topology recovery evidence
+            # intact, without inventing an independent cleaned install.
+            self.assertFalse(attempt_store.path.exists())
+            self.assertEqual(json.loads((state_dir / "topology-migration.json").read_text()),
+                             {"schema_version": 1, "status": "copying"})
 
     def test_hub_dependency_probe_fails_when_one_reader_auth_boundary_is_down(self):
         class Docker:
@@ -803,6 +1077,91 @@ class HubBtctlTests(unittest.TestCase):
                 docker.calls,
             )
 
+    def test_hub_doctor_probes_an_admin_abi_runtime_through_bt_admin(self):
+        """A Python-free runtime (after an engine switch) is never sent python -c."""
+        from btctl_docker import ADMIN_COMMAND, DockerCLI
+
+        image_id = "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            config = HubInstallConfig.from_mapping(
+                hub_values(Path(directory)), IDENTITY
+            )
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state.resources["hub"]["image_id"] = image_id
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(state_dir / "hub.env", dict(config.environment))
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            calls = []
+
+            def docker_run(arguments, **_kwargs):
+                calls.append(arguments)
+                if arguments[1:3] == ["image", "inspect"]:
+                    # Only the recorded ID resolves; the configured tag does
+                    # not, so inspecting the tag instead cannot pass.
+                    if arguments[3] != image_id:
+                        return mock.Mock(
+                            returncode=1, stdout="",
+                            stderr=f"Error: No such image: {arguments[3]}",
+                        )
+                    payload = {"Id": image_id, "Config": {"Labels": {
+                        "io.book-translator.engine": "rust",
+                        "io.book-translator.admin-abi": "1",
+                    }}}
+                elif arguments[1:3] == ["container", "inspect"]:
+                    payload = {"Id": "c" * 64, "Image": image_id}
+                else:
+                    return mock.Mock(returncode=0, stdout="", stderr="")
+                return mock.Mock(returncode=0, stdout=json.dumps([payload]), stderr="")
+
+            docker = DockerCLI()
+
+            def verify_hub(_self, config, *_args, **_kwargs):
+                docker.inspect_container(config.install_name)
+
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub", verify_hub),
+                mock.patch("subprocess.run", side_effect=docker_run),
+            ):
+                report = HubDoctor(docker).run(config, plan, deep=True)
+
+            self.assertTrue(report.ok, report.to_dict())
+            self.assertEqual(report.checks[-1]["name"], "providers")
+            first_run = list(calls)
+
+            tampered = copy.deepcopy(state)
+            tampered.resources["hub"]["image_id"] = "--privileged"
+            before = len(calls)
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=tampered),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub", verify_hub),
+                mock.patch("subprocess.run", side_effect=docker_run),
+            ):
+                refused = HubDoctor(DockerCLI()).run(config, plan)
+            failed = {item["name"]: item["detail"] for item in refused.checks if item["status"] == "failed"}
+            self.assertEqual(failed.get("runtime"), "hub state image identity is invalid")
+            self.assertEqual(failed.get("data-isolation"), "hub state image identity is invalid")
+            self.assertFalse(any("--privileged" in call for call in calls[before:]))
+            probes = [call for call in first_run if call[1] in {"exec", "run"}]
+            self.assertTrue(any("probe-hub-providers" in call for call in probes))
+            for call in probes:
+                self.assertNotIn("python", call)
+            self.assertTrue(all(ADMIN_COMMAND in call for call in probes))
+            verify = [call for call in probes if "verify-hub-data" in call]
+            self.assertEqual(len(verify), 1)
+            self.assertIn(image_id, verify[0])
+
     def test_hub_doctor_deep_probes_only_after_structural_success(self):
         class Docker:
             def __init__(self):
@@ -810,6 +1169,10 @@ class HubBtctlTests(unittest.TestCase):
 
             def require_available(self):
                 self.calls.append(("available",))
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
 
             def probe_hub_providers(self, container):
                 self.calls.append(("probe_hub_providers", container))
@@ -877,6 +1240,91 @@ class HubBtctlTests(unittest.TestCase):
                 [call for call in docker.calls if call[0] == "probe_hub_providers"],
                 [("probe_hub_providers", config.install_name)],
             )
+
+    def test_hub_doctor_fails_closed_when_lock_held_and_succeeds_when_released(self):
+        class Docker:
+            def require_available(self):
+                pass
+
+            def inspect_image(self, _name):
+                return None
+
+            def verify_hub_data_directory(self, _image, _path, _readers):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(
+                state_dir / "hub.env", dict(config.environment)
+            )
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            doctor = HubDoctor(Docker())
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub"),
+                mock.patch.object(HubInstaller, "_probe"),
+            ):
+                with OperationLock(state_dir):
+                    with self.assertRaisesRegex(ConfigError, "already in progress"):
+                        doctor.run(config, plan)
+                report = doctor.run(config, plan)
+
+            self.assertTrue(report.ok, report.to_dict())
+
+    def test_hub_doctor_operation_locked_flag_skips_lock_acquisition(self):
+        class Docker:
+            def require_available(self):
+                pass
+
+            def inspect_image(self, _name):
+                return None
+
+            def verify_hub_data_directory(self, _image, _path, _readers):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="21234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            state_dir = Path(config.state_dir)
+            state_dir.mkdir(parents=True)
+            state_dir.chmod(0o700)
+            _write_private_environment(
+                state_dir / "hub.env", dict(config.environment)
+            )
+            _write_private_json(
+                state_dir / "deployment.hub.compose.json",
+                render_hub_compose(config, plan, state.install_id),
+            )
+            with (
+                mock.patch.object(HubStateStore, "load", return_value=state),
+                mock.patch.object(HubInstaller, "_verify_readers"),
+                mock.patch.object(HubInstaller, "_verify_hub"),
+                mock.patch.object(HubInstaller, "_probe"),
+            ):
+                with OperationLock(state_dir):
+                    report = HubDoctor(Docker()).run(
+                        config, plan, _operation_locked=True
+                    )
+
+            self.assertTrue(report.ok, report.to_dict())
 
     def test_source_lock_rejects_profile_change_during_lock_acquisition(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -973,6 +1421,19 @@ class HubBtctlTests(unittest.TestCase):
 
             self.assertFalse([call for call in docker.calls if call[0] == "stop"])
             self.assertFalse(migration._journal_path(config).exists())
+
+    def test_topology_migration_requires_rust_source_to_return_to_python_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            docker = TopologyDocker()
+            source_paths = [split_source(root, reader, docker) for reader in ("cwa", "kavita")]
+            store = StateStore(source_paths[0])
+            state = store.load()
+            store.save(replace(state, image=state.image + "-rust"))
+            with self.assertRaisesRegex(InstallError, "run rollback-engine first"):
+                HubTopologyMigration(docker)._sources(config, source_paths)
+            self.assertFalse([call for call in docker.calls if call[0] == "stop"])
 
     def test_topology_migration_rejects_unrelated_target_data_before_stopping(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1107,6 +1568,38 @@ class HubBtctlTests(unittest.TestCase):
             self.assertIn(("start", "cwa-translate-test-api"), docker.calls)
             self.assertNotIn(("start", "kavita-translate-test-api"), docker.calls)
 
+    def test_retry_after_interruption_at_every_precommit_topology_journal_write(self):
+        for interrupt in (1, 2, 3, 4):
+            with self.subTest(interrupt=interrupt), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+                plan = HubPlan.from_config(config)
+                docker = TopologyDocker()
+                paths = [split_source(root, reader, docker) for reader in ("cwa", "kavita")]
+                migration = HubTopologyMigration(docker)
+                original = migration._save_journal
+                count = 0
+
+                def fail_after_save(save_config, payload, original=original, interrupt=interrupt):
+                    nonlocal count
+                    original(save_config, payload)
+                    count += 1
+                    if count == interrupt:
+                        raise InstallError("journal interrupted")
+
+                with mock.patch.object(migration, "_save_journal", side_effect=fail_after_save):
+                    with self.assertRaisesRegex(InstallError, "journal interrupted"):
+                        migration.migrate(config, plan, root, paths)
+                for name, container in docker.containers.items():
+                    if name.endswith(("-api", "-proxy")):
+                        self.assertEqual(container["State"]["Status"], "running")
+                installed = HubState.new(install_id="51234567-89ab-4cde-8123-0123456789ab", plan=plan)
+                with mock.patch("btctl_hub.HubInstaller.install", return_value=installed):
+                    self.assertEqual(migration.migrate(config, plan, root, paths), installed)
+                journal = migration._load_journal(config)
+                self.assertEqual(journal["status"], "committed")
+                self.assertEqual(set(journal["copied"]), {"cwa", "kavita"})
+
     def test_post_stop_journal_failure_restarts_all_original_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1203,6 +1696,51 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(migration._load_journal(config)["status"], "committed")
             self.assertFalse([call for call in docker.calls if call[0] == "start"])
 
+    def test_pending_hub_publication_keeps_migration_sources_stopped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+            plan = HubPlan.from_config(config)
+            sources = TopologyDocker()
+            paths = [split_source(root, reader, sources) for reader in ("cwa", "kavita")]
+            docker = self._hub_docker()
+            inspect_hub = docker.inspect_container
+            docker.inspect_container = lambda name: sources.inspect_container(name) or inspect_hub(name)
+            docker.stop_container = sources.stop_container
+            docker.start_container = sources.start_container
+            migration = HubTopologyMigration(docker)
+            store = HubStateStore(Path(config.state_dir))
+            with interrupt_publication(store, "replace"), self.assertRaisesRegex(
+                InstallError, "doctor"
+            ):
+                migration.migrate(config, plan, root, paths)
+            self.assertEqual(migration._load_journal(config)["status"], "copying")
+            self.assertTrue(all(c["State"]["Status"] == "exited" for c in sources.containers.values()))
+            self.assertTrue(InstallAttemptStore(store.state_dir).path.exists())
+            self.assertEqual(migration.migrate(config, plan, root, paths), store.load())
+            self.assertEqual(migration._load_journal(config)["status"], "committed")
+            self.assertFalse(InstallAttemptStore(store.state_dir).path.exists())
+            self.assertFalse([call for call in sources.calls if call[0] == "start"])
+            self.assertEqual(docker.calls.count("up"), 1)
+
+            original_save = HubStateStore.save
+
+            def interrupt_rollback(instance, state):
+                if state.status == "rolled_back":
+                    with interrupt_publication(instance, "replace"):
+                        return original_save(instance, state)
+                return original_save(instance, state)
+
+            with mock.patch.object(HubStateStore, "save", interrupt_rollback), \
+                    self.assertRaises((ConfigError, OSError)):
+                migration.rollback(config, plan)
+            self.assertEqual(store.load().status, "rolled_back")
+            self.assertEqual(migration._load_journal(config)["status"], "committed")
+            self.assertEqual(migration.rollback(config, plan).status, "rolled_back")
+            self.assertEqual(migration._load_journal(config)["status"], "rolled_back")
+            self.assertEqual(docker.calls.count("down"), 1)
+            self.assertEqual(docker.calls.count("remove-credentials"), 1)
+
     def test_topology_migration_fails_closed_when_partial_hub_survives(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1240,6 +1778,9 @@ class HubBtctlTests(unittest.TestCase):
             docker = TopologyDocker()
             cwa_state = split_source(root, "cwa", docker)
             kavita_state = split_source(root, "kavita", docker)
+            for container in docker.containers.values():
+                if container["Id"].endswith("-api-id"):
+                    container["Config"] = {"Env": ["BT_REQUEST_DEADLINE_SECONDS=6e2"]}
             migration = HubTopologyMigration(docker)
             installed = HubState.new(
                 install_id="51234567-89ab-4cde-8123-0123456789ab",
@@ -1258,6 +1799,7 @@ class HubBtctlTests(unittest.TestCase):
                 )
 
             self.assertEqual(result, installed)
+            self.assertEqual(sorted(docker.stop_budgets.values()), [270, 270, 780, 780])
             self.assertEqual(
                 (Path(config.data_dir) / "cwa" / "cwa.marker").read_text(), "cwa"
             )
@@ -1273,7 +1815,10 @@ class HubBtctlTests(unittest.TestCase):
             self.assertEqual(migration._load_journal(config)["status"], "committed")
             self.assertFalse([call for call in docker.calls if call[0] == "start"])
 
-            uninstalled = replace(installed, status="uninstalled")
+            completed_resources = copy.deepcopy(installed.resources)
+            for role in ("hub", "session_key_cwa", "session_key_kavita"):
+                completed_resources[role]["removed"] = True
+            uninstalled = replace(installed, status="uninstalled", resources=completed_resources)
             with mock.patch(
                 "btctl_hub.HubUninstaller.uninstall", return_value=uninstalled
             ):
@@ -1295,12 +1840,131 @@ class HubBtctlTests(unittest.TestCase):
                 },
             )
 
+    def test_topology_rollback_resumes_after_each_finalization_interruption(self):
+        for interrupted in ("source-restart", "partial-source-restart", "state-save", "journal-save"):
+            with self.subTest(interrupted=interrupted), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = HubInstallConfig.from_mapping(hub_values(root / "hub"), IDENTITY)
+                plan = HubPlan.from_config(config)
+                docker = TopologyDocker()
+                # Exercise both partial progress and a source that was already
+                # stopped before the original migration.
+                initially_stopped = interrupted == "partial-source-restart"
+                paths = [split_source(root, "cwa", docker), split_source(
+                    root, "kavita", docker, api_status="exited" if initially_stopped else "running"
+                )]
+                migration = HubTopologyMigration(docker)
+                store = HubStateStore(Path(config.state_dir))
+                installed = HubState.new(install_id="51234567-89ab-4cde-8123-0123456789ab", plan=plan)
+
+                def commit(*args, **kwargs):
+                    store.save(installed)
+                    return installed
+
+                with mock.patch("btctl_hub.HubInstaller.install", side_effect=commit):
+                    migration.migrate(config, plan, root, paths)
+                committed_journal = migration._load_journal(config)
+                topology_journal_check(committed_journal, store.load().to_dict(), "committed")
+                resources = copy.deepcopy(installed.resources)
+                for name in ("hub", "session_key_cwa", "session_key_kavita"):
+                    resources[name]["removed"] = True
+                uninstalled = replace(installed, status="uninstalled", resources=resources)
+
+                # Refuse an unavailable original source before removing the hub.
+                source_name = "cwa-translate-test-api"
+                original = docker.containers.pop(source_name)
+                with mock.patch("btctl_hub.HubUninstaller.uninstall") as removal:
+                    with self.assertRaisesRegex(InstallError, "migration source container identity drifted"):
+                        migration.rollback(config, plan)
+                    removal.assert_not_called()
+                self.assertEqual(store.load(), installed)
+                docker.containers[source_name] = original
+
+                def uninstall(*args, **kwargs):
+                    current = store.load()
+                    if current.status == "uninstalled":
+                        return current
+                    if current.status != "installed":
+                        raise InstallError("hub deployment is not active")
+                    store.save(uninstalled)
+                    return uninstalled
+
+                restart = migration._restart_sources
+                start_container = docker.start_container
+                save_state = HubStateStore.save
+                save_journal = migration._save_journal
+                interrupted_once = False
+
+                def fail_once(stage):
+                    nonlocal interrupted_once
+                    if interrupted == stage and not interrupted_once:
+                        interrupted_once = True
+                        raise OSError("synthetic rollback interruption")
+
+                def restart_sources(journal):
+                    fail_once("source-restart")
+                    return restart(journal)
+
+                def start_source(name):
+                    if any(call[0] == "start" for call in docker.calls):
+                        fail_once("partial-source-restart")
+                    return start_container(name)
+
+                def save(store_, state):
+                    if state.status == "rolled_back":
+                        fail_once("state-save")
+                    return save_state(store_, state)
+
+                def journal_save(config_, journal):
+                    if journal.get("status") == "rolled_back":
+                        fail_once("journal-save")
+                    return save_journal(config_, journal)
+
+                with (mock.patch("btctl_hub.HubUninstaller.uninstall", side_effect=uninstall),
+                      mock.patch.object(migration, "_restart_sources", side_effect=restart_sources),
+                      mock.patch.object(docker, "start_container", side_effect=start_source),
+                      mock.patch.object(HubStateStore, "save", save),
+                      mock.patch.object(migration, "_save_journal", side_effect=journal_save)):
+                    with self.assertRaisesRegex(OSError, "synthetic rollback interruption"):
+                        migration.rollback(config, plan)
+                    self.assertEqual(migration._load_journal(config)["status"], "committed")
+                    self.assertEqual(store.load().status, "rolled_back" if interrupted == "journal-save" else "uninstalled")
+                    if interrupted == "partial-source-restart":
+                        self.assertEqual(len([call for call in docker.calls if call[0] == "start"]), 1)
+                    completed = migration.rollback(config, plan)
+                    self.assertEqual(completed.status, "rolled_back")
+                    # Completion must not undo a later deliberate stop.
+                    docker.stop_container(source_name)
+                    calls = list(docker.calls)
+                    self.assertEqual(migration.rollback(config, plan), completed)
+                    self.assertEqual(docker.calls, calls)
+                self.assertEqual(migration._load_journal(config)["status"], "rolled_back")
+                self.assertEqual(store.load(), completed)
+                topology_journal_check(migration._load_journal(config), completed.to_dict(),
+                                       "rolled_back", prior=committed_journal)
+                self.assertEqual(len([call for call in docker.calls if call[0] == "start"]), 3 if initially_stopped else 4)
+                self.assertEqual(docker.containers["kavita-translate-test-api"]["State"]["Status"],
+                                 "exited" if initially_stopped else "running")
+                # A later managed reinstall is a different generation; an
+                # old rollback journal cannot act on it.
+                replacement = replace(installed, install_id="61234567-89ab-4cde-8123-0123456789ab")
+                store.save(replacement)
+                calls = list(docker.calls)
+                with self.assertRaisesRegex(InstallError, "journal does not match the hub deployment"):
+                    migration.rollback(config, plan)
+                self.assertEqual(store.load(), replacement)
+                self.assertEqual(docker.calls, calls)
+
     def test_hub_uninstall_removes_only_managed_reader_keys_and_is_retry_safe(self):
         class Docker:
             def __init__(self):
                 self.calls = []
 
             def inspect_container(self, _name):
+                return None
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
                 return None
 
             def remove_hub_data_credentials(self, _image, path, readers):
@@ -1339,7 +2003,11 @@ class HubBtctlTests(unittest.TestCase):
 
             self.assertEqual(removed.status, "uninstalled")
             self.assertEqual(repeated, removed)
-            self.assertEqual(docker.calls, [("cwa", "kavita")])
+            # The image is inspected first so an admin-ABI (Rust) runtime is
+            # served through bt-admin rather than python -c.
+            self.assertEqual(
+                docker.calls, [("inspect_image", config.image), ("cwa", "kavita")]
+            )
             for reader in ("cwa", "kavita"):
                 self.assertFalse(
                     (Path(config.data_dir) / reader / "reader_session_key").exists()
@@ -1349,9 +2017,295 @@ class HubBtctlTests(unittest.TestCase):
                 )
                 self.assertTrue(removed.resources[f"session_key_{reader}"]["removed"])
 
+    def test_non_compose_hub_uninstall_stops_before_forced_removal(self):
+        # H12: the direct (non-Compose) removal path must gracefully stop
+        # the hub container with the nested docker budget before the
+        # forced removal, never SIGKILL-first via `rm --force`.
+        class Docker:
+            def __init__(self):
+                self.calls = []
+                self.container = {"Id": "hub-id"}
+
+            def inspect_container(self, _name):
+                return self.container
+
+            def stop_container(self, name, timeout_seconds=30):
+                self.calls.append(("stop", name, timeout_seconds))
+
+            def remove_container(self, name):
+                self.calls.append(("remove", name))
+                self.container = None
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
+
+            def remove_hub_data_credentials(self, _image, path, readers):
+                self.calls.append(("remove_credentials", tuple(readers)))
+                for reader in readers:
+                    key = Path(path) / reader / "reader_session_key"
+                    if key.exists():
+                        key.unlink()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = {**hub_values(root), "BT_INSTALL_PROFILE": "unraid"}
+            config = HubInstallConfig.from_mapping(values, IDENTITY)
+            plan = HubPlan.from_config(config)
+            state = HubState.new(
+                install_id="81234567-89ab-4cde-8123-0123456789ab",
+                plan=plan,
+            )
+            HubStateStore(Path(config.state_dir)).save(state)
+            for reader in ("cwa", "kavita"):
+                data = Path(config.data_dir) / reader
+                data.mkdir(parents=True)
+                (data / "reader_session_key").write_bytes(b"k" * 32)
+                (data / "reader_session_key").chmod(0o600)
+            docker = Docker()
+
+            with mock.patch.object(
+                HubInstaller, "_verify_hub", return_value={"Id": "hub-id"}
+            ):
+                removed = HubUninstaller(docker).uninstall(config, plan)
+
+            self.assertEqual(removed.status, "uninstalled")
+            operations = [call[0] for call in docker.calls]
+            self.assertIn("stop", operations)
+            self.assertIn("remove", operations)
+            self.assertLess(operations.index("stop"), operations.index("remove"))
+            stop_call = next(call for call in docker.calls if call[0] == "stop")
+            self.assertEqual(stop_call[1], config.install_name)
+            self.assertEqual(stop_call[2], 270)
+
+    def test_hub_uninstall_retries_partial_key_removal_and_state_write_failure(self):
+        # A crash after unlinking one key, or after unlinking both but before
+        # the state commit, must not discard either reader's retained data.
+        for failure in ("key-removal", "state-write"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                config = HubInstallConfig.from_mapping(hub_values(Path(directory)), IDENTITY)
+                plan = HubPlan.from_config(config)
+                store = HubStateStore(Path(config.state_dir))
+                store.save(HubState.new(install_id="81234567-89ab-4cde-8123-0123456789ab", plan=plan))
+                readers = ("cwa", "kavita")
+                for reader in readers:
+                    data = Path(config.data_dir) / reader
+                    data.mkdir(parents=True)
+                    with closing(sqlite3.connect(data / "translations.db")) as db:
+                        db.execute("CREATE TABLE translations_v2 (text TEXT)")
+                        db.execute("INSERT INTO translations_v2 VALUES (?)", (reader,))
+                        db.commit()
+                    for name, value in (("reader_session_key", b"s" * 32), ("tenant_key", b"t" * 32)):
+                        key = data / name
+                        key.write_bytes(value)
+                        key.chmod(0o600)
+                docker = mock.Mock()
+                docker.inspect_container.return_value = None
+                docker.inspect_image.return_value = None
+                failed = False
+
+                def remove(_image, path, names):
+                    nonlocal failed
+                    for reader in names:
+                        (path / reader / "reader_session_key").unlink(missing_ok=True)
+                        if failure == "key-removal" and not failed:
+                            failed = True
+                            raise InstallError("synthetic interrupted key removal")
+
+                original_save = HubStateStore.save
+
+                def save(state_store, state):
+                    nonlocal failed
+                    if failure == "state-write" and state.status == "uninstalled" and not failed:
+                        failed = True
+                        raise OSError("synthetic interrupted final state write")
+                    return original_save(state_store, state)
+
+                docker.remove_hub_data_credentials.side_effect = remove
+                docker.inspect_hub_data_credentials.side_effect = lambda _image, path, names: {
+                    reader: (path / reader / "reader_session_key").exists() for reader in names
+                }
+                uninstall = HubUninstaller(docker)
+                with mock.patch.object(HubStateStore, "save", save):
+                    with self.assertRaisesRegex((InstallError, OSError), "synthetic interrupted"):
+                        uninstall.uninstall(config, plan)
+                    self.assertEqual(store.load().status, "uninstalling")
+                    self.assertFalse((Path(config.data_dir) / "cwa" / "reader_session_key").exists())
+                    self.assertEqual((Path(config.data_dir) / "kavita" / "reader_session_key").exists(),
+                                     failure == "key-removal")
+                    # A retained volume may be temporarily unavailable. An
+                    # interrupted operation cannot infer successful removal
+                    # from the replacement empty reader directories.
+                    data = Path(config.data_dir)
+                    retained = data.with_name("retained-data")
+                    data.rename(retained)
+                    with self.assertRaisesRegex(InstallError, "data directory is unavailable"):
+                        uninstall.uninstall(config, plan)
+                    self.assertEqual(docker.remove_hub_data_credentials.call_count, 1)
+                    for reader in readers:
+                        (data / reader).mkdir(parents=True)
+                    try:
+                        with self.assertRaisesRegex(InstallError, "data directory identity changed"):
+                            uninstall.uninstall(config, plan)
+                        self.assertEqual(store.load().status, "uninstalling")
+                        self.assertEqual(docker.remove_hub_data_credentials.call_count, 1)
+                    finally:
+                        data.rename(data.with_name("empty-mount"))
+                        retained.rename(data)
+                    completed = uninstall.uninstall(config, plan)
+                self.assertEqual(completed.status, "uninstalled")
+                self.assertEqual(store.load(), completed)
+                self.assertEqual(uninstall.uninstall(config, plan), completed)
+                self.assertEqual(docker.remove_hub_data_credentials.call_count, 2)
+                for reader in readers:
+                    data = Path(config.data_dir) / reader
+                    self.assertFalse((data / "reader_session_key").exists())
+                    self.assertEqual((data / "tenant_key").read_bytes(), b"t" * 32)
+                    with closing(sqlite3.connect(data / "translations.db")) as db:
+                        self.assertEqual(db.execute("SELECT text FROM translations_v2").fetchall(), [(reader,)])
+                    self.assertTrue(completed.resources[f"session_key_{reader}"]["removed"])
+                    self.assertNotIn("removal_data_identity", completed.resources[f"session_key_{reader}"])
+
+    def test_hub_remount_evidence_requires_unchanged_directory_and_database_metadata(self):
+        original = {"removal_data_identity": [1, 10, 1, 11, 101, 101],
+                    "removal_database_identity": [12, 4096, 123, 101, 0o600]}
+        remounted = {**original, "removal_data_identity": [2, 10, 2, 11, 101, 101]}
+        self.assertTrue(_hub_removal_matches(original, remounted))
+        self.assertFalse(_hub_removal_matches(original, {**remounted, "removal_database_identity": None}))
+        self.assertFalse(_hub_removal_matches(original, {**remounted, "removal_database_identity": [12, 4097, 123, 101, 0o600]}))
+        self.assertFalse(_hub_removal_matches(original, {**remounted, "removal_data_identity": [2, 10, 2, 99, 101, 101]}))
+        self.assertFalse(_hub_removal_matches(original, {**remounted, "removal_data_identity": [2, 99, 2, 11, 101, 101]}))
+        self.assertFalse(_hub_removal_matches(original, {**remounted, "removal_data_identity": [2, 10, 2, 11, 101, 102]}))
+
+    def test_hub_retry_reverifies_present_keys_on_restored_volume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = HubInstallConfig.from_mapping(hub_values(root), IDENTITY)
+            plan = HubPlan.from_config(config)
+            store = HubStateStore(Path(config.state_dir))
+            store.save(HubState.new(install_id="81234567-89ab-4cde-8123-0123456789ab", plan=plan))
+            data = Path(config.data_dir)
+            for reader in plan.readers:
+                child = data / reader
+                child.mkdir(parents=True)
+                key = child / "reader_session_key"
+                key.write_bytes(b"k" * 32)
+                key.chmod(0o600)
+            docker = mock.Mock()
+            docker.inspect_container.return_value = None
+            docker.inspect_image.return_value = None
+            docker.remove_hub_data_credentials.side_effect = InstallError("synthetic interruption before unlink")
+            uninstall = HubUninstaller(docker)
+            with self.assertRaisesRegex(InstallError, "interruption before unlink"):
+                uninstall.uninstall(config, plan)
+            previous = data.with_name("original-volume")
+            data.rename(previous)
+            shutil.copytree(previous, data)
+            docker.inspect_hub_data_credentials.return_value = {reader: True for reader in plan.readers}
+
+            def remove(_image, path, readers):
+                for reader in readers:
+                    (path / reader / "reader_session_key").unlink()
+
+            docker.remove_hub_data_credentials.side_effect = remove
+            completed = uninstall.uninstall(config, plan)
+            docker.inspect_hub_data_credentials.assert_called_once_with(config.image, data, tuple(plan.readers))
+            self.assertEqual(completed.status, "uninstalled")
+            for reader in plan.readers:
+                self.assertFalse((data / reader / "reader_session_key").exists())
+                self.assertTrue(completed.resources[f"session_key_{reader}"]["removed"])
+
+    def test_legacy_hub_uninstall_retry_without_identity_still_reconciles_existing_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = HubInstallConfig.from_mapping(hub_values(Path(directory)), IDENTITY)
+            plan = HubPlan.from_config(config)
+            store = HubStateStore(Path(config.state_dir))
+            state = HubState.new(install_id="81234567-89ab-4cde-8123-0123456789ab", plan=plan)
+            store.save(replace(state, status="uninstalling"))
+            for reader in plan.readers:
+                (Path(config.data_dir) / reader).mkdir(parents=True)
+            docker = mock.Mock()
+            docker.inspect_container.return_value = None
+            docker.inspect_image.return_value = None
+            completed = HubUninstaller(docker).uninstall(config, plan)
+            self.assertEqual(completed.status, "uninstalled")
+            docker.inspect_hub_data_credentials.assert_not_called()
+            docker.remove_hub_data_credentials.assert_called_once()
+
+    def test_hub_reinstall_requires_complete_prior_removal_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = HubInstallConfig.from_mapping(hub_values(Path(directory)), IDENTITY)
+            plan = HubPlan.from_config(config)
+            store = HubStateStore(Path(config.state_dir))
+            docker = mock.Mock()
+            docker.inspect_container.return_value = None
+            installer = HubInstaller(docker)
+            # The dependency probes are covered separately. This test is
+            # specifically about the retained ownership-state boundary.
+            with mock.patch.object(installer, "_verify_readers"):
+                for status in ("uninstalled", "rolled_back"):
+                    initial = HubState.new(install_id="81234567-89ab-4cde-8123-0123456789ab", plan=plan)
+                    resources = copy.deepcopy(initial.resources)
+                    roles = ("hub", "session_key_cwa", "session_key_kavita")
+                    for role in roles:
+                        resources[role]["removed"] = True
+                    completed = replace(initial, status=status, resources=resources)
+                    store.save(completed)
+                    self.assertEqual(installer._preflight(config, allow_existing_data=False), completed)
+                    for role in roles:
+                        with self.subTest(status=status, role=role):
+                            incomplete = copy.deepcopy(resources)
+                            incomplete[role].pop("removed")
+                            store.save(replace(completed, resources=incomplete))
+                            with self.assertRaisesRegex(InstallError, "incomplete removal evidence"):
+                                installer._preflight(config, allow_existing_data=False)
+            docker.build_image.assert_not_called()
+
+    def test_hub_uninstall_removes_keys_from_the_recorded_image_id(self):
+        class Docker:
+            def __init__(self):
+                self.calls = []
+
+            def inspect_container(self, _name):
+                return None
+
+            def inspect_image(self, name):
+                self.calls.append(("inspect_image", name))
+                return None
+
+            def remove_hub_data_credentials(self, image, _path, readers):
+                self.calls.append(("remove", image, tuple(readers)))
+
+        image_id = "sha256:" + "d" * 64
+        for recorded, expected in ((image_id, None), ("--privileged", "image identity is invalid")):
+            with self.subTest(recorded=recorded), tempfile.TemporaryDirectory() as directory:
+                config = HubInstallConfig.from_mapping(hub_values(Path(directory)), IDENTITY)
+                plan = HubPlan.from_config(config)
+                state = HubState.new(
+                    install_id="91234567-89ab-4cde-8123-0123456789ab", plan=plan
+                )
+                state.resources["hub"]["image_id"] = recorded
+                HubStateStore(Path(config.state_dir)).save(state)
+                for reader in plan.readers:
+                    (Path(config.data_dir) / reader).mkdir(parents=True)
+                docker = Docker()
+                if expected:
+                    with self.assertRaisesRegex(InstallError, expected):
+                        HubUninstaller(docker).uninstall(config, plan)
+                    self.assertEqual(docker.calls, [])
+                    continue
+                HubUninstaller(docker).uninstall(config, plan)
+                self.assertEqual(
+                    docker.calls,
+                    [("inspect_image", image_id), ("remove", image_id, ("cwa", "kavita"))],
+                )
+
     def test_hub_uninstall_reconciles_only_exact_committed_install_attempt(self):
         class Docker:
             def inspect_container(self, _name):
+                return None
+
+            def inspect_image(self, _name):
                 return None
 
             def remove_hub_data_credentials(self, _image, _path, _readers):
@@ -1366,6 +2320,8 @@ class HubBtctlTests(unittest.TestCase):
                 plan=plan,
             )
             HubStateStore(Path(config.state_dir)).save(state)
+            for reader in plan.readers:
+                (Path(config.data_dir) / reader).mkdir(parents=True)
             attempt_store = InstallAttemptStore(
                 Path(config.state_dir),
                 additional_allowed_files=frozenset(
@@ -1461,6 +2417,9 @@ class HubBtctlTests(unittest.TestCase):
                         }
                 return None
 
+            def inspect_image(self, _name):
+                return None
+
             def remove_hub_data_credentials(self, _image, _path, _readers):
                 pass
 
@@ -1473,6 +2432,8 @@ class HubBtctlTests(unittest.TestCase):
                 plan=plan,
             )
             HubStateStore(Path(config.state_dir)).save(state)
+            for reader in plan.readers:
+                (Path(config.data_dir) / reader).mkdir(parents=True)
             attempt_store = InstallAttemptStore(
                 Path(config.state_dir),
                 additional_allowed_files=frozenset(
