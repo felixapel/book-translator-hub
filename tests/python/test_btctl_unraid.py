@@ -245,6 +245,9 @@ class FakeDocker:
     def probe_auth(self, container, url):
         self.calls.append(("probe_auth", container, url))
 
+    def probe_reader_auth(self, container, reader, url):
+        self.calls.append(("probe_reader_auth", container, reader, url))
+
     def probe_sqlite(self, container, database_path):
         self.calls.append(("probe_sqlite", container, database_path))
 

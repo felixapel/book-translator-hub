@@ -386,15 +386,16 @@ def _probe_runtime_dependencies(
     proxy = str(plan.resources["proxy"]["name"])
     docker.probe_http(proxy, f"{config.reader_upstream}/")
     if config.reader_type == "kavita":
-        authority = f"{config.reader_upstream}/api/Account"
+        docker.probe_reader_auth(api, "kavita", f"{config.reader_upstream}/api/Account")
     elif config.uses_reader_session:
-        authority = f"{config.reader_upstream}/ajax/emailstat"
+        # CWA answers an unauthenticated session with its HTML login page (200).
+        docker.probe_reader_auth(api, "cwa", f"{config.reader_upstream}/ajax/emailstat")
     else:
-        authority = (
+        docker.probe_auth(
+            api,
             f"{config.authentik_outpost_url}"
-            f"/outpost.goauthentik.io/auth/{config.reverse_proxy}"
+            f"/outpost.goauthentik.io/auth/{config.reverse_proxy}",
         )
-    docker.probe_auth(api, authority)
     docker.probe_sqlite(api, "/app/data/translations.db")
 
 

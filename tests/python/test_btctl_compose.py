@@ -209,9 +209,29 @@ class FakeDocker:
         if self.fail_probe:
             raise InstallError("runtime dependency probe failed")
 
+    # (status, content type) the reader's auth URL returns without a session;
+    # None keeps the probes permissive. Mirrors bt_admin.probe_auth and
+    # bt_admin.probe_reader_auth.
+    reader_auth_response: tuple[int, str] | None = None
+
+    def _auth_accepted(self, cwa_login_page_ok):
+        if self.reader_auth_response is None:
+            return True
+        code, kind = self.reader_auth_response
+        return (
+            code in (401, 403)
+            or 300 <= code < 400
+            or (cwa_login_page_ok and code == 200 and kind == "text/html")
+        )
+
     def probe_auth(self, container, url):
         self.calls.append(("probe_auth", container, url))
-        if self.fail_probe:
+        if self.fail_probe or not self._auth_accepted(False):
+            raise InstallError("runtime authentication probe failed")
+
+    def probe_reader_auth(self, container, reader, url):
+        self.calls.append(("probe_reader_auth", container, reader, url))
+        if self.fail_probe or not self._auth_accepted(reader == "cwa"):
             raise InstallError("runtime authentication probe failed")
 
     def probe_sqlite(self, container, database_path):
@@ -555,8 +575,8 @@ class ComposeInstallTests(unittest.TestCase):
             self.assertLess(call_names.index("build_image"), call_names.index("compose_up"))
             self.assertLess(call_names.index("compose_up"), call_names.index("wait_healthy"))
             self.assertLess(call_names.index("wait_healthy"), call_names.index("probe_http"))
-            self.assertLess(call_names.index("probe_http"), call_names.index("probe_auth"))
-            self.assertLess(call_names.index("probe_auth"), call_names.index("probe_sqlite"))
+            self.assertLess(call_names.index("probe_http"), call_names.index("probe_reader_auth"))
+            self.assertLess(call_names.index("probe_reader_auth"), call_names.index("probe_sqlite"))
             self.assertEqual(state.resources["api"]["id"], "cwa-translate-test-api-id")
             self.assertEqual(state.resources["proxy"]["id"], "cwa-translate-test-proxy-id")
             self.assertEqual(os.stat(root / "state" / "deployment.compose.json").st_mode & 0o777, 0o600)
@@ -627,6 +647,35 @@ class ComposeInstallTests(unittest.TestCase):
             self.assertEqual(docker.down_budget, 270)
             self.assertNotIn(private_name, docker.networks)
             self.assertFalse((root / "state" / "state.json").exists())
+
+    def test_cwa_reader_session_install_accepts_the_unauthenticated_login_page(self):
+        # CWA answers an unauthenticated /ajax/emailstat with its HTML login
+        # page (200); the hub already accepts that through probe_reader_auth.
+        for profile in ("cwa-session", "reader-session"):
+            with (
+                self.subTest(profile=profile),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                config_values = values(root)
+                config_values["BT_AUTH_PROFILE"] = profile
+                config = InstallConfig.from_mapping(config_values, self.identity)
+                plan = DeploymentPlan.from_config(config)
+                docker = FakeDocker()
+                docker.reader_auth_response = (200, "text/html")
+
+                ComposeInstaller(docker).install(config, plan, root)
+
+                self.assertTrue((root / "state" / "state.json").exists())
+                self.assertIn(
+                    (
+                        "probe_reader_auth",
+                        str(plan.resources["api"]["name"]),
+                        "cwa",
+                        f"{config.reader_upstream}/ajax/emailstat",
+                    ),
+                    docker.calls,
+                )
 
     def test_failed_live_dependency_probe_removes_runtime_and_never_writes_state(self):
         with tempfile.TemporaryDirectory() as directory:
