@@ -219,7 +219,11 @@ class ProviderReconfigurer:
                 )
         target_environment = dict(current_environment)
         for key in PROVIDER_ENVIRONMENT:
-            target_environment[key] = desired.get(key, "")
+            # Optional keys (BT_LOCAL_ALLOWED_IPV6) stay absent like install writes them.
+            if key in desired:
+                target_environment[key] = desired[key]
+            else:
+                target_environment.pop(key, None)
         if target_environment == current_environment:
             raise ConfigError("provider configuration is already current")
         return (

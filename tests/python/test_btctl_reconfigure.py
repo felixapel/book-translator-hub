@@ -12,6 +12,7 @@ from unittest import mock
 
 from btctl_core import ConfigError, DeploymentPlan, InstallConfig, ReleaseIdentity, StateStore
 from btctl_engine import EngineJournalStore
+from btctl_lifecycle import DeploymentDoctor
 from btctl_reconfigure import ProviderReconfigurer
 from btctl_unraid import InstallError, UnraidInstaller
 from btctl_unraid import _environment_text, _write_private
@@ -253,6 +254,25 @@ class ProviderReconfigureTests(unittest.TestCase):
                 "api.env.reconfigure-new",
             ):
                 self.assertFalse((Path(config.state_dir) / filename).exists())
+
+    def test_reconfigure_without_ipv6_grant_leaves_doctor_artifacts_current(self):
+        # Optional provider keys absent from the desired environment must stay
+        # absent: install and doctor never write an empty BT_LOCAL_ALLOWED_IPV6.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            docker = ReconfigureDocker()
+            old_values, _old_config, _old_plan, _state = self.installed(root, docker)
+            config, plan = self.new_config(old_values)
+
+            ProviderReconfigurer(docker).reconfigure(config, plan)
+
+            api_env = (Path(config.state_dir) / "api.env").read_text(encoding="utf-8")
+            self.assertNotIn("BT_LOCAL_ALLOWED_IPV6", api_env)
+            report = DeploymentDoctor(docker).run(config, plan)
+            artifacts = next(
+                check for check in report.checks if check["name"] == "artifacts"
+            )
+            self.assertEqual(artifacts["status"], "ok", report.to_dict())
 
     def test_credential_only_rotation_uses_private_state_not_public_fingerprint(self):
         with tempfile.TemporaryDirectory() as directory:
