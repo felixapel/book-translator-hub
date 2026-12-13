@@ -174,9 +174,12 @@ split_env kavita "$KAVITA_INSTALL" "$KAVITA_PORT" "$KAVITA_CONTAINER:5000" "$KAV
 api() {
     local reader="$1" port="$2" action="$3"; shift 3
     local mode=bearer
+    local -a cookie=()
     [ "$reader" != cwa ] || mode=cwa-reader-session
+    # The split CWA install issues the default bt-session; the hub issues bt-cwa-session.
+    [ "$reader" != cwa ] || [ "$port" != "$CWA_PORT" ] || cookie=(--session-cookie bt-session)
     local -a connection=(--base "http://127.0.0.1:$port" --origin "http://127.0.0.1:$port" --cookie-file "$WORK_DIR/$reader.cookie")
-    tools login "${connection[@]}" --mode "$mode"
+    tools login "${connection[@]}" --mode "$mode" "${cookie[@]}"
     tools "$action" "${connection[@]}" "$@"
 }
 for reader in cwa kavita; do

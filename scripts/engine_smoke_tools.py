@@ -361,7 +361,8 @@ class Client:
         )
         return received, payload
 
-    def login(self, mode: str, token: str = KAVITA_FIXTURE_TOKEN) -> None:
+    def login(self, mode: str, token: str = KAVITA_FIXTURE_TOKEN,
+              session_cookie: str = "bt-cwa-session") -> None:
         if mode == "bearer":
             headers, _ = self.call(
                 "POST", f"{self.base}{self.prefix}/session",
@@ -383,7 +384,8 @@ class Client:
             raise SmokeFailure(f"unknown login mode {mode!r}")
         expected = None
         if mode == "cwa-reader-session":
-            expected = ("__Host-" if self.origin.startswith("https://") else "") + "bt-cwa-session"
+            # The hub namespaces the cookie per reader; a split install keeps bt-session.
+            expected = ("__Host-" if self.origin.startswith("https://") else "") + session_cookie
         pair = self._login_cookie(headers, expected)
         with open(self.cookie_file, "w", encoding="utf-8") as handle:
             handle.write(pair + "\n")
@@ -542,6 +544,7 @@ def _parser() -> argparse.ArgumentParser:
 
     login = client_command("login")
     login.add_argument("--mode", choices=("bearer", "cwa", "cwa-reader-session"), required=True)
+    login.add_argument("--session-cookie", default="bt-cwa-session")
     write = client_command("write")
     write.add_argument("tag")
     verify = client_command("verify")
@@ -591,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "login":
-            _client(args).login(args.mode)
+            _client(args).login(args.mode, session_cookie=args.session_cookie)
         elif args.command == "write":
             _client(args).write(args.tag)
         elif args.command == "verify":

@@ -569,6 +569,35 @@ class CwaLoginTests(unittest.TestCase):
                              'session=synthetic-fixture-cookie')
             self.assertEqual(client._cookie(), 'bt-cwa-session=synthetic-plugin-cookie')
 
+    def test_split_reader_session_login_accepts_the_split_cookie_name(self):
+        """A split CWA install issues the default bt-session, not the hub's bt-cwa-session."""
+        from email.message import Message
+
+        upstream, issued = Message(), Message()
+        upstream.add_header('Set-Cookie', 'session=synthetic-fixture-cookie; Path=/')
+        issued.add_header('Set-Cookie', 'bt-session=synthetic-split-cookie; Path=/')
+        with tempfile.TemporaryDirectory() as directory:
+            client = tools.Client('http://app.test', 'http://app.test', 'ua',
+                                  os.path.join(directory, 'cookie'))
+            with mock.patch.object(client, 'call', side_effect=[(upstream, b''), (issued, b'')]):
+                client.login('cwa-reader-session', session_cookie='bt-session')
+            self.assertEqual(client._cookie(), 'bt-session=synthetic-split-cookie')
+
+    def test_topology_split_cwa_login_expects_the_split_cookie(self):
+        source = (ROOT / "scripts/topology-migration-smoke.sh").read_text()
+        start = source.index('api() {')
+        function = source[start:source.index('\n}\n', start) + 3]
+        result = subprocess.run(
+            ['bash', '-c', 'set -euo pipefail\nWORK_DIR=/tmp/fixture\nCWA_PORT=1111\n'
+             'tools() { printf "%s\\n" "$*"; }\n' + function +
+             'api cwa 1111 write t\napi cwa 3333 write t\napi kavita 2222 write t\n'],
+            capture_output=True, text=True, check=True)
+        logins = [line for line in result.stdout.splitlines() if line.startswith('login ')]
+        self.assertEqual(len(logins), 3)
+        self.assertIn('--mode cwa-reader-session --session-cookie bt-session', logins[0])
+        self.assertNotIn('--session-cookie', logins[1])
+        self.assertNotIn('--session-cookie', logins[2])
+
     def test_reader_session_login_requires_issued_cookie(self):
         from email.message import Message
 
