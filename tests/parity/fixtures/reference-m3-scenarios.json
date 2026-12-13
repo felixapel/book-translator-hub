@@ -5394,7 +5394,7 @@
        "path": "/translate"
       },
       {
-       "after": 0.2,
+       "after_provider": 1,
        "json": {
         "source_lang": "English",
         "target_lang": "Spanish",
@@ -7629,7 +7629,7 @@
        "path": "/translate"
       },
       {
-       "after": 0.2,
+       "after_provider": 1,
        "method": "GET",
        "path": "/health/deep"
       }

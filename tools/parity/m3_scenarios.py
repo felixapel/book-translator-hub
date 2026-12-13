@@ -61,17 +61,25 @@ class Script:
         self.rules = [{'when': rule.get('when', {}), 'responses': list(rule['responses']), 'used': 0}
                       for rule in rules]
         self.lock = threading.Lock()
+        self.arrived = threading.Condition(self.lock)
         self.requests = []
 
     def choose(self, request):
         with self.lock:
             self.requests.append(request['record'])
+            self.arrived.notify_all()
             for rule in self.rules:
                 if _matches(rule['when'], request):
                     index = min(rule['used'], len(rule['responses']) - 1)
                     rule['used'] += 1
                     return rule['responses'][index]
         return {'reply': 'echo'}
+
+    def wait_for(self, count, timeout=30):
+        """Block until ``count`` requests arrived since the last drain."""
+        with self.lock:
+            if not self.arrived.wait_for(lambda: len(self.requests) >= count, timeout):
+                raise AssertionError(f'provider saw {len(self.requests)} of {count} requests in {timeout}s')
 
     def drain(self):
         with self.lock:
@@ -354,8 +362,10 @@ def run_scenario(scenario, engine):
                     results = [None] * len(step['calls'])
 
                     def worker(index, item):
-                        if item.get('after'):
-                            time.sleep(item['after'])
+                        # Start only once the provider holds the earlier
+                        # calls, so the gate is occupied regardless of load.
+                        if item.get('after_provider'):
+                            provider.script.wait_for(item['after_provider'])
                         results[index] = call(item)
                     threads = [threading.Thread(target=worker, args=(i, item)) for i, item in enumerate(step['calls'])]
                     for thread in threads:
@@ -534,7 +544,7 @@ def _scenarios():
             {'when': {'contains': 'slow'}, 'responses': [{'delay': 0.8}]},
             {'when': {'contains': 'stuck'}, 'responses': [{'delay': 2.0}]},
         ], 'steps': [
-            {'op': 'parallel', 'calls': [T('slow first'), {**T('queued second'), 'after': 0.2}]},
+            {'op': 'parallel', 'calls': [T('slow first'), {**T('queued second'), 'after_provider': 1}]},
             T('stuck forever'), S('stuck stream'), {'op': 'sleep', 'seconds': 1.0}, {'op': 'metrics'}]},
         {'name': 'deep-health-degraded-and-cached', 'settings': fallback, 'rules': [
             {'when': {'model': 'synthetic-fallback'}, 'responses': [unavailable]},
@@ -602,7 +612,7 @@ def _scenarios():
             # 1.5 s keeps the latency far from the 1000/2500 ms bucket edges.
             {'when': {'contains': 'slow'}, 'responses': [{'delay': 1.5}]},
         ], 'steps': [
-            {'op': 'parallel', 'calls': [T('slow first'), {'method': 'GET', 'path': '/health/deep', 'after': 0.2}]},
+            {'op': 'parallel', 'calls': [T('slow first'), {'method': 'GET', 'path': '/health/deep', 'after_provider': 1}]},
             {'op': 'metrics'}]},
     ]
 

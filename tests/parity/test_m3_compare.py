@@ -1,8 +1,15 @@
 """M3 corpus consistency and comparison tolerance."""
 import json
+import threading
 import unittest
 
-from tools.parity.m3_scenarios import FIXTURE, LATENCY_BUCKETS, _compare, _scenarios
+from tools.parity.m3_scenarios import (
+    FIXTURE,
+    LATENCY_BUCKETS,
+    Script,
+    _compare,
+    _scenarios,
+)
 
 
 def metrics(**buckets):
@@ -159,6 +166,29 @@ class LatencyBucketComparison(unittest.TestCase):
             _compare('s', [metrics(up_to_250=1)], [metrics(up_to_250=1), {'status': 200}])
         with self.assertRaisesRegex(AssertionError, 'observation count'):
             _compare('s', [metrics(up_to_250=1), {'status': 200}], [metrics(up_to_250=1)])
+
+
+class ProviderArrivalTests(unittest.TestCase):
+    """Parallel calls wait for provider arrivals, not for a fixed head start."""
+
+    def test_wait_returns_once_the_earlier_call_reached_the_provider(self):
+        script = Script([])
+        threading.Timer(0.05, script.choose, args=({'record': {'user': 'slow first'}},)).start()
+        script.wait_for(1, timeout=5)
+        self.assertEqual(script.drain(), [{'user': 'slow first'}])
+
+    def test_wait_counts_only_requests_since_the_last_drain(self):
+        script = Script([])
+        script.choose({'record': {'user': 'earlier step'}})
+        script.drain()
+        with self.assertRaisesRegex(AssertionError, 'provider saw 0 of 1 requests'):
+            script.wait_for(1, timeout=0.05)
+
+    def test_parallel_steps_never_rely_on_a_fixed_head_start(self):
+        for scenario in _scenarios():
+            for step in scenario['steps']:
+                for call in step.get('calls', []):
+                    self.assertNotIn('after', call, scenario['name'])
 
 
 if __name__ == '__main__':
