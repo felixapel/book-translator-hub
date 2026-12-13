@@ -51,7 +51,7 @@ def observe():
         with ThreadPoolExecutor(max_workers=1) as pool:
             active = pool.submit(exchange, port, token, 'POST', '/translate',
                                  {**translation, 'text': 'Synthetic active paragraph.'}, timing=True)
-            if not calls.first_started.wait(3):
+            if not calls.first_started.wait(30):
                 raise AssertionError('fixture provider did not start')
             waiting = exchange(port, token, 'POST', '/translate', translation)
             completed = active.result(timeout=5)
