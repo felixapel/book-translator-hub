@@ -7,9 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-13
+
+v3 makes the Python-free Rust runtime the engine for fresh managed installs. Existing v2 installs keep running Python until they convert explicitly with the journaled `switch-engine`, or move by uninstall and reinstall from a v3 checkout. The v2.5 line remains the maintenance line under [ADR-026](docs/decisions/ADR-026-rust-release-and-maintenance-policy.md).
+
+### Added
+
+- Rust runtime (ADR-022 to ADR-025): a Python-free runtime image (`Dockerfile.rust`) with the translation API, storage, EPUB export, reader authentication and sessions, the proxy configuration renderer and the `bth-hub` supervisor. Reference parity is checked against the frozen v2.5.3 Python release, plus a paired Python-vs-Rust differential and cross-engine storage round trips.
+- Versioned `bt-admin` image ABI, so the operator runs doctor, provider probes and reader-key removal inside either engine's image.
+- `btctl switch-engine` and `rollback-engine`: journaled, snapshot-backed conversion of a v2 install to Rust and back, with recovery from a failed switch. Converting from v2 still requires `--accept-candidate-engine`.
+- Stable engine selection by release identity (ADR-026 step 4): a fresh install from a v3 checkout builds and runs the Rust image. An existing install resolves its engine from its journal and recorded image, never from the environment.
+- Release safeguards (ADR-026 steps 2–3): a fail-closed tag-family preflight, the v2.5 maintenance policy file (shipped `inactive`), and v3 tag gates that require the Rust parity, candidate, audit, image-inventory, role, browser and engine-switch qualification.
+- Reader: choose a missing source language from the toolbar; partial EPUB export lists chapter counts and asks for confirmation; distinct glossary error and retry states with drafts kept per book; readable themes, zoomed controls and keyboard focus in both readers.
+
 ### Changed
 
 - Translation cache entries are bound to the exact producing provider and model. Entries cached by v2.5.3 stay on disk but are not served by v3, so the first request for previously cached text after upgrading (or after switching back to v2.5.3) needs a new provider call.
+- Local provider destinations are pinned to their validated addresses. A transition to a cloud provider requires renewed consent.
+- Feedback identifiers are stored as scoped digests in both engines. Existing records migrate transactionally.
+- Shared statistics and metrics require operator proof. Unknown routes are redacted from logs.
+- Engine switches and installs build and verify the exact image before stopping the running runtime, then activate that image by ID.
+- Gunicorn 27 for the Python maintenance runtime. Graceful shutdown uses nested budgets with a bounded forced fallback.
+- The reader shares one visibility pass across each completed batch instead of rescanning the chapter.
+
+### Security
+
+- Mirror publication is bound to a signed Gitea identity and protected refs and re-verified after environment approval. Only the exact validated OCI image and its attestations are promoted.
+- CI scans the full history for secrets, excludes generated credentials and SQLite state from images and the repository, and runs Docker smokes on disposable runners with cleanup on every gate.
 
 ### Fixed
 
@@ -20,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lifecycle: restore schema-1 CWA doctor compatibility with the frozen inline-Compose browser-auth configuration.
 - Hub topology rollback: resume interrupted finalization without repeating completed removal, and reject journals belonging to a different installation.
 - `btctl_auth.py`: Traefik and Caddy Authentik edge fragments now strip client-supplied `Forwarded` headers; existing deployments must refresh rendered edge artifacts before `btctl doctor`.
+- Installer: interrupted installation commits are reconciled from state, journal and live deployment instead of rolled back. `reconfigure` no longer writes unset optional provider keys, which left `btctl doctor` reporting drift. Split CWA installs accept CWA's unauthenticated login page in the runtime auth probe.
+- Cache: cached results are still delivered while hit accounting recovers from write failures. Future SQLite schema versions are refused before any WAL or migration change.
+- Rust and Python runtimes bound streaming delivery and provider reads by absolute request deadlines.
+- API: locality and rating types are validated against shared HTTP vectors, so malformed input returns a client error in both engines.
 
 ## [2.5.3] - 2026-12-06
 
