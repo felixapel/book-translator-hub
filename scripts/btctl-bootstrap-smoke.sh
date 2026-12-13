@@ -18,7 +18,7 @@ CWA_NETWORK="${SMOKE_PREFIX}-cwa-net"
 CWA_CONTAINER="${SMOKE_PREFIX}-cwa"
 CWA_IMAGE="${SMOKE_PREFIX}-cwa-fixture:4.0.6"
 INSTALL_NAME="${SMOKE_PREFIX}-managed"
-PRODUCTION_IMAGE="local/cwa-translate:${VERSION}-${REVISION:0:12}"
+PRODUCTION_IMAGE="local/cwa-translate:${VERSION}-${REVISION:0:12}-rust"
 TEMPLATE_ROOT=/boot/config/plugins/dockerMan/templates-user
 HOST_LOCK_DIRECTORY=/run/cwa-translate-btctl-locks
 TEMPORARY="$(mktemp -d "${TMPDIR:-/tmp}/btctl-bootstrap-smoke.XXXXXX")"
@@ -319,7 +319,8 @@ from pathlib import Path
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 revision = sys.argv[2]
 assert payload["revision"] == revision, payload
-assert payload["image"].endswith(revision[:12]), payload
+# The containerized dispatcher carries the v3 engine policy: Rust.
+assert payload["image"].endswith(revision[:12] + "-rust"), payload
 assert payload["install_profile"] == "unraid", payload
 PY
 
