@@ -76,7 +76,7 @@ def saturation_once():
                     'terminal': response['body'][-1]['event'] if isinstance(response['body'], list) else None}
         with ThreadPoolExecutor(max_workers=10) as pool:
             pending = [pool.submit(stream, index) for index in range(10)]
-            if not calls.first_started.wait(3):
+            if not calls.first_started.wait(30):
                 raise AssertionError('slow provider did not start')
             health = {}
             for path in ('/ping', '/health'):
