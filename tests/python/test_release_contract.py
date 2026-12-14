@@ -1002,17 +1002,18 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("path: trusted\n          fetch-depth: 0", workflow)
         self.assertIn("'+HEAD:refs/remotes/origin/main'", workflow)
         self.assertNotIn("git -C candidate fetch --no-tags origin", workflow)
-        for job in (
-            "backend",
-            "frontend",
-            "reference-parity",
-            "rust-candidate",
-            "rust-audit",
-            "docker-smoke",
+        for job, needs in (
+            ("backend", "preflight"),
+            ("frontend", "preflight"),
+            ("reference-parity", "preflight"),
+            # Rust builds wait for the timing-sensitive parity run.
+            ("rust-candidate", "[preflight, reference-parity]"),
+            ("rust-audit", "[preflight, reference-parity]"),
+            ("docker-smoke", "preflight"),
         ):
             self.assertRegex(
                 workflow,
-                rf"(?m)^  {re.escape(job)}:\n    needs: preflight$",
+                rf"(?m)^  {re.escape(job)}:\n    needs: {re.escape(needs)}$",
             )
 
     def test_gitea_release_avoids_unsupported_workflow_features(self):

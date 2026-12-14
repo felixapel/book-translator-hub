@@ -46,14 +46,15 @@ def _job_block(source: str, name: str) -> str:
 
 
 def _normalized_job_block(block: str) -> str:
-    # The release workflow differs from CI only by `needs: preflight`, the
-    # absence of a job timeout, and surrounding prose comments; drop those
-    # lines before comparing the executable gate lines.
+    # The release workflow differs from CI only by its `needs` (the trusted
+    # preflight), the absence of a job timeout, and surrounding prose
+    # comments; drop those lines before comparing the executable gate lines.
+    # Job ordering is asserted separately.
     lines = [
         line for line in block.splitlines()
         if line.strip()
         and not line.strip().startswith('#')
-        and not re.match(r'\s*(?:needs: preflight|timeout-minutes:\s*\d+)\s*$', line)
+        and not re.match(r'\s*(?:needs: .+|timeout-minutes:\s*\d+)\s*$', line)
     ]
     return "\n".join(lines)
 
@@ -226,13 +227,27 @@ class CIContractTests(unittest.TestCase):
                 block = _job_block(release_source, name)
                 positions = [block.index(token) for token in tokens]
                 self.assertEqual(positions, sorted(positions))
-                self.assertRegex(block, r'(?m)^\s*needs: preflight\s*$')
+                self.assertRegex(block, r'(?m)^\s*needs: (?:preflight|\[preflight, reference-parity\])\s*$')
                 self.assertNotIn('continue-on-error', block)
                 self.assertNotRegex(block, CONDITIONAL_KEY_RE)
                 self.assertEqual(
                     _normalized_job_block(block),
                     _normalized_job_block(blocks[0]),
                 )
+
+    def test_rust_jobs_wait_for_reference_parity(self):
+        # Rust builds starve the shared runner; the timing-sensitive parity
+        # run must never share it with them, in CI or at tag time.
+        expected = {GITHUB_CI: 'reference-parity', GITEA_CI: 'reference-parity',
+                    RELEASE: '[preflight, reference-parity]'}
+        for workflow, needs in expected.items():
+            source = workflow.read_text()
+            for job in ('rust-candidate', 'rust-audit'):
+                with self.subTest(workflow=workflow, job=job):
+                    self.assertRegex(_job_block(source, job),
+                                     rf'(?m)^    needs: {re.escape(needs)}$')
+            with self.subTest(workflow=workflow, job='reference-parity'):
+                self.assertNotIn('rust-', _job_block(source, 'reference-parity').split('steps:')[0])
 
     def test_candidate_smoke_stages_referenced_fixture_files(self):
         import ast

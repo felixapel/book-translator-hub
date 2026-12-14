@@ -96,7 +96,10 @@ jobs:
         run: sh scripts/ci-reference-parity.sh
 
   # Candidate-only source gate; does not build or publish a runtime image.
+  # Rust jobs wait for reference-parity: their builds starve the shared
+  # runner and the parity scenarios are timing-sensitive.
   rust-candidate:
+    needs: reference-parity
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -137,6 +140,7 @@ jobs:
   # pip-audit and npm audit gates. The auditor is built from its own lockfile
   # at a pinned version; it never touches the runtime image.
   rust-audit:
+    needs: reference-parity
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
