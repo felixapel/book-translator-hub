@@ -2576,7 +2576,7 @@
     "BT_ALLOWED_ORIGINS": "https://reader.example.test",
     "BT_API_TOKEN": "synthetic-m4-token",
     "BT_AUTH_MODE": "cwa_session",
-    "BT_CWA_AUTH_CACHE_TTL_SECONDS": "0.8",
+    "BT_CWA_AUTH_CACHE_TTL_SECONDS": "3",
     "BT_CWA_AUTH_COOKIE_NAMES": "session,remember_token,sid",
     "BT_CWA_AUTH_MAX_RESPONSE_BYTES": "64",
     "BT_CWA_AUTH_TIMEOUT_SECONDS": "0.6",
@@ -2754,7 +2754,7 @@
     },
     {
      "op": "sleep",
-     "seconds": 1.0
+     "seconds": 3.5
     },
     {
      "headers": [

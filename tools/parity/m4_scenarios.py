@@ -471,7 +471,7 @@ def _scenarios():
               'json': {'text': 'Hello', 'source_lang': 'English', 'target_lang': 'Spanish'}},
              {'op': 'glossary'}, {'op': 'outcomes'}]},
         {'name': 'cwa-session-authority-failures-and-cache',
-         'settings': {**cwa_settings, 'BT_CWA_AUTH_TIMEOUT_SECONDS': '0.6', 'BT_CWA_AUTH_CACHE_TTL_SECONDS': '0.8',
+         'settings': {**cwa_settings, 'BT_CWA_AUTH_TIMEOUT_SECONDS': '0.6', 'BT_CWA_AUTH_CACHE_TTL_SECONDS': '3',
                       'BT_CWA_AUTH_MAX_RESPONSE_BYTES': '64', 'BT_CWA_AUTH_COOKIE_NAMES': 'session,remember_token,sid'},
          'operator': T + cwa_op,
          'rules': [
@@ -491,7 +491,7 @@ def _scenarios():
              *(G([['Cookie', f'sid={name}'], ua]) for name in
                ('c500', 'c302', 'c404', 'chtml', 'cobj', 'cbad', 'cbig', 'clen', 'cslow', 'cdrip')),
              G([['Cookie', f'session={session}'], ua]), G([['Cookie', f'session={session}'], ua]),
-             {'op': 'sleep', 'seconds': 1.0}, G([['Cookie', f'session={session}'], ua]),
+             {'op': 'sleep', 'seconds': 3.5}, G([['Cookie', f'session={session}'], ua]),
              {'op': 'parallel', 'calls': [G([['Cookie', 'sid=cflight'], ua], after=0.05 * i) for i in range(3)]},
              {'op': 'outcomes'}]},
         {'name': 'cwa-session-proxy-binding',
