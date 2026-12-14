@@ -305,6 +305,57 @@ def journal_records_v2_origin_for_install(backup_dir, install_id: str) -> bool:
     return False
 
 
+def engine_journal_may_record_install(backup_dir, install_id: str) -> bool:
+    """True when any engine journal under ``backup_dir`` may record this install.
+
+    A fresh v3 install has never been switched, so no journal records it.
+    An unreadable journal could be that install's switch record and fails
+    closed.
+    """
+    root = Path(backup_dir) / "engine-switch"
+    if root.is_symlink():
+        return True
+    if not root.exists():
+        return False
+    try:
+        entries = sorted(root.iterdir(), key=lambda entry: entry.name)
+    except OSError:
+        return True
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            return True
+        store = EngineJournalStore(backup_dir, entry.name)
+        if not store.exists():
+            # An empty journal directory may be an interrupted first save.
+            return True
+        try:
+            journal = store.load()
+        except (ConfigError, OSError):
+            return True
+        if journal["install_id"] == install_id:
+            return True
+    return False
+
+
+def fresh_v3_migration_source(config, state) -> bool:
+    """True for a topology-migration source installed fresh from a v3 checkout.
+
+    The checkout and the recorded source are both major 3, the recorded
+    image is the Rust tag built for the recorded version and revision, and
+    no engine journal under the hub backup directory may record the source:
+    an ADR-025 conversion must still return to Python with rollback-engine.
+    """
+    expected_image = (
+        f"local/{state.reader_type}-translate:{state.version}-{state.revision[:12]}-rust"
+    )
+    return (
+        config.identity.major_version == 3
+        and _recorded_major(state.version) == 3
+        and state.image == expected_image
+        and not engine_journal_may_record_install(config.backup_dir, state.install_id)
+    )
+
+
 def archive_stale_engine_journal(config, current_install_id: str) -> Path | None:
     """Move another install's journal aside at reinstall commit time.
 

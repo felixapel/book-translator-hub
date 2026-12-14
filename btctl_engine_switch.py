@@ -308,6 +308,13 @@ def _write_private_bytes(path: Path, data: bytes) -> None:
         raise
 
 
+_LIVE_STATUSES = frozenset({"running", "restarting"})
+
+
+def _container_status(container) -> object:
+    return (container or {}).get("State", {}).get("Status")
+
+
 def _activation_document(path: Path, attempt_dir: Path, tag: str, image_id: str) -> Path:
     """Keep operator artifacts tag-based, but activate the inspected immutable image."""
     payload = json.loads(_read_private_bytes(path))
@@ -362,6 +369,12 @@ class _SplitRuntime(_Runtime):
 
     def roles(self, plan) -> list[tuple[str, str]]:
         return [(role, str(plan.resources[role]["name"])) for role in ("proxy", "api")]
+
+    def stopped_roles(self, config, plan) -> list[str]:
+        return [
+            role for role, name in self.roles(plan)
+            if _container_status(self.docker.inspect_container(name)) not in _LIVE_STATUSES
+        ]
 
     def running_image_id(self, config, plan, state) -> str:
         images = set()
@@ -525,6 +538,10 @@ class _HubRuntime(_Runtime):
 
     def artifact_paths(self, config, plan) -> dict[str, Path]:
         return {name: Path(config.state_dir) / name for name in self.artifacts}
+
+    def stopped_roles(self, config, plan) -> list[str]:
+        container = self.docker.inspect_container(config.install_name)
+        return [] if _container_status(container) in _LIVE_STATUSES else ["hub"]
 
     def running_image_id(self, config, plan, state) -> str:
         container = self.docker.inspect_container(config.install_name)
@@ -1031,6 +1048,16 @@ class EngineSwitch:
                 raise InstallError("deployment state changed after the engine switch")
             if runtime.running_image_id(config, target_plan, state) != target["image_id"]:
                 raise InstallError("the running image is not the recorded switch target")
+            # Every runtime restarts unless stopped, so a stopped target was
+            # stopped on purpose; topology migration leaves its sources that way.
+            # Restoring the prior next to a hub would fork the reader data.
+            stopped = runtime.stopped_roles(config, target_plan)
+            if stopped:
+                raise InstallError(
+                    f"the switched runtime is stopped ({', '.join(stopped)}); if its data was "
+                    "migrated into a hub, roll back the topology first, otherwise start it "
+                    "and retry"
+                )
         revisions = {prior["revision"], target["revision"]}
         runtime.verify_owned(config, prior_plan, install_id, revisions)
         if status == "switching" and journal.get("phase") in {"prepared", "stopped", "snapshotted"}:

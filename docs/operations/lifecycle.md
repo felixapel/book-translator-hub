@@ -176,9 +176,14 @@ cannot be relabeled or provider-reconfigured in place.
 Changing reader type is a separate install/uninstall operation, not an in-place
 upgrade.
 During an opt-in engine switch, complete `rollback-engine` before legacy
-upgrade/rollback or topology migration/rollback. Managed Rust split sources
-must return to their original Python runtime before a topology migration;
-the ordinary topology workflow does not perform an engine ownership handoff.
+upgrade/rollback or topology migration/rollback. Split sources converted
+with `switch-engine` must return to their original Python runtime before a
+topology migration; the ordinary topology workflow does not perform an
+engine ownership handoff. Fresh v3 Rust split installs migrate directly into
+a v3 hub. `rollback-engine` refuses a switched runtime whose containers are
+stopped. Every managed runtime restarts unless stopped, so a stopped target
+was stopped on purpose, for example by a topology migration. Start it and
+retry only if its data was not migrated into a hub.
 
 A fresh v3 Rust install moves forward only by the uninstall-plus-reinstall
 sequence above: `uninstall` from the recording checkout (data and backups

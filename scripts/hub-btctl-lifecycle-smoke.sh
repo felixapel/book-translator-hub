@@ -27,7 +27,7 @@ CWA_IMAGE="${SMOKE_PREFIX}-cwa-fixture:4.0.6"
 KAVITA_IMAGE="${SMOKE_PREFIX}-kavita-fixture:0.9.0.2"
 VERSION="$(tr -d '\r\n' <"$ROOT_DIR/VERSION")"
 REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-MANAGED_IMAGE="local/book-translator-hub:${VERSION}-${REVISION:0:12}"
+MANAGED_IMAGE="local/book-translator-hub:${VERSION}-${REVISION:0:12}-rust"
 managed_image_preexisting=0
 
 # Hub image tags are commit-scoped rather than run-scoped. Serialize this

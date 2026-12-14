@@ -316,7 +316,7 @@
         return Array.from(new Set(keys.concat(Array.from(memoryOnlyStorageKeys))));
     }
     // ── Version & Telemetry ──────────────────────────────────────────
-    const BT_UI_VERSION = '2.5.3';
+    const BT_UI_VERSION = '3.0.0';
     console.log(`[BookTranslator] loaded version ${BT_UI_VERSION}`);
     const cfg = (typeof window !== 'undefined' && window.BOOK_TRANSLATOR) || {};
     function boundedInteger(value, minimum, maximum, fallback) {
