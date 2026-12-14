@@ -135,8 +135,8 @@ digest-rollback rehearsals. In CI and at tag time, `rust-candidate` and
 `rust-audit` start only after `reference-parity`: Rust builds starve the
 shared runner, and the parity scenarios are timing-sensitive. While the
 maintenance policy is `inactive`, a `v2.5.*` tag cut from `main` runs that
-same full matrix; the Rust gates
-assert engine `rust` and version equal to the tag, never a major version.
+same full matrix; the Rust gates assert engine `rust` and version equal to
+the tag, never a major version.
 Only an active maintenance-line tag runs the pinned Python-only workflow
 from its origin tree. The frozen v2.5.3 rehearsal baseline is retained
 until a separate reviewed baseline decision.

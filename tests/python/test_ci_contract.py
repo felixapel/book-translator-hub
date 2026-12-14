@@ -221,8 +221,9 @@ class CIContractTests(unittest.TestCase):
                     blocks.append(block)
             self.assertEqual(blocks[0], blocks[1])
             # The tag workflow must pin the same gates (digests, checkout
-            # hardening, ordered commands); only `needs: preflight` and the
-            # missing job timeout may differ from CI.
+            # hardening, ordered commands); only `needs` (the trusted preflight,
+            # plus reference-parity for the Rust jobs, pinned exactly in
+            # test_release_contract) and the missing job timeout may differ.
             with self.subTest(workflow=RELEASE, job=name):
                 block = _job_block(release_source, name)
                 positions = [block.index(token) for token in tokens]
@@ -246,8 +247,13 @@ class CIContractTests(unittest.TestCase):
                 with self.subTest(workflow=workflow, job=job):
                     self.assertRegex(_job_block(source, job),
                                      rf'(?m)^    needs: {re.escape(needs)}$')
-            with self.subTest(workflow=workflow, job='reference-parity'):
-                self.assertNotIn('rust-', _job_block(source, 'reference-parity').split('steps:')[0])
+            if workflow is RELEASE:
+                continue
+            # The equivalence check ignores `needs`, so pin that no other CI
+            # job gained an ordering dependency.
+            for job in ('backend', 'frontend', 'reference-parity', 'secret-scan'):
+                with self.subTest(workflow=workflow, job=job):
+                    self.assertNotRegex(_job_block(source, job), r'(?m)^    needs:')
 
     def test_candidate_smoke_stages_referenced_fixture_files(self):
         import ast
