@@ -7,8 +7,10 @@ published `v*` tag.
 
 ## Persistent prerequisites
 
-- Gitea `main` rejects direct and force pushes and requires backend, frontend
-  and Docker smoke contexts.
+- Gitea `main` rejects direct and force pushes and requires the six
+  [ADR-026](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
+  contexts: `backend`, `frontend`, `reference-parity`, `rust-candidate`,
+  `rust-audit` and `docker-smoke`.
 - `v*` tags are protected and restricted to the release operator.
 - Gitea automatically deletes merged branches.
 - The trusted Docker runner is online; Actions are not manually rerun to hide a
@@ -118,8 +120,10 @@ evidence is recorded separately below; publishing a prerelease or v3 stable
 still requires the accepted release and maintenance policy in
 [ADR-022](../decisions/ADR-022-incremental-rust-runtime.md).
 The separate [accepted release and maintenance policy](../decisions/ADR-026-rust-release-and-maintenance-policy.md)
-specifies the required cutover and tag-gate changes, which are not yet
-implemented.
+specifies the required cutover and tag-gate changes. Steps 2–4 (trusted
+preflight, v3 tag gates and stable engine selection) and the step-5 `3.0.0`
+version change are on `main`, and its six required contexts are set. The
+step-5 physical acceptance and the tag remain owner-run.
 
 The tag-triggered release workflow runs the full gate matrix on every tag
 cut from protected `main` (ADR-026 step 3): the Python `backend`, `frontend`
