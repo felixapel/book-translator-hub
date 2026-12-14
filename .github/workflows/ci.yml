@@ -96,7 +96,10 @@ jobs:
         run: sh scripts/ci-reference-parity.sh
 
   # Candidate-only source gate; does not build or publish a runtime image.
+  # Rust jobs and docker-smoke wait for reference-parity: their builds
+  # starve the shared Unraid host and the parity scenarios are timing-sensitive.
   rust-candidate:
+    needs: reference-parity
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -137,6 +140,7 @@ jobs:
   # pip-audit and npm audit gates. The auditor is built from its own lockfile
   # at a pinned version; it never touches the runtime image.
   rust-audit:
+    needs: reference-parity
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
@@ -184,6 +188,7 @@ jobs:
   # GitHub-hosted ubuntu-latest includes an isolated Docker daemon. Keep public
   # pull requests off homelab runners; Gitea binds this same gate separately.
   docker-smoke:
+    needs: reference-parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1

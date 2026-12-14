@@ -699,7 +699,7 @@ def binary_runner(binary):
         completed = subprocess.run(
             [binary, *args[1:]], env={k.encode('utf-8', 'surrogateescape'): v.encode('utf-8', 'surrogateescape')
                                       for k, v in env.items()},
-            capture_output=True, timeout=30, check=False)
+            capture_output=True, timeout=120, check=False)
         crash = 'crash' if completed.returncode == 1 else None
         return completed.returncode, completed.stderr.decode('utf-8'), crash
     return run

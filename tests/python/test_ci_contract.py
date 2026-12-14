@@ -46,14 +46,15 @@ def _job_block(source: str, name: str) -> str:
 
 
 def _normalized_job_block(block: str) -> str:
-    # The release workflow differs from CI only by `needs: preflight`, the
-    # absence of a job timeout, and surrounding prose comments; drop those
-    # lines before comparing the executable gate lines.
+    # The release workflow differs from CI only by its `needs` (the trusted
+    # preflight), the absence of a job timeout, and surrounding prose
+    # comments; drop those lines before comparing the executable gate lines.
+    # Job ordering is asserted separately.
     lines = [
         line for line in block.splitlines()
         if line.strip()
         and not line.strip().startswith('#')
-        and not re.match(r'\s*(?:needs: preflight|timeout-minutes:\s*\d+)\s*$', line)
+        and not re.match(r'\s*(?:needs: .+|timeout-minutes:\s*\d+)\s*$', line)
     ]
     return "\n".join(lines)
 
@@ -179,7 +180,7 @@ class CIContractTests(unittest.TestCase):
             self.assertNotIn("skipping docker-smoke", workflow)
             self.assertRegex(
                 workflow,
-                rf"(?m)^  docker-smoke:\n    runs-on: {runner}$",
+                rf"(?m)^  docker-smoke:\n    needs: reference-parity\n    runs-on: {runner}$",
             )
             self.assertRegex(workflow, r"(?m)^\s*run: docker version\s*$")
             self.assertRegex(workflow, r"(?m)^\s*docker build ")
@@ -220,19 +221,40 @@ class CIContractTests(unittest.TestCase):
                     blocks.append(block)
             self.assertEqual(blocks[0], blocks[1])
             # The tag workflow must pin the same gates (digests, checkout
-            # hardening, ordered commands); only `needs: preflight` and the
-            # missing job timeout may differ from CI.
+            # hardening, ordered commands); only `needs` (the trusted preflight,
+            # plus reference-parity for the Rust jobs, pinned exactly in
+            # test_release_contract) and the missing job timeout may differ.
             with self.subTest(workflow=RELEASE, job=name):
                 block = _job_block(release_source, name)
                 positions = [block.index(token) for token in tokens]
                 self.assertEqual(positions, sorted(positions))
-                self.assertRegex(block, r'(?m)^\s*needs: preflight\s*$')
+                self.assertRegex(block, r'(?m)^\s*needs: (?:preflight|\[preflight, reference-parity\])\s*$')
                 self.assertNotIn('continue-on-error', block)
                 self.assertNotRegex(block, CONDITIONAL_KEY_RE)
                 self.assertEqual(
                     _normalized_job_block(block),
                     _normalized_job_block(blocks[0]),
                 )
+
+    def test_heavy_jobs_wait_for_reference_parity(self):
+        # Rust builds and docker-smoke starve the shared Unraid host; the
+        # timing-sensitive parity run must never share it with them, in CI
+        # or at tag time.
+        expected = {GITHUB_CI: 'reference-parity', GITEA_CI: 'reference-parity',
+                    RELEASE: '[preflight, reference-parity]'}
+        for workflow, needs in expected.items():
+            source = workflow.read_text()
+            for job in ('rust-candidate', 'rust-audit', 'docker-smoke'):
+                with self.subTest(workflow=workflow, job=job):
+                    self.assertRegex(_job_block(source, job),
+                                     rf'(?m)^    needs: {re.escape(needs)}$')
+            if workflow is RELEASE:
+                continue
+            # The equivalence check ignores `needs`, so pin that no other CI
+            # job gained an ordering dependency.
+            for job in ('backend', 'frontend', 'reference-parity', 'secret-scan'):
+                with self.subTest(workflow=workflow, job=job):
+                    self.assertNotRegex(_job_block(source, job), r'(?m)^    needs:')
 
     def test_candidate_smoke_stages_referenced_fixture_files(self):
         import ast
@@ -749,17 +771,20 @@ class CIContractTests(unittest.TestCase):
             "  # GitHub-hosted ubuntu-latest includes an isolated Docker daemon. Keep public\n"
             "  # pull requests off homelab runners; Gitea binds this same gate separately.\n"
             "  docker-smoke:\n"
+            "    needs: reference-parity\n"
             "    runs-on: ubuntu-latest\n"
         )
         gitea_block = (
             "  # Provider-specific Docker runner:\n"
             "  # A single-job VM owns its own Docker daemon and has no access to the host.\n"
             "  docker-smoke:\n"
+            "    needs: reference-parity\n"
             "    runs-on: bt-pr-docker-ephemeral\n"
         )
         normalized = (
             "  # Provider-specific Docker runner:\n"
             "  docker-smoke:\n"
+            "    needs: reference-parity\n"
             "    runs-on: <normalized-docker-smoke-runner>\n"
         )
         github = GITHUB_CI.read_text()
