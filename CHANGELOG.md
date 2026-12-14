@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.0.0] - 2026-12-13
+## [3.0.0] - 2026-12-14
 
 v3 makes the Python-free Rust runtime the engine for fresh managed installs. Existing v2 installs keep running Python until they convert explicitly with the journaled `switch-engine`, or move by uninstall and reinstall from a v3 checkout. The v2.5 line remains the maintenance line under [ADR-026](docs/decisions/ADR-026-rust-release-and-maintenance-policy.md).
 
