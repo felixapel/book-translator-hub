@@ -243,7 +243,7 @@ def candidate_engine(binary, settings, authority_port):
 
 
 def _raw(port, method, path, headers=(), body=None, source='127.0.0.1'):
-    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=20, source_address=(source, 0))
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=60, source_address=(source, 0))
     try:
         connection.putrequest(method, path, skip_accept_encoding=True)
         data = None

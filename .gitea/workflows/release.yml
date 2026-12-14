@@ -138,8 +138,8 @@ jobs:
 
   # Candidate source gate on the exact tag tree; does not build or publish
   # a runtime image. Mirrors CI's rust-candidate job without the timeout.
-  # Like CI, the Rust jobs wait for reference-parity so their builds never
-  # starve the timing-sensitive parity run on the shared runner.
+  # Like CI, the Rust jobs and docker-smoke wait for reference-parity so their
+  # builds never starve the timing-sensitive parity run on the shared host.
   rust-candidate:
     needs: [preflight, reference-parity]
     runs-on: ubuntu-latest
@@ -205,7 +205,7 @@ jobs:
         run: cargo audit --deny yanked
 
   docker-smoke:
-    needs: preflight
+    needs: [preflight, reference-parity]
     # Use the separate disposable release pool after tag verification.
     runs-on: bt-tag-docker-ephemeral
     steps:

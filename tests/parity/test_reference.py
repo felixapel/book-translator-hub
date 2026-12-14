@@ -66,7 +66,7 @@ class ReferenceParity(unittest.TestCase):
 
         with mock.patch.object(reference.http.client, 'HTTPConnection', FakeConnection):
             reference.exchange(1, None, 'GET', '/ping')
-            self.assertEqual(seen['timeout'], 10)
+            self.assertEqual(seen['timeout'], 60)
             reference.exchange(1, None, 'GET', '/ping', timeout=30)
             self.assertEqual(seen['timeout'], 30)
 

@@ -333,7 +333,7 @@ def _normalize(response):
 
 
 def _generation(port):
-    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
     try:
         connection.request('GET', '/provider-policy', headers={'X-BT-Token': TOKEN})
         return json.loads(connection.getresponse().read())['generation']

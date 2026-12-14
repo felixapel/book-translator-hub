@@ -96,7 +96,7 @@ class SupplyChainContractTests(unittest.TestCase):
                 source,
             )
             return re.sub(
-                r"(?m)(^  docker-smoke:\n)    runs-on: "
+                r"(?m)(^  docker-smoke:\n    needs: reference-parity\n)    runs-on: "
                 r"(?:ubuntu-latest|bt-pr-docker-ephemeral)$",
                 r"\1    runs-on: PROVIDER_DOCKER_RUNNER",
                 source,

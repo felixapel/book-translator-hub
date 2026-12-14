@@ -82,7 +82,7 @@ def reference_source():
            'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_OPTIONAL_LOCKS': '0'}
     payload = subprocess.check_output(
         ['git', '-C', str(ROOT), 'archive', '--format=tar', REVISION],
-        env=env, timeout=30,
+        env=env, timeout=120,
     )
     with tempfile.TemporaryDirectory(prefix='bth-frozen-reference-') as directory:
         root = Path(directory)
@@ -112,7 +112,7 @@ def extraction_environment(directory, reference):
     }
 
 
-def run_extractor(module, *, prefix='bth-extract-', overrides=None, timeout=30):
+def run_extractor(module, *, prefix='bth-extract-', overrides=None, timeout=120):
     """Keep harness code current but import runtime code from the archive.
 
     ``timeout`` only guards against a hung extractor; it is not a parity

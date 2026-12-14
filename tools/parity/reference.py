@@ -183,7 +183,7 @@ def private_observations(observations):
 
 
 def exchange(port, token, method, path, payload=None, *, origin=False, timing=False,
-             raw_body=None, content_type=None, timeout=10):
+             raw_body=None, content_type=None, timeout=60):
     headers = {'X-BT-Token': token} if token else {}
     if origin:
         headers['Origin'] = 'https://reader.example.test' if origin is True else origin

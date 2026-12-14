@@ -967,11 +967,11 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         github_ci = GITHUB_CI.read_text(encoding="utf-8")
         self.assertRegex(
             gitea_ci,
-            r"(?m)^  docker-smoke:\n    runs-on: bt-pr-docker-ephemeral$",
+            r"(?m)^  docker-smoke:\n    needs: reference-parity\n    runs-on: bt-pr-docker-ephemeral$",
         )
         self.assertRegex(
             github_ci,
-            r"(?m)^  docker-smoke:\n    runs-on: ubuntu-latest$",
+            r"(?m)^  docker-smoke:\n    needs: reference-parity\n    runs-on: ubuntu-latest$",
         )
 
     def test_source_release_is_gated_by_preflight_and_all_quality_checks(self):
@@ -1006,10 +1006,10 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             ("backend", "preflight"),
             ("frontend", "preflight"),
             ("reference-parity", "preflight"),
-            # Rust builds wait for the timing-sensitive parity run.
+            # Rust builds and docker-smoke wait for the timing-sensitive parity run.
             ("rust-candidate", "[preflight, reference-parity]"),
             ("rust-audit", "[preflight, reference-parity]"),
-            ("docker-smoke", "preflight"),
+            ("docker-smoke", "[preflight, reference-parity]"),
         ):
             self.assertRegex(
                 workflow,
@@ -1133,7 +1133,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         workflow = GITEA_RELEASE.read_text(encoding="utf-8")
         self.assertRegex(
             workflow,
-            r"(?m)^  docker-smoke:\n    needs: preflight\n"
+            r"(?m)^  docker-smoke:\n    needs: \[preflight, reference-parity\]\n"
             r"(?:    #[^\n]*\n)*    runs-on: bt-tag-docker-ephemeral$",
         )
         self.assertIn("sh scripts/ci-docker-names.sh", workflow)
