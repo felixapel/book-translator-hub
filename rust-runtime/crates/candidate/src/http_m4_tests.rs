@@ -720,8 +720,15 @@ async fn an_authority_outage_is_counted_and_never_leaks() {
             "authentication_unavailable".into()
         )
     );
+    // The random request ID can itself contain "500"; only the rest of the
+    // body must not leak the authority's status or details.
+    let request_id = body_json(&failed)["request_id"]
+        .as_str()
+        .expect("request id")
+        .to_owned();
+    let leaked = failed.2.replace(&request_id, "");
     for secret in ["127.0.0.1", "session=down", "500", "emailstat", "private"] {
-        assert!(!failed.2.contains(secret), "{secret}: {}", failed.2);
+        assert!(!leaked.contains(secret), "{secret}: {}", failed.2);
     }
     assert_eq!(h.authority.hits(), 1);
     for path in ["/health", "/ping", "/ready"] {
