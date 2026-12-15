@@ -921,9 +921,12 @@ if __name__ == "__main__":
 
 
 class ReleaseBaselineTests(unittest.TestCase):
-    """v2.5.3 pins nginx=1.30.8-r2, which Alpine withdrew; rehearsals re-pin only that."""
+    """v2.5.3 pins nginx=1.30.8-r2 and krb5-libs=1.22.3-r0, which Alpine
+    withdrew; rehearsals re-pin only those."""
 
     HELPER = ROOT / "scripts/repin-release-baseline.sh"
+    RELEASED = ("RUN apk add --no-cache \\\n    krb5-libs=1.22.3-r0 \\\n"
+                "    nginx=1.30.8-r2 \\\n    pcre2=10.49-r0\n")
 
     def run_helper(self, dockerfile_text):
         with tempfile.TemporaryDirectory() as directory:
@@ -933,18 +936,25 @@ class ReleaseBaselineTests(unittest.TestCase):
                                     capture_output=True, text=True, check=False)
             return result, dockerfile.read_text()
 
-    def test_withdrawn_nginx_pin_is_the_only_change(self):
-        released = "RUN apk add --no-cache \\\n    nginx=1.30.8-r2 \\\n    pcre2=10.49-r0\n"
-        result, text = self.run_helper(released)
+    def test_withdrawn_pins_are_the_only_change(self):
+        result, text = self.run_helper(self.RELEASED)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(text, released.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0"))
-        self.assertIn("re-pinned", result.stderr)
+        self.assertEqual(text, self.RELEASED.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0")
+                         .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0"))
+        self.assertEqual(result.stderr.count("re-pinned"), 2)
 
-    def test_baseline_without_the_withdrawn_pin_fails(self):
+    def test_baseline_without_the_withdrawn_pins_fails(self):
         current = "RUN apk add --no-cache \\\n    nginx=1.30.9-r0 \\\n    pcre2=10.49-r0\n"
         result, text = self.run_helper(current)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(text, current)
+
+    def test_baseline_missing_one_withdrawn_pin_fails_unchanged(self):
+        partial = self.RELEASED.replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0")
+        result, text = self.run_helper(partial)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("krb5-libs=1.22.3-r0", result.stderr)
+        self.assertEqual(text, partial)
 
     def test_release_rehearsals_repin_before_building_the_baseline(self):
         for script, build in (("engine-switch-smoke.sh", 'RELEASE_REVISION="$(git -C "$RELEASE_DIR" rev-parse HEAD)"'),
