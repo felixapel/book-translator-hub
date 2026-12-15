@@ -19,6 +19,11 @@ if [ -z "$python_bin" ]; then
     fi
 fi
 reference=ddcaa33fe59b3e2785658202a48a308776c4b0d0
+# GitHub container jobs run as root on a checkout owned by the runner user, so
+# Git refuses it as dubious. Trust only this checkout, for this script and its
+# children, without writing any global Git configuration.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$(pwd -P)"
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 git cat-file -e "$reference^{commit}"
 "$python_bin" -c 'import sys, unicodedata; assert sys.version_info[:2] == (3, 11) and unicodedata.unidata_version == "14.0.0", "reference requires Python 3.11 / Unicode 14"'
 "$python_bin" --version

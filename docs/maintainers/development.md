@@ -153,7 +153,7 @@ binding.
 ## Frontend Development
 
 The synthetic reader matrix covers the page-turn and three-mode scenarios tracked
-in [Gitea #13](http://192.168.0.122:3010/felix/book-translator-hub/issues/13).
+in Gitea issue #13.
 Run `npm run test:e2e -- reader-matrix.spec.js` for both CWA and Kavita.
 The fixture uses two CSS scroll snap points. Chromium's PageDown and
 PageUp keys move the viewport in original, bilingual and translated mode.

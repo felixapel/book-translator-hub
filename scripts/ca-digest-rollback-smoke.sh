@@ -106,8 +106,8 @@ if docker image inspect "$RELEASED_TAG" >/dev/null 2>&1; then
     fail "$RELEASED_TAG already exists"
 fi
 RELEASED_BUILT=1
-# The released source no longer builds (Alpine withdrew its nginx pin); build
-# its code with only that pin replaced.
+# The released source no longer builds (Alpine withdrew its nginx and krb5-libs pins); build
+# its code with only those pins replaced.
 RELEASED_SOURCE="$(mktemp -d "${TMPDIR:-/tmp}/cwa-ca-digest-release.XXXXXX")"
 git -C "$ROOT_DIR" archive --format=tar v2.5.3 | tar -x -C "$RELEASED_SOURCE"
 "$ROOT_DIR/scripts/repin-release-baseline.sh" "$RELEASED_SOURCE"

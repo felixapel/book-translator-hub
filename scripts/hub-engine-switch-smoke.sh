@@ -151,12 +151,12 @@ fi
 git clone --quiet --no-hardlinks "$ROOT_DIR" "$RELEASE_DIR"
 git -C "$RELEASE_DIR" checkout --quiet --detach "$RELEASE_TAG"
 test "$(tr -d '\r\n' <"$RELEASE_DIR/VERSION")" = "${RELEASE_TAG#v}"
-# The released source no longer builds (Alpine withdrew its nginx pin). Rehearse
-# its code with only that pin replaced, committed so its operator sees a clean
+# The released source no longer builds (Alpine withdrew its nginx and krb5-libs pins). Rehearse
+# its code with only those pins replaced, committed so its operator sees a clean
 # checkout; RELEASE_REVISION below is that rehearsal commit.
 "$ROOT_DIR/scripts/repin-release-baseline.sh" "$RELEASE_DIR"
 git -C "$RELEASE_DIR" -c user.name=rehearsal -c user.email=rehearsal@invalid \
-    -c commit.gpgsign=false commit --quiet --no-verify -am "rehearsal: re-pin withdrawn nginx"
+    -c commit.gpgsign=false commit --quiet --no-verify -am "rehearsal: re-pin withdrawn packages"
 RELEASE_REVISION="$(git -C "$RELEASE_DIR" rev-parse HEAD)"
 track_image "local/book-translator-hub:${RELEASE_TAG#v}-${RELEASE_REVISION:0:12}"
 
