@@ -296,7 +296,7 @@ class DocumentationContractTests(unittest.TestCase):
         root = Path(REPOSITORY)
         security = (root / "SECURITY.md").read_text(encoding="utf-8")
         contributing = (root / "CONTRIBUTING.md").read_text(encoding="utf-8")
-        bug = (root / ".github/ISSUE_TEMPLATE/bug_report.md").read_text(
+        bug = (root / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text(
             encoding="utf-8"
         )
         self.assertIn("felixguillermoapel@gmail.com", security)

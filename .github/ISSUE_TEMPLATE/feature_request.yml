@@ -1,0 +1,44 @@
+name: Feature request
+description: Propose a user problem or workflow improvement
+title: "[FEATURE] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem you want solved, not a specific implementation.
+        Open-ended ideas can start in [Discussions](https://github.com/felixapel/book-translator-hub/discussions/categories/ideas).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow
+      description: Who needs this, what are they trying to do, and what currently gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe the result rather than prescribing an architecture.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and scope
+      description: What workaround do you use today? What should explicitly remain out of scope?
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment or compatibility constraints
+      description: >-
+        Relevant reader (CWA or Kavita), Unraid or host, browser,
+        authentication and LLM details. Do not include credentials, cookies,
+        provider keys, private book text or full logs.
+  - type: checkboxes
+    id: search
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and discussions for this idea.
+          required: true
