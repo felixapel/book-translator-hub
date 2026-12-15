@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-15
+
+v3.0.1 replaces 3.0.0, whose tag gate could not pass. The Rust runtime is unchanged.
+
+### Fixed
+
+- The Python reference image builds again. Alpine replaced `krb5-libs` 1.22.3-r0 with the 1.22.4-r0 security update, so the exact pin no longer resolved.
+- Reference parity runs on GitHub's root job containers. The parity script trusts only its own checkout for Git, through its environment, and writes no global Git configuration.
+
 ## [3.0.0] - 2026-12-14
 
 v3 makes the Python-free Rust runtime the engine for fresh managed installs. Existing v2 installs keep running Python until they convert explicitly with the journaled `switch-engine`, or move by uninstall and reinstall from a v3 checkout. The v2.5 line remains the maintenance line under [ADR-026](docs/decisions/ADR-026-rust-release-and-maintenance-policy.md).

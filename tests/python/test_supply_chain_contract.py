@@ -45,7 +45,7 @@ NODE_VERSION = "24.18.0"
 APK_PACKAGES = {
     "busybox": "1.37.0-r32",
     "busybox-binsh": "1.37.0-r32",
-    "krb5-libs": "1.22.3-r0",
+    "krb5-libs": "1.22.4-r0",
     "libcrypto3": "3.5.10-r0",
     "libssl3": "3.5.10-r0",
     "libuuid": "2.42.3-r1",

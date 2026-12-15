@@ -286,6 +286,16 @@ class CIContractTests(unittest.TestCase):
         self.assertIn('hub_binary="$(dirname "$binary")/bth-hub"', script)
         self.assertIn('test -x "$hub_binary"', script)
 
+    def test_reference_script_trusts_only_its_checkout_for_root_container_jobs(self):
+        script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
+        trust = (
+            'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$(pwd -P)"\n'
+            'export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0\n'
+        )
+        self.assertIn(trust, script)
+        self.assertLess(script.index(trust), script.index('git cat-file'))
+        self.assertNotIn('git config --global', script)
+
     def test_reference_script_keeps_hub_and_network_projection_gates(self):
         script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
         for module in ('m5_networks', 'm5_hub'):
