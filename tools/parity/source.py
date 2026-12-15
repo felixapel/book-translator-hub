@@ -68,6 +68,18 @@ def extract_reference_archive(archive, root):
             raise RuntimeError('unsupported entry in frozen reference archive')
 
 
+def git_environment(root):
+    """Scrubbed Git environment that trusts only ``root``.
+
+    Root job containers (GitHub) run on a checkout owned by the runner user,
+    which Git otherwise refuses as dubious ownership.
+    """
+    return {'PATH': os.defpath, 'LANG': 'C.UTF-8',
+            'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_OPTIONAL_LOCKS': '0',
+            'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'safe.directory',
+            'GIT_CONFIG_VALUE_0': str(root)}
+
+
 @contextmanager
 def reference_source():
     """Use an exact archived revision, independently of future v2 patches."""
@@ -78,11 +90,9 @@ def reference_source():
         verify_runtime(ROOT)
         yield ROOT
         return
-    env = {'PATH': os.defpath, 'LANG': 'C.UTF-8',
-           'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_OPTIONAL_LOCKS': '0'}
     payload = subprocess.check_output(
         ['git', '-C', str(ROOT), 'archive', '--format=tar', REVISION],
-        env=env, timeout=120,
+        env=git_environment(ROOT), timeout=120,
     )
     with tempfile.TemporaryDirectory(prefix='bth-frozen-reference-') as directory:
         root = Path(directory)

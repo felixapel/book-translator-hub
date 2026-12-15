@@ -18,6 +18,15 @@ class GoldenVectors(unittest.TestCase):
             for tool in ('node', 'python3', 'setpriv'):
                 self.assertIn(f'command -v {tool}', preparation, forge)
 
+    def test_git_environment_trusts_only_the_given_checkout(self):
+        env = source.git_environment(Path('/checkout'))
+        self.assertEqual(
+            (env['GIT_CONFIG_COUNT'], env['GIT_CONFIG_KEY_0'], env['GIT_CONFIG_VALUE_0']),
+            ('1', 'safe.directory', '/checkout'),
+        )
+        self.assertEqual(env['GIT_NO_REPLACE_OBJECTS'], '1')
+        self.assertFalse({'HOME', 'GIT_DIR', 'GIT_CONFIG_GLOBAL'} & env.keys())
+
     def test_reference_source_identity(self):
         with source.reference_source() as root:
             source.verify_reference(root)

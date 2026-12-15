@@ -9,15 +9,14 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import unicodedata
-from tools.parity.source import REVISION, ROOT
+from tools.parity.source import REVISION, ROOT, git_environment
 
 
 def git_metadata(root=ROOT):
     """Optional Git provenance, with no ambient repository overrides."""
     if not (root / '.git').exists():
         return None, None
-    env = {'PATH': os.defpath, 'LANG': 'C.UTF-8', 'GIT_NO_REPLACE_OBJECTS': '1',
-           'GIT_OPTIONAL_LOCKS': '0'}
+    env = git_environment(root)
     try:
         revision = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'],
                                            text=True, timeout=10, env=env).strip()
