@@ -8,7 +8,9 @@ if [ -z "$python_bin" ]; then
     # external action or downloading an unreviewed interpreter bootstrap.
     if [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
         for candidate in "$RUNNER_TOOL_CACHE"/Python/3.11.*/x64/bin/python3.11; do
-            if [ -x "$candidate" ]; then
+            # A host tool-cache build may not load inside a job container
+            # (its libpython is outside the container's library path).
+            if [ -x "$candidate" ] && "$candidate" -c '' 2>/dev/null; then
                 python_bin="$candidate"
                 break
             fi

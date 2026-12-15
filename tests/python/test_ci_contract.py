@@ -296,6 +296,13 @@ class CIContractTests(unittest.TestCase):
         self.assertLess(script.index(trust), script.index('git cat-file'))
         self.assertNotIn('git config --global', script)
 
+    def test_reference_script_uses_only_tool_cache_pythons_that_start(self):
+        script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
+        self.assertIn(
+            'if [ -x "$candidate" ] && "$candidate" -c \'\' 2>/dev/null; then\n',
+            script,
+        )
+
     def test_reference_script_keeps_hub_and_network_projection_gates(self):
         script = (ROOT / 'scripts' / 'ci-reference-parity.sh').read_text()
         for module in ('m5_networks', 'm5_hub'):
