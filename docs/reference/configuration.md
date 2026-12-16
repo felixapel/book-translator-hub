@@ -336,8 +336,9 @@ private empty `BT_CANDIDATE_DATA_ROOT` (mode `0700`), then opt in
 cumulatively with `BT_CANDIDATE_STORAGE=isolated-m2`,
 `BT_CANDIDATE_TRANSLATION=isolated-m3` and `BT_CANDIDATE_AUTH=isolated-m4`.
 Without the matching opt-in the affected routes answer `501`. The
-production `BT_RUNTIME_ENGINE=rust` layout is reached only through a
-recorded `btctl switch-engine` (see the
+production `BT_RUNTIME_ENGINE=rust` layout is reached only through `btctl`:
+a fresh install from a major-3 checkout or a recorded `switch-engine` (see
+[runtime engine selection](../install/btctl.md#runtime-engine-selection), the
 [Rust runtime parity contract](../maintainers/rust-runtime-parity.md) and
 ADR-024/ADR-025 in the [decision index](../decisions/README.md)).
 

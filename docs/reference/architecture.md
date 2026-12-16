@@ -1,6 +1,6 @@
 # Architecture Overview
 
-This document details the architecture of the `book-translator` plugin.
+This document details the architecture of Book Translator Hub.
 
 ## Architecture decisions
 
@@ -10,12 +10,13 @@ decisions.
 
 ## Overview
 
-The plugin operates as a decoupled overlay in front of a stock reader. Reader
-connectors isolate upstream-specific routes, DOM and authentication from the
-translation/cache/provider core. There are three deployment profiles:
+Book Translator Hub operates as a decoupled overlay in front of a stock
+reader. Reader connectors isolate upstream-specific routes, DOM and
+authentication from the translation/cache/provider core. There are four
+deployment profiles:
 
 1. **Universal hub (`btctl`, recommended).** One non-root container runs a
-   distinct Gunicorn API process per enabled reader plus one namespaced nginx
+   distinct API process per enabled reader plus one namespaced nginx
    listener per reader. APIs bind only to loopback and use separate databases,
    session keys, connector IDs and cookies. `BT_ENABLE_CWA` and
    `BT_ENABLE_KAVITA` enable either or both without changing the image. Any
@@ -83,6 +84,29 @@ Browser ──► proxy role (:8080) ──► stock reader (CWA :8083 / Kavita 
                                          │
                                          └── SQLite volume (/app/data)
 ```
+
+## Runtime engines
+
+Two runtime images are built from the same exact source and serve the same
+roles (`api`, `proxy`, `all`, `hub`), ports, browser contract and versioned
+`bt-admin` image ABI. Both front the reader with the same nginx proxy:
+
+- **Rust** (`Dockerfile.rust`) is Python-free. A Rust binary serves the API and
+  `bth-hub` supervises the hub. Fresh managed installs from a major-3 checkout
+  build and run it.
+- **Python** (`Dockerfile`) runs the API under Gunicorn and the hub under
+  `hub_runtime.py`. It serves the v2.5 maintenance line, installs that
+  originated on v2 until they convert, `adopt`, and the Community Applications
+  image until a separate Rust publication is approved.
+
+`btctl` selects the engine of a fresh install from the checkout's release
+identity and the engine of an existing install from its records, never from
+the environment; see [runtime engine selection](../install/btctl.md#runtime-engine-selection).
+v2-origin installs convert with the journaled `switch-engine` and
+`rollback-engine` pair. Reference parity, a Python-vs-Rust differential and
+cross-engine storage round trips keep the engines behaviorally equivalent; see
+ADR-022 to ADR-026 and the
+[Rust runtime parity contract](../maintainers/rust-runtime-parity.md).
 
 ## Deployment control plane
 
@@ -159,6 +183,11 @@ cannot detach an active API container from its bind source.
   translations from the current chapter in document order.
 
 ### Backend (`book-translator-api`)
+
+The file names below are the Python reference implementation. The Rust
+runtime in `rust-runtime/` implements the same contracts, checked by
+reference parity.
+
 - **Authentication & Admission (`auth.py`, `reader_session.py`)**: Fails closed in token,
   managed reader-session, legacy CWA-session, or trusted-forwarded mode before
   cache/provider work. Enforces strict client pre-auth rate limits (`BT_AUTH_RATE_LIMIT_PER_MINUTE`)

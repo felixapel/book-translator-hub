@@ -6,6 +6,12 @@ proxies stock Calibre-Web Automated and publishes only the reader proxy (`8385`)
 the translation API port (`8390`) stays private. Kavita uses the
 [universal hub](universal-hub.md) or [`btctl`](btctl.md) profile.
 
+The certified listing image runs the Python engine from the v2.5 maintenance
+line. The Rust runtime that fresh `btctl` installs use is not published for
+Community Applications until its own publication and digest-rollback gate
+passes (ADR-026 §4). For the Rust runtime today, use the source-built
+[`btctl` profile](btctl.md).
+
 If the listing is absent, its template does not pin an immutable digest, or the
 host is outside the certified scope, use the source-built
 [`btctl` profile](btctl.md). Do not install from an unreviewed XML URL or a
