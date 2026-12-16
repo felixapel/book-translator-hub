@@ -90,18 +90,31 @@ async function main() {
                 + ' ' + (request.failure()?.errorText || 'unknown'));
         });
         // Chromium aborts a navigation with net::ERR_NETWORK_CHANGED when
-        // the host's network interfaces change mid-load, e.g. another job
-        // creating a Docker network on the shared runner. Retry that one
-        // transient once and drop its record; any other failure still fails.
+        // the host's network interfaces change mid-load (Docker creating
+        // networks or veths on the runner). It then loads its own
+        // chrome-error page, and a retry issued at once is interrupted by
+        // that load. Retry only this transient, after the error page has
+        // settled, at most twice, and drop exactly its requestfailed
+        // records; any other failure still fails the smoke.
+        const networkChanged = 'net::ERR_NETWORK_CHANGED';
+        const interruptedByErrorPage = 'interrupted by another navigation to "chrome-error://';
         const gotoRetryingNetworkChange = async (url) => {
-            try {
-                return await page.goto(url);
-            } catch (error) {
-                if (!String(error && error.message).includes('net::ERR_NETWORK_CHANGED')) throw error;
-                const index = errors.indexOf('request failed: ' + url + ' net::ERR_NETWORK_CHANGED');
-                if (index !== -1) errors.splice(index, 1);
-                console.log('navigation to ' + url + ' hit net::ERR_NETWORK_CHANGED; retrying once');
-                return page.goto(url);
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    return await page.goto(url);
+                } catch (error) {
+                    const message = String(error && error.message);
+                    const transient = message.includes(networkChanged)
+                        || message.includes(interruptedByErrorPage);
+                    if (!transient || attempt > 2) throw error;
+                    for (let index; (index = errors.indexOf('request failed: ' + url + ' ' + networkChanged)) !== -1;) {
+                        errors.splice(index, 1);
+                    }
+                    console.log('navigation to ' + url + ' was aborted by a host network change; retry '
+                        + attempt + ' of 2');
+                    await page.waitForLoadState('load').catch(() => {});
+                    await page.waitForTimeout(500);
+                }
             }
         };
         page.on('response', response => {
