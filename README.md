@@ -180,7 +180,7 @@ image; search for **book-translator-hub** in the Apps tab and read the
 
 ## Community and support
 
-- **Questions and setup help:** [GitHub Discussions](https://github.com/felixapel/book-translator-hub/discussions).
+- **Questions and setup help:** [GitHub Discussions](https://github.com/felixapel/book-translator-hub/discussions). The [support guide](.github/SUPPORT.md) lists what to include and what is out of scope.
 - **Bugs and feature requests:** the [issue forms](https://github.com/felixapel/book-translator-hub/issues/new/choose). Start bug reports with `./btctl doctor --json` on managed installs.
 - **Security:** report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - **Contributing:** read [CONTRIBUTING.md](CONTRIBUTING.md) and the [development guide](docs/maintainers/development.md) first.
