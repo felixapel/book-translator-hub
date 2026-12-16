@@ -921,12 +921,14 @@ if __name__ == "__main__":
 
 
 class ReleaseBaselineTests(unittest.TestCase):
-    """v2.5.3 pins nginx=1.30.8-r2 and krb5-libs=1.22.3-r0, which Alpine
-    withdrew; rehearsals re-pin only those."""
+    """v2.5.3 pins nginx=1.30.8-r2, krb5-libs=1.22.3-r0 and busybox,
+    busybox-binsh and ssl_client 1.37.0-r32, which Alpine withdrew;
+    rehearsals re-pin only those."""
 
     HELPER = ROOT / "scripts/repin-release-baseline.sh"
-    RELEASED = ("RUN apk add --no-cache \\\n    krb5-libs=1.22.3-r0 \\\n"
-                "    nginx=1.30.8-r2 \\\n    pcre2=10.49-r0\n")
+    RELEASED = ("RUN apk add --no-cache \\\n    busybox=1.37.0-r32 \\\n"
+                "    busybox-binsh=1.37.0-r32 \\\n    krb5-libs=1.22.3-r0 \\\n"
+                "    nginx=1.30.8-r2 \\\n    ssl_client=1.37.0-r32 \\\n    pcre2=10.49-r0\n")
 
     def run_helper(self, dockerfile_text):
         with tempfile.TemporaryDirectory() as directory:
@@ -940,8 +942,9 @@ class ReleaseBaselineTests(unittest.TestCase):
         result, text = self.run_helper(self.RELEASED)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(text, self.RELEASED.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0")
-                         .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0"))
-        self.assertEqual(result.stderr.count("re-pinned"), 2)
+                         .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0")
+                         .replace("1.37.0-r32", "1.37.0-r34"))
+        self.assertEqual(result.stderr.count("re-pinned"), 5)
 
     def test_baseline_without_the_withdrawn_pins_fails(self):
         current = "RUN apk add --no-cache \\\n    nginx=1.30.9-r0 \\\n    pcre2=10.49-r0\n"
