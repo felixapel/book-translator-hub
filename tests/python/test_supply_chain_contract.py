@@ -55,7 +55,7 @@ APK_PACKAGES = {
     "musl-utils": "1.2.6-r3",
     "nginx": "1.30.9-r0",
     "pcre2": "10.49-r0",
-    "sqlite-libs": "3.54.1-r0",
+    "sqlite-libs": "3.54.1-r1",
     "ssl_client": "1.37.0-r32",
     "zlib": "1.4-r0",
 }
