@@ -25,8 +25,8 @@ RUN addgroup -S -g 102 appuser \
 # nginx powers the proxy role. Pin reviewed runtime and base-package updates
 # explicitly so an Alpine repository update cannot silently change the artifact.
 RUN apk add --no-cache \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
+    busybox=1.37.0-r34 \
+    busybox-binsh=1.37.0-r34 \
     krb5-libs=1.22.4-r0 \
     libcrypto3=3.5.10-r0 \
     libgomp=15.2.0-r5 \
@@ -38,7 +38,7 @@ RUN apk add --no-cache \
     nginx=1.30.9-r0 \
     pcre2=10.49-r0 \
     sqlite-libs=3.54.1-r1 \
-    ssl_client=1.37.0-r32 \
+    ssl_client=1.37.0-r34 \
     zlib=1.4-r0
 
 # Copy requirements and install. Then strip packaging tooling that is only needed

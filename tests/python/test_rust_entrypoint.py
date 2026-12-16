@@ -122,11 +122,11 @@ class RustEntrypointTests(unittest.TestCase):
         pins = additions[0].split()
         self.assertEqual(len(pins), len(set(pins)))
         self.assertEqual(set(pins), {
-            'busybox=1.37.0-r32', 'busybox-binsh=1.37.0-r32',
+            'busybox=1.37.0-r34', 'busybox-binsh=1.37.0-r34',
             'ca-certificates=20261020-r0', 'ca-certificates-bundle=20261020-r0',
             'libcrypto3=3.5.10-r0', 'libssl3=3.5.10-r0', 'musl=1.2.6-r3',
             'musl-utils=1.2.6-r3', 'nginx=1.30.9-r0', 'pcre2=10.49-r0',
-            'ssl_client=1.37.0-r32', 'tzdata=2026f-r0', 'zlib=1.4-r0',
+            'ssl_client=1.37.0-r34', 'tzdata=2026f-r0', 'zlib=1.4-r0',
         })
 
     def test_m1_candidate_dockerfile_retains_isolated_pinned_artifact(self):
