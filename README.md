@@ -53,6 +53,20 @@
 - **Manual activation:** Every book opens with translation off. Book text is sent only after the reader turns a mode on.
 - **E-Ink display mode:** A high-contrast, low-motion presentation for compatible e-readers; verify it on your device.
 
+## See it in action
+
+<p align="center">
+  <img src="docs/assets/reading-modes.webp" alt="The same Alice chapter cycling through Original, Bilingual and Translated modes in the stock CWA web reader" width="100%">
+</p>
+
+| Settings menu | Partial export |
+|---|---|
+| <img src="docs/assets/settings-menu.png" alt="Translator settings menu with source and target language, text style, smooth reading, export and cache controls"> | <img src="docs/assets/partial-export.png" alt="Partial chapter export dialog reporting 17 of 513 paragraphs translated, with download, translate-missing and cancel buttons"> |
+
+<sub>Screenshots from Book Translator Hub v3.0.1 on the Rust runtime, stock CWA web
+reader, English → Spanish. Book: an illustrated EPUB edition of <i>Alice's
+Adventures in Wonderland</i> (text and Tenniel illustrations are public domain).</sub>
+
 ## How it works
 
 ```mermaid
