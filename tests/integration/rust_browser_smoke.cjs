@@ -89,6 +89,21 @@ async function main() {
             errors.push('request failed: ' + request.url()
                 + ' ' + (request.failure()?.errorText || 'unknown'));
         });
+        // Chromium aborts a navigation with net::ERR_NETWORK_CHANGED when
+        // the host's network interfaces change mid-load, e.g. another job
+        // creating a Docker network on the shared runner. Retry that one
+        // transient once and drop its record; any other failure still fails.
+        const gotoRetryingNetworkChange = async (url) => {
+            try {
+                return await page.goto(url);
+            } catch (error) {
+                if (!String(error && error.message).includes('net::ERR_NETWORK_CHANGED')) throw error;
+                const index = errors.indexOf('request failed: ' + url + ' net::ERR_NETWORK_CHANGED');
+                if (index !== -1) errors.splice(index, 1);
+                console.log('navigation to ' + url + ' hit net::ERR_NETWORK_CHANGED; retrying once');
+                return page.goto(url);
+            }
+        };
         page.on('response', response => {
             const pathname = new URL(response.url()).pathname;
             if (pathname === '/bt-api/session' && response.request().method() === 'POST') {
@@ -131,7 +146,7 @@ async function main() {
 
         // Native reader login through the retained proxy (sets the bound
         // strong-session fixture cookie); no plugin session exists yet.
-        await page.goto(origin + '/fixture/login?user=3');
+        await gotoRetryingNetworkChange(origin + '/fixture/login?user=3');
         await page.waitForLoadState('networkidle');
         const native = (await context.cookies()).find(cookie => cookie.name === 'session');
         expect(native && native.httpOnly).toBe(true);
@@ -143,7 +158,7 @@ async function main() {
         // The retained Rust proxy injects loader.js on the reader route; the
         // loader exchanges the native proof (POST /bt-api/session) and only
         // then loads the overlay assets.
-        await page.goto(origin + '/read/42');
+        await gotoRetryingNetworkChange(origin + '/read/42');
         await page.waitForLoadState('networkidle');
         const bar = page.locator('#bt-bar');
         await expect(bar).toHaveAttribute('data-mode', 'off');

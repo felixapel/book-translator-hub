@@ -147,7 +147,7 @@ cannot detach an active API container from its bind source.
   observes Angular DOM replacement and tears down on navigation.
 - **Floating Controls & Language UX**: Draggable floating translator interface with boundary
   clamping and persistent geometry (`localStorage.bt_pos`). Automatic source language detection
-  parsed from book metadata and DOM/HTML attributes with user override capability in Settings. Interactive
+  parsed from book metadata and DOM/HTML attributes, with a per-book manual override in Settings. Interactive
   target language dropdown with directional arrow (`→`) rendered directly on the floating bar,
   bi-directionally synchronized with the Settings dialog.
 - **Translation Management**: Prioritizes paragraphs intersecting the reader's

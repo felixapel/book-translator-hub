@@ -370,11 +370,12 @@
     // ── Per-book preferences (additive) ──────────────────────────────
     // Languages are remembered per book. Translation mode is deliberately
     // session-only: a new reader entry must not inherit another account's
-    // enabled mode from origin-wide browser storage.
-    const legacyPreferenceDefaults = {};
-    ['bt_lang', 'bt_source_lang'].forEach((name) => {
-        legacyPreferenceDefaults[name] = storageGet(name);
-    });
+    // enabled mode from origin-wide browser storage. The last target
+    // language is the default for new books; a source language is not,
+    // because a manual pick in one book would switch off detection in all
+    // others. Drop the origin-wide source pick older versions stored.
+    const legacyPreferenceDefaults = { bt_lang: storageGet('bt_lang') };
+    storageRemove('bt_source_lang');
 
     function bookPrefGet(name) {
         const scoped = storageGet('bt_book_' + bookScopeId() + '_' + name);
@@ -1773,7 +1774,6 @@
             sourceSelect.onchange = (event) => {
                 persistCacheNow();
                 SOURCE_LANG_SETTING = event.target.value;
-                storageSet('bt_source_lang', SOURCE_LANG_SETTING);
                 bookPrefRemember('bt_source_lang', SOURCE_LANG_SETTING);
                 SOURCE_LANG = resolveEffectiveSourceLang(getReaderDoc());
                 newGeneration();

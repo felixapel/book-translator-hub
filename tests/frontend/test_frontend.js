@@ -25,7 +25,7 @@ assert(/AUTH_MODE\s*===\s*'token'\s*&&\s*cfg\.apiToken/.test(code),
 assert(/AUTH_MODE\s*===\s*'forwarded'[\s\S]{0,80}?['"]include['"]/.test(code),
     'Forwarded mode must present the browser cookie to the identity edge');
 assert(/id="bt-source-lang"/.test(code)
-        && /storageSet\(['"]bt_source_lang['"]/.test(code)
+        && /bookPrefRemember\(['"]bt_source_lang['"]/.test(code)
         && /function storageGet\(key\)[\s\S]{0,80}?try/.test(code)
         && /function storageSet\(key, value\)[\s\S]{0,80}?try/.test(code)
         && /source_lang:\s*SOURCE_LANG/.test(code),
@@ -1683,6 +1683,70 @@ async function assertBookPreferencesFollowSpaNavigation() {
     navDom.window.close();
 }
 
+async function assertManualSourceChoiceStaysWithItsBook() {
+    // "Auto (detect)" is per book: a manual source pick in one book (or a
+    // stale origin-wide pick from older versions) must not disable
+    // detection in every other book.
+    const dom = new JSDOM(`<!DOCTYPE html><html><body>
+      <main><div class="book-content" data-bt-book-language="de"><p>Ein deutscher Absatz.</p></div></main>
+    </body></html>`, {
+        url: 'https://kavita.example.test/library/7/series/42/book/99', runScripts: 'dangerously'
+    });
+    dom.window.BOOK_TRANSLATOR = {
+        apiUrl: '/bt-api', authMode: 'reader_session', credentials: 'same-origin',
+        readerType: 'kavita', readerVersion: '0.9.0.2',
+        readerContractVersion: 'kavita-0.9.0.2-epub-v1'
+    };
+    dom.window.localStorage.setItem('bt_source_lang', 'English');
+    dom.window.localStorage.setItem('bt_lang', 'Spanish');
+    dom.window.localStorage.setItem('bt_prefetch', '0');
+    dom.window.requestAnimationFrame = cb => setTimeout(cb, 0);
+    dom.window.document.querySelector('.book-content p').getBoundingClientRect =
+        () => ({ width: 100, height: 20, left: 0, top: 0 });
+    const payloads = [];
+    dom.window.fetch = async (url, options) => {
+        if (String(url).endsWith('/provider-policy')) {
+            return { ok: true, status: 200, json: async () => ({
+                primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef'
+            }), headers: { get: () => null } };
+        }
+        const payload = JSON.parse(options.body);
+        payloads.push(payload);
+        return { ok: true, status: 200, json: async () => ({
+            translations: payload.paragraphs.map(() => 'translated')
+        }), headers: { get: () => null } };
+    };
+    const script = dom.window.document.createElement('script');
+    script.textContent = code;
+    dom.window.document.body.appendChild(script);
+    await activateReader(dom.window);
+    let deadline = Date.now() + 1500;
+    while (!payloads.length && Date.now() < deadline) await wait(10);
+    assert.strictEqual(payloads.length, 1, 'Book A must translate');
+    assert.strictEqual(payloads[0].source_lang, 'German',
+        'A stale origin-wide source pick must not override the detected book language');
+
+    const picker = dom.window.document.getElementById('bt-source-lang');
+    picker.value = 'French';
+    picker.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    await wait(30);
+    assert.notStrictEqual(dom.window.localStorage.getItem('bt_source_lang'), 'French',
+        'A manual source pick must not become the origin-wide default');
+
+    dom.window.history.pushState({}, '', '/library/7/series/42/book/100');
+    dom.window.dispatchEvent(new dom.window.CustomEvent('bt:reader-route'));
+    await wait(30);
+    assert.strictEqual(dom.window.document.getElementById('bt-source-lang').value, 'Auto',
+        'Book B must start on Auto (detect), not Book A\'s manual pick');
+
+    dom.window.history.pushState({}, '', '/library/7/series/42/book/99');
+    dom.window.dispatchEvent(new dom.window.CustomEvent('bt:reader-route'));
+    await wait(30);
+    assert.strictEqual(dom.window.document.getElementById('bt-source-lang').value, 'French',
+        'Returning to Book A must restore its manual source pick');
+    dom.window.close();
+}
+
 async function assertSpaNavigationWaitsForDestinationContent() {
     const navDom = new JSDOM(`<!DOCTYPE html><html><body>
       <main><div class="book-content" data-bt-book-language="en"><p id="book-a">Book A must not be sent as Book B.</p></div></main>
@@ -2850,6 +2914,7 @@ async function runTest() {
     await assertReaderSafetyAndLanguageResolution();
     await assertCwaUsesEpubPackageLanguage();
     await assertBookPreferencesFollowSpaNavigation();
+    await assertManualSourceChoiceStaysWithItsBook();
     await assertSpaNavigationWaitsForDestinationContent();
     await assertEmptyPreviousBookCanActivateDestination();
     await assertCwaIframeLoadStaysDisconnectedWhenOff();
