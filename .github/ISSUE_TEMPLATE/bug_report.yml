@@ -1,0 +1,139 @@
+name: Bug report
+description: Report a reproducible problem without exposing private data
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Before you submit:
+
+        - Check [troubleshooting](https://github.com/felixapel/book-translator-hub/blob/main/docs/operations/troubleshooting.md) and the [compatibility matrix](https://github.com/felixapel/book-translator-hub/blob/main/docs/reference/compatibility.md).
+        - Report security vulnerabilities [privately](https://github.com/felixapel/book-translator-hub/security/advisories/new), never in an issue.
+        - Remove cookies, tokens, provider keys, book text, public IPs and private paths from everything you paste. Do not attach copyrighted book text.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the visible problem and the behavior you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: >-
+        List the smallest reliable sequence, including the reader mode
+        (Original, Bilingual or Translated) and whether it happens on one
+        book or on all books.
+      placeholder: |
+        1. Open an EPUB in the CWA web reader
+        2. Switch to Bilingual
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Project version
+      description: The exact tag or commit you installed from.
+      placeholder: vX.Y.Z or a commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: install-path
+    attributes:
+      label: Install path
+      options:
+        - Universal hub (btctl)
+        - Split btctl on Unraid
+        - Split btctl on Linux Compose
+        - Community Applications
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Runtime engine
+      description: >-
+        `./btctl doctor` and the image tag show the engine; Rust images
+        carry a `-rust` suffix. The Community Applications image runs Python.
+      options:
+        - Rust
+        - Python
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: reader
+    attributes:
+      label: Reader
+      options:
+        - Calibre-Web-Automated (CWA)
+        - Kavita
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: reader-version
+    attributes:
+      label: Reader version and image tag
+      placeholder: e.g. CWA 4.0.8
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Unraid or host OS version
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+  - type: dropdown
+    id: auth
+    attributes:
+      label: Auth profile
+      options:
+        - reader-session (CWA/Kavita)
+        - token
+        - authentik-forwarded
+        - disabled (private LAN)
+        - Not sure
+  - type: input
+    id: provider
+    attributes:
+      label: LLM provider, server and model
+      description: Never include an API key.
+      placeholder: e.g. local vLLM with a Qwen model, or OpenAI with a named model
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor output
+      description: >-
+        For a managed install, run
+        `./btctl doctor --env /private/path/install.env --json` and paste only
+        the failed checks after removing private paths.
+      render: shell
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: >-
+        Bounded log lines and HTTP status codes, not a complete `/metrics`
+        dump.
+      render: text
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots are welcome after checking that they show no private book text.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed cookies, tokens, provider keys, book text, public IPs and private paths.
+          required: true
+        - label: I searched existing issues for this problem.
+          required: true

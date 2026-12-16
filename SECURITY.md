@@ -2,7 +2,11 @@
 
 ## Supported Versions
 
-Only the latest release (and `main`) receives security fixes.
+| Version | Security fixes |
+|---|---|
+| Latest release and `main` | Yes |
+| 2.5 maintenance line (Python engine, Community Applications image) | Only once its maintenance policy is activated under [ADR-026](docs/decisions/ADR-026-rust-release-and-maintenance-policy.md); until then, move managed installs to the latest release |
+| Older releases | No |
 
 ## Reporting a Vulnerability
 

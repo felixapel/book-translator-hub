@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and setup help
+    url: https://github.com/felixapel/book-translator-hub/discussions/categories/q-a
+    about: Ask how to install, configure or use Book Translator Hub.
+  - name: Report a security vulnerability
+    url: https://github.com/felixapel/book-translator-hub/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue.
+  - name: Documentation
+    url: https://github.com/felixapel/book-translator-hub/blob/main/docs/README.md
+    about: Install guides, troubleshooting, compatibility and configuration.
