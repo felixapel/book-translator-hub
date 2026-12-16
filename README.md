@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Book Translator Hub mascot: a red-and-white Shiba Inu reading an open book" width="140">
+</p>
+
 <h1 align="center">Book Translator Hub</h1>
 
 <p align="center">
@@ -51,7 +55,7 @@
 - **Layered cache:** An in-memory cache in the browser and a private SQLite (WAL) cache on the server, so a re-read chapter is not translated again. Managed profiles do not store translated text in browser storage.
 - **Export:** Save the translated chapter as a small EPUB. A partial export lists the translated and missing paragraphs and asks for confirmation first.
 - **Manual activation:** Every book opens with translation off. Book text is sent only after the reader turns a mode on.
-- **E-Ink display mode:** A high-contrast, low-motion presentation for compatible e-readers; verify it on your device.
+- **Text styles:** Default, High contrast and Large text presets for the translations. Overlay animations switch off when the system asks for reduced motion.
 
 ## See it in action
 

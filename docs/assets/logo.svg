@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="t">
+  <title id="t">Book Translator Hub mascot: a red-and-white Shiba Inu reading an open book</title>
+  <!-- ears -->
+  <path d="M54 112 L64 30 Q68 20 78 26 L120 68 Z" fill="#C8642A"/>
+  <path d="M202 112 L192 30 Q188 20 178 26 L136 68 Z" fill="#C8642A"/>
+  <path d="M68 92 L74 42 L106 72 Z" fill="#F7E6CF"/>
+  <path d="M188 92 L182 42 L150 72 Z" fill="#F7E6CF"/>
+  <!-- head -->
+  <path d="M128 58 C178 58 214 92 214 138 C214 186 176 214 128 214 C80 214 42 186 42 138 C42 92 78 58 128 58 Z" fill="#DE7A34"/>
+  <!-- urajiro: white cheeks and muzzle -->
+  <path d="M128 132 C112 118 86 120 70 132 C54 146 52 172 66 188 C82 206 106 214 128 214 C150 214 174 206 190 188 C204 172 202 146 186 132 C170 120 144 118 128 132 Z" fill="#FFF8EE"/>
+  <!-- eyebrow dots -->
+  <ellipse cx="98" cy="108" rx="9" ry="6" fill="#FFF8EE"/>
+  <ellipse cx="158" cy="108" rx="9" ry="6" fill="#FFF8EE"/>
+  <!-- eyes -->
+  <path d="M86 128 Q98 118 110 128 Q98 134 86 128 Z" fill="#2B1B12"/>
+  <path d="M146 128 Q158 118 170 128 Q158 134 146 128 Z" fill="#2B1B12"/>
+  <!-- nose and mouth -->
+  <path d="M116 150 Q128 144 140 150 Q140 160 128 164 Q116 160 116 150 Z" fill="#2B1B12"/>
+  <path d="M128 164 L128 172 M128 172 Q118 182 108 174 M128 172 Q138 182 148 174" stroke="#2B1B12" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <!-- open book -->
+  <path d="M40 206 Q84 190 128 208 Q172 190 216 206 L216 246 Q172 232 128 250 Q84 232 40 246 Z" fill="#FFFFFF" stroke="#2B1B12" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M128 208 L128 250" stroke="#2B1B12" stroke-width="5"/>
+  <path d="M56 214 Q88 205 116 216 M56 226 Q88 217 116 228" stroke="#2B1B12" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M140 216 Q168 205 200 214 M140 228 Q168 217 200 226" stroke="#1C5FB8" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <!-- paws -->
+  <ellipse cx="62" cy="238" rx="16" ry="11" fill="#FFF8EE" stroke="#2B1B12" stroke-width="4"/>
+  <ellipse cx="194" cy="238" rx="16" ry="11" fill="#FFF8EE" stroke="#2B1B12" stroke-width="4"/>
+</svg>
