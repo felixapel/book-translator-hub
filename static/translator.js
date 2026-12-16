@@ -1264,10 +1264,13 @@
                 return bcp47ToValidLanguage(rawLang);
             }
             const reader = (typeof window !== 'undefined') && (window.reader || window.book);
-            if (reader) {
-                const pkgMeta = reader.package && reader.package.metadata;
+            // CWA sets window.reader to the epub.js Reader; the Book (and its
+            // OPF package metadata) hangs off reader.book.
+            const book = reader && reader.book ? reader.book : reader;
+            if (book) {
+                const pkgMeta = book.package && book.package.metadata;
                 const rawLang = (pkgMeta && (pkgMeta.language || pkgMeta.lang))
-                    || (reader.metadata && (reader.metadata.language || reader.metadata.lang));
+                    || (book.metadata && (book.metadata.language || book.metadata.lang));
                 if (rawLang) {
                     const langStr = Array.isArray(rawLang) ? rawLang[0] : (typeof rawLang === 'object' ? (rawLang.value || rawLang.code) : rawLang);
                     const matched = bcp47ToValidLanguage(String(langStr));

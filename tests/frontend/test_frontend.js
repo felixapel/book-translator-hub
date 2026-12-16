@@ -1980,6 +1980,62 @@ async function assertCwaIframeLoadStaysDisconnectedWhenOff() {
     cwaDom.window.close();
 }
 
+async function assertCwaUsesEpubPackageLanguage() {
+    // CWA exposes epub.js as window.reader (the Reader); the OPF metadata
+    // lives on reader.book.package. The package dc:language is the book's
+    // declared language and must win over chapter markup, which is often a
+    // template leftover or missing entirely.
+    async function captureCwaSource(packageLanguage, chapterLang) {
+        const dom = new JSDOM('<!doctype html><body><div id="viewer"><iframe></iframe></div></body>', {
+            url: 'https://books.example.test/read/42/epub', runScripts: 'dangerously'
+        });
+        dom.window.BOOK_TRANSLATOR = {
+            apiUrl: '/bt-api', authMode: 'cwa_session', credentials: 'same-origin', readerType: 'cwa'
+        };
+        dom.window.localStorage.setItem('bt_prefetch', '0');
+        dom.window.requestAnimationFrame = cb => setTimeout(cb, 0);
+        dom.window.reader = {
+            book: { package: { metadata: { language: packageLanguage } } },
+            rendition: { currentLocation: () => ({ start: { cfi: 'epubcfi(/6/2!/4/2)' } }), on: () => {} }
+        };
+        const frameDoc = dom.window.document.querySelector('iframe').contentDocument;
+        if (chapterLang) frameDoc.documentElement.lang = chapterLang;
+        frameDoc.body.innerHTML = '<p id="source">Als Gregor Samsa eines Morgens erwachte.</p>';
+        frameDoc.getElementById('source').getBoundingClientRect = () => ({ width: 100, height: 20, left: 0, top: 0 });
+        const payloads = [];
+        dom.window.fetch = async (url, options) => {
+            if (String(url).endsWith('/provider-policy')) {
+                return { ok: true, status: 200, json: async () => ({
+                    primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef'
+                }), headers: { get: () => null } };
+            }
+            const payload = JSON.parse(options.body);
+            payloads.push(payload);
+            return { ok: true, status: 200, json: async () => ({
+                translations: payload.paragraphs.map(() => 'translated')
+            }), headers: { get: () => null } };
+        };
+        const script = dom.window.document.createElement('script');
+        script.textContent = code;
+        dom.window.document.body.appendChild(script);
+        await activateReader(dom.window);
+        const deadline = Date.now() + 1500;
+        while (!payloads.length && Date.now() < deadline) await wait(10);
+        dom.window.close();
+        return payloads;
+    }
+
+    const templateLang = await captureCwaSource('de', 'en');
+    assert.strictEqual(templateLang.length, 1, 'A CWA book with package metadata must translate');
+    assert.strictEqual(templateLang[0].source_lang, 'German',
+        'The EPUB package dc:language must win over leftover chapter markup');
+
+    const noMarkup = await captureCwaSource('de', null);
+    assert.strictEqual(noMarkup.length, 1,
+        'A CWA book without chapter lang attributes must still be detected from its package');
+    assert.strictEqual(noMarkup[0].source_lang, 'German');
+}
+
 async function assertCwaMutationRefreshesTextWithoutReplayingPluginWrites() {
     const mutationDom = new JSDOM('<!doctype html><body><div id="viewer"><iframe></iframe></div></body>', {
         url: 'https://books.example.test/read/42/epub', runScripts: 'dangerously'
@@ -2792,6 +2848,7 @@ async function runTest() {
     await assertKavitaUnsupportedManagedConfigsAreRejected();
     await assertKavitaReaderAdapterContract();
     await assertReaderSafetyAndLanguageResolution();
+    await assertCwaUsesEpubPackageLanguage();
     await assertBookPreferencesFollowSpaNavigation();
     await assertSpaNavigationWaitsForDestinationContent();
     await assertEmptyPreviousBookCanActivateDestination();
