@@ -112,6 +112,17 @@ fn bt(args: &[&str]) -> Output {
     Command::new(BIN).args(all).output().unwrap()
 }
 
+/// Only the installer opens the destination for writing. Concurrent forks in
+/// the test harness cannot inherit that descriptor and cause ETXTBSY on exec.
+fn install_admin(dest: &Path) {
+    let status = Command::new("install")
+        .args(["-m", "0755", "--", BIN])
+        .arg(dest)
+        .status()
+        .expect("run install for bt-admin fixture");
+    assert!(status.success(), "install {}: {status}", dest.display());
+}
+
 fn outcome(args: &[&str]) -> (i32, String, String) {
     let out = bt(args);
     (
@@ -565,18 +576,11 @@ fn remove_credential_missing_key_or_root_fails() {
 
 // --------------------------------------------------------------- image-version
 
-/// Run a freshly copied executable. Another test thread forking while the copy
-/// was open for writing makes `exec` fail with ETXTBSY until that fork execs.
-fn run_copy(exe: &Path, args: &[&str]) -> Output {
-    for _ in 0..100 {
-        match Command::new(exe).args(args).output() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                thread::sleep(std::time::Duration::from_millis(20));
-            }
-            result => return result.unwrap(),
-        }
-    }
-    panic!("executable stayed busy");
+fn image_version(exe: &Path, wanted: &str) -> Output {
+    Command::new(exe)
+        .args(["1", "image-version", wanted])
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -584,7 +588,7 @@ fn image_version_reads_version_beside_the_executable() {
     let tree = Tree::new();
     dir(&tree.path("app"), 0o755);
     let exe = tree.path("app/bt-admin");
-    fs::copy(BIN, &exe).unwrap();
+    install_admin(&exe);
     // (VERSION bytes, exit for "2.5.3", for "", for "2.5.4")
     type VersionCase<'a> = (&'a str, Option<&'a [u8]>, [i32; 3]);
     let cases: [VersionCase; 9] = [
@@ -608,7 +612,7 @@ fn image_version_reads_version_beside_the_executable() {
             fs::write(tree.path("app/VERSION"), content).unwrap();
         }
         for (wanted, code) in ["2.5.3", "", "2.5.4"].into_iter().zip(expected) {
-            let out = run_copy(&exe, &["1", "image-version", wanted]);
+            let out = image_version(&exe, wanted);
             assert_eq!(out.status.code(), Some(code), "{name} vs {wanted:?}");
             assert!(out.stdout.is_empty(), "{name}");
         }
@@ -617,11 +621,9 @@ fn image_version_reads_version_beside_the_executable() {
     fs::write(tree.path("app/VERSION"), "2.5.3\n").unwrap();
     dir(&tree.path("elsewhere"), 0o755);
     symlink(&exe, tree.path("elsewhere/bt-admin")).unwrap();
-    let out = run_copy(
-        &tree.path("elsewhere/bt-admin"),
-        &["1", "image-version", "2.5.3"],
-    );
+    let out = image_version(&tree.path("elsewhere/bt-admin"), "2.5.3");
     assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
 }
 
 // ---------------------------------------------------------------------- probes
@@ -903,8 +905,7 @@ fn root_cases() {
         return;
     }
     let tree = Tree::new();
-    fs::copy(BIN, tree.path("bt-admin")).unwrap();
-    fs::set_permissions(tree.path("bt-admin"), fs::Permissions::from_mode(0o755)).unwrap();
+    install_admin(&tree.path("bt-admin"));
     RUNTIME_BIN.set(tree.path("bt-admin")).unwrap();
     let owner = |path: &Path| {
         let meta = fs::symlink_metadata(path).unwrap();
