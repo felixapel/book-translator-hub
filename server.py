@@ -2248,6 +2248,18 @@ def translate_batch_endpoint():
 
 
 
+@app.route("/export/limits")
+def export_limits():
+    """Expose the authenticated API's effective limits before chapter completion."""
+    return jsonify({
+        "max_paragraphs": BT_MAX_EXPORT_PARAGRAPHS,
+        "max_paragraph_chars": BT_MAX_PARAGRAPH_CHARS,
+        "max_total_chars": BT_MAX_EXPORT_TOTAL_CHARS,
+        "max_title_chars": BT_MAX_EXPORT_TITLE_CHARS,
+        "max_content_bytes": app.config["MAX_CONTENT_LENGTH"],
+    })
+
+
 @app.route("/export/epub", methods=["POST"])
 def export_epub():
     """Rebuild a minimal EPUB from already-translated chapter text.

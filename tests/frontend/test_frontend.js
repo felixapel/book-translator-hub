@@ -2351,6 +2351,10 @@ async function assertCalibreTocAnchorsRemainDistinctFromProseLinks() {
 }
 
 async function assertExportCountsChapterAndConfirmsPartial() {
+    const exportLimits = {
+        max_paragraphs: 500, max_total_chars: 1048576, max_title_chars: 200,
+        max_paragraph_chars: 8000, max_content_bytes: 2097152,
+    };
     // Source contract: export must snapshot the whole chapter, show counts
     // in an explicit dialog, and never POST a partial EPUB silently.
     assert(/function buildExportSnapshot\(\)/.test(code),
@@ -2414,6 +2418,7 @@ async function assertExportCountsChapterAndConfirmsPartial() {
                     headers: { get: () => null }
                 };
             }
+            if (path.endsWith('/export/limits')) return { ok: true, status: 200, json: async () => exportLimits };
             if (path.endsWith('/export/epub')) {
                 exportPosts.push(JSON.parse(options.body));
                 return {
@@ -2595,6 +2600,7 @@ async function assertExportCountsChapterAndConfirmsPartial() {
                 if (path.endsWith('/provider-policy')) {
                     return { ok: true, status: 200, json: async () => ({ primary: 'local', fallback: null, generation: '0123456789abcdef0123456789abcdef' }), headers: { get: () => null } };
                 }
+                if (path.endsWith('/export/limits')) return { ok: true, status: 200, json: async () => exportLimits };
                 if (path.endsWith('/export/epub')) {
                     simplePosts.push(JSON.parse(options.body));
                     return { ok: true, status: 200, blob: async () => ({}), json: async () => ({}), headers: { get: () => null } };
@@ -2623,6 +2629,9 @@ async function assertExportCountsChapterAndConfirmsPartial() {
             win.document.getElementById('bt-gear').click();
             win.document.querySelector('[data-action="export-epub"]').click();
             if (finishChapter) {
+                const dialogDeadline = Date.now() + 2000;
+                while (!win.document.querySelector('[data-export-action="translate-missing"]')
+                        && Date.now() < dialogDeadline) await wait(10);
                 win.document.querySelector('[data-export-action="translate-missing"]').click();
                 await wait(30);
                 releaseVisible();
@@ -2867,6 +2876,7 @@ async function runTest() {
     await assertPositionControlsFollowTheInterfaceLanguage();
     await assertSourcePickerFollowsTheInterfaceLanguage();
     await assertStalePolicyIsRefetchedWithoutTranslationReplay();
+    for (const test of Object.values(require('./reader_reliability'))) await test(code, loaderCode);
     await assertAmbiguous429IsTerminal();
     await assertConfiguredBatchSizeIsUsed();
     await assertSafe429RetryBoundSurvivesRediscovery();

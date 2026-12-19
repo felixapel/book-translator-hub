@@ -25,6 +25,26 @@
     var sessionPromise = null;
     var sessionRefreshTimer = null;
 
+    // Cover both headers and JSON decoding. Only a timely result can install
+    // assets or schedule another session renewal.
+    async function readBootstrapJson(send, failure) {
+        var controller = new AbortController();
+        var timer;
+        var deadline = new Promise(function (_, reject) {
+            timer = setTimeout(function () {
+                reject(new Error(failure));
+                controller.abort();
+            }, 12000);
+        });
+        try {
+            var response = await Promise.race([send(controller.signal), deadline]);
+            if (!response.ok) { throw new Error(failure); }
+            return await Promise.race([response.json(), deadline]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     function exactKavitaRoute(pathname) {
         return /^\/library\/[1-9][0-9]*\/series\/[1-9][0-9]*\/book\/[1-9][0-9]*\/?$/.test(pathname);
     }
@@ -167,16 +187,16 @@
         var headers = { Accept: 'application/json' };
         var accessToken = kavitaAccessToken();
         if (accessToken) { headers.Authorization = 'Bearer ' + accessToken; }
-        sessionPromise = fetch('/bt-api/session', {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            redirect: 'error',
-            headers: headers
-        }).then(function (response) {
-            if (!response.ok) { throw new Error('reader session unavailable'); }
-            return response.json();
-        }).then(function (payload) {
+        sessionPromise = readBootstrapJson(function (signal) {
+            return fetch('/bt-api/session', {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                redirect: 'error',
+                headers: headers,
+                signal: signal
+            });
+        }, 'reader session unavailable').then(function (payload) {
             var expiresIn = payload && Number(payload.expires_in);
             if (!payload || payload.status !== 'ok'
                     || payload.reader_type !== managedConfig.readerType
@@ -185,7 +205,7 @@
                     || expiresIn < 1 || expiresIn > 300) {
                 throw new Error('invalid reader session response');
             }
-            scheduleSessionRefresh(expiresIn);
+            if (isSupportedRoute(managedConfig)) scheduleSessionRefresh(expiresIn);
         }).finally(function () {
             sessionPromise = null;
         });
@@ -276,15 +296,15 @@
     }
 
     installSpaHooks();
-    fetch('/bt-config.json', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        redirect: 'error',
-        headers: { Accept: 'application/json' }
-    }).then(function (response) {
-        if (!response.ok) { throw new Error('browser configuration unavailable'); }
-        return response.json();
-    }).then(function (managed) {
+    readBootstrapJson(function (signal) {
+        return fetch('/bt-config.json', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            redirect: 'error',
+            headers: { Accept: 'application/json' },
+            signal: signal
+        });
+    }, 'browser configuration unavailable').then(function (managed) {
         managedConfig = validateManagedConfig(managed);
         if (managedConfig.authMode === 'reader_session') {
             window.__BT_REFRESH_SESSION = exchangeReaderSession;

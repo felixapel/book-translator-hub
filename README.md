@@ -53,7 +53,7 @@
 - **Per-book glossary:** Pin how names and terms are translated so they stay consistent across chapters.
 - **Visible work first:** The first visible paragraph is sent on its own, and visible paragraphs go ahead of a bounded lookahead window. Latency still depends on the provider, model, network and cache.
 - **Layered cache:** An in-memory cache in the browser and a private SQLite (WAL) cache on the server, so a re-read chapter is not translated again. Managed profiles do not store translated text in browser storage.
-- **Export:** Save the translated chapter as a small EPUB. A partial export lists the translated and missing paragraphs and asks for confirmation first.
+- **Export:** Save the translated chapter as an EPUB. A partial export shows the translated and missing counts and asks for confirmation first. If the chapter needs several files, download each numbered part in order.
 - **Manual activation:** Every book opens with translation off. Book text is sent only after the reader turns a mode on.
 - **Text styles:** Default, High contrast and Large text presets for the translations. Overlay animations switch off when the system asks for reduced motion.
 

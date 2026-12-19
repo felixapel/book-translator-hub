@@ -43,8 +43,8 @@ BASE_IMAGE = (
 OPERATOR_DOCKERFILE = ROOT / "Dockerfile.btctl"
 NODE_VERSION = "24.18.0"
 APK_PACKAGES = {
-    "busybox": "1.37.0-r34",
-    "busybox-binsh": "1.37.0-r34",
+    "busybox": "1.37.0-r35",
+    "busybox-binsh": "1.37.0-r35",
     "krb5-libs": "1.22.4-r0",
     "libcrypto3": "3.5.10-r0",
     "libssl3": "3.5.10-r0",
@@ -56,7 +56,7 @@ APK_PACKAGES = {
     "nginx": "1.30.9-r0",
     "pcre2": "10.49-r0",
     "sqlite-libs": "3.54.1-r1",
-    "ssl_client": "1.37.0-r34",
+    "ssl_client": "1.37.0-r35",
     "zlib": "1.4-r0",
 }
 

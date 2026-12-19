@@ -180,7 +180,14 @@ cannot detach an active API container from its bind source.
   old unversioned markers) or a
   full marker inventory trigger a browser-cache reset so stale revision-zero
   entries never become eligible again. EPUB export selects cached
-  translations from the current chapter in document order.
+  translations from the current chapter in document order. When the reader
+  requests an export, the overlay checks the authenticated API's current
+  limits before offering to translate missing paragraphs. It groups whole
+  paragraphs by count, Unicode character count and serialized UTF-8 request
+  size. Each part of a multipart export requires a separate download action.
+  A paragraph that cannot fit alone stops the export without truncating text.
+  Upgrade the API before the overlay in split installations. If limit
+  discovery fails, reading still works and the reader can retry export.
 
 ### Backend (`book-translator-api`)
 
@@ -196,7 +203,8 @@ reference parity.
   scoped hashes and never expose upstream user ids to cache or metrics.
 - **Flask Server (`server.py`)**: Exposes translation endpoints `/translate`,
   `/translate/batch` and SSE streaming `/translate/stream`, per-book
-  `/glossary` and `/feedback` endpoints, `/export/epub`, and metrics and health
+  `/glossary` and `/feedback` endpoints, `GET /export/limits`,
+  `POST /export/epub`, and metrics and health
   probes. The bundled overlay uses `/translate/batch`; `/translate/stream` and
   `/translate` serve API clients. Only shallow
   liveness/readiness routes bypass authentication. Observability uses a fixed
