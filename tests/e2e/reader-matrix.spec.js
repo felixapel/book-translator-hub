@@ -58,6 +58,32 @@ async function scenario(page, reader, { expire = false } = {}) {
 }
 
 for (const reader of ['CWA', 'Kavita']) {
+    test(reader + ' confirms completion and each download when the API requires multiple parts', async ({ page }) => {
+        const { exports, calls, doc } = await scenario(page, reader);
+        await page.route('**/bt-api/export/limits', route => route.fulfill({ json: {
+            max_paragraphs: 1, max_total_chars: 1024, max_title_chars: 80,
+            max_paragraph_chars: 8000, max_content_bytes: 4096,
+        } }));
+        await page.locator('#bt-toggle').click();
+        await expect(doc.locator('#one .bt-translation')).toBeVisible();
+        await page.locator('#bt-gear').click();
+        await page.locator('[data-action="export-epub"]').click();
+        const complete = page.locator('[data-export-action="translate-parts"]');
+        await expect(complete).toBeVisible();
+        expect(calls).toHaveLength(1);
+        await complete.click();
+        const download = page.locator('[data-export-action="download-part"]');
+        for (const part of [1, 2]) {
+            await expect(download).toBeFocused();
+            expect(exports).toHaveLength(part - 1);
+            const file = page.waitForEvent('download');
+            await page.keyboard.press('Enter');
+            expect((await file).suggestedFilename()).toBe(`translation-complete-part-${part}-of-2.epub`);
+        }
+        expect(exports.map(e => e.paragraphs)).toEqual([['ES First page content'], ['ES Second page content']]);
+        expect(calls).toHaveLength(2);
+    });
+
     test(reader + ' page turns in original, bilingual and translated mode preserve order across renewal', async ({ page }) => {
         const { calls, sessions, doc, root, turn } = await scenario(page, reader, { expire: true });
         const toggle = page.locator('#bt-toggle');

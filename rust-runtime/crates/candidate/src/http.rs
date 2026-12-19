@@ -500,7 +500,7 @@ async fn session(
 fn route_methods(path: &str) -> Option<&'static [&'static str]> {
     match path {
         "/ping" | "/health" | "/ready" | "/health/deep" | "/provider-policy" | "/stats"
-        | "/metrics" | "/feedback/summary" => Some(&["GET", "HEAD", "OPTIONS"]),
+        | "/metrics" | "/feedback/summary" | "/export/limits" => Some(&["GET", "HEAD", "OPTIONS"]),
         "/translate" | "/translate/batch" | "/translate/stream" | "/export/epub" | "/feedback"
         | "/cache/cleanup" => Some(&["POST", "OPTIONS"]),
         "/glossary" => Some(&["GET", "HEAD", "POST", "DELETE", "OPTIONS"]),
@@ -633,7 +633,12 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
     if let Some((policy, storage)) = &state.m2
         && matches!(
             path,
-            "/export/epub" | "/glossary" | "/feedback" | "/feedback/summary" | "/cache/cleanup"
+            "/export/epub"
+                | "/export/limits"
+                | "/glossary"
+                | "/feedback"
+                | "/feedback/summary"
+                | "/cache/cleanup"
         )
     {
         if path == "/cache/cleanup"

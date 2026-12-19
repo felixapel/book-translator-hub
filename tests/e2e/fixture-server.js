@@ -118,6 +118,12 @@ const server = http.createServer((request, response) => {
         });
         return;
     }
+    if (url.pathname === '/bt-api/export/limits' && request.method === 'GET') {
+        return sendJson(response, 200, {
+            max_paragraphs: 500, max_total_chars: 1048576, max_title_chars: 200,
+            max_paragraph_chars: 8000, max_content_bytes: 2097152,
+        });
+    }
     if (url.pathname === '/bt-api/provider-policy') {
         response.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',

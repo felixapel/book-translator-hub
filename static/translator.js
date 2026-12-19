@@ -430,7 +430,6 @@
     const defaultLang = langMap[browserCode] || 'Spanish';
     let TARGET_LANG = bookPrefGet('bt_lang') || cfg.targetLang || defaultLang;
 
-    const BT_CLIENT_MAX_INFLIGHT = 1;
     const BT_CLIENT_RATE_LIMIT_BACKOFF_MS = 10000;
     const BT_CLIENT_MAX_RATE_LIMIT_RESPONSES = 3;
     const BT_CLIENT_MAX_RETRY_AFTER_SECONDS = 60;
@@ -443,6 +442,7 @@
     let prefetchQueue = [];
     // An explicit chapter request outlives viewport-based queue rebuilds.
     let exportWork = null;
+    let cancelExportDialog = null;
     let isPumpRunning = false;
     // Offline-first: while true the pump issues no network work. Queues and
     // persisted translations stay intact, so already-translated content
@@ -452,11 +452,12 @@
     // host reader origin and intercept reader traffic. Offline resilience
     // therefore means gating our own pump, not owning the network layer.
     let isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let offlineEpoch = 0;
     let rateLimitUntil = 0;
     let nextPrefetchAt = 0;
     let firstVisibleBatchCompleted = false;
-    let lastFirstVisibleHash = null;
-    let pendingFirstVisibleHash = null; // 2-poll debounce for the page-turn detector
+    let lastPageMarker = null;
+    let pendingPageMarker = null; // two consecutive observations confirm a page turn
 
     let readerRouteActive = false;
     let readerScopeGeneration = 0;
@@ -755,6 +756,8 @@
 
     function newGeneration() {
         generation++;
+        lastPageMarker = null;
+        pendingPageMarker = null;
         pendingAnchorRelocation = null;
         invalidateParagraphsCache();
         rateLimitResponses.clear();
@@ -762,7 +765,8 @@
         paragraphTextCache = new WeakMap();
         visibleQueue = [];
         prefetchQueue = [];
-        exportWork = null;
+        cancelExportDialog?.();
+        releaseExportWork();
         chapterDone = 0;
         inflightCount = 0;
         isTranslating = false;
@@ -837,6 +841,11 @@
             exportFailedNote: 'Previously failed paragraphs that will be retried: {n}',
             exportDownloadPartial: 'Download partial EPUB',
             exportTranslateMissing: 'Translate missing paragraphs',
+            exportTranslateParts: 'Translate missing paragraphs for a multi-part export',
+            exportPart: 'Download part {i} of {n}',
+            exportPartBody: 'Each part is a separate EPUB. Download the parts in order.',
+            exportLimitsUnavailable: 'Could not verify export limits. Try again.',
+            exportOverLimit: 'The chapter cannot fit within the export limits. No EPUB was requested.',
             exportCancel: 'Cancel',
             exportDoneComplete: 'Complete EPUB downloaded. ({done} of {total} paragraphs)',
             exportDonePartial: 'Partial EPUB downloaded. ({done} of {total} paragraphs; {missing} missing)',
@@ -889,6 +898,11 @@
             exportFailedNote: 'Párrafos que fallaron antes y se reintentarán: {n}',
             exportDownloadPartial: 'Descargar EPUB parcial',
             exportTranslateMissing: 'Traducir párrafos faltantes',
+            exportTranslateParts: 'Traducir los párrafos faltantes para exportar en varias partes',
+            exportPart: 'Descargar parte {i} de {n}',
+            exportPartBody: 'Cada parte es un EPUB independiente. Descarga las partes en orden.',
+            exportLimitsUnavailable: 'No se pudieron comprobar los límites de exportación. Vuelve a intentarlo.',
+            exportOverLimit: 'El capítulo supera los límites de exportación. No se solicitó ningún EPUB.',
             exportCancel: 'Cancelar',
             exportDoneComplete: 'EPUB completo descargado. ({done} de {total} párrafos)',
             exportDonePartial: 'EPUB parcial descargado. ({done} de {total} párrafos; {missing} sin traducir)',
@@ -941,6 +955,11 @@
             exportFailedNote: 'Paragraphes en échec précédemment, réessayés : {n}',
             exportDownloadPartial: 'Télécharger l’EPUB partiel',
             exportTranslateMissing: 'Traduire les paragraphes manquants',
+            exportTranslateParts: 'Traduire les paragraphes manquants pour un export en plusieurs parties',
+            exportPart: 'Télécharger la partie {i} sur {n}',
+            exportPartBody: 'Chaque partie est un EPUB distinct. Téléchargez les parties dans l’ordre.',
+            exportLimitsUnavailable: 'Impossible de vérifier les limites d’export. Réessayez.',
+            exportOverLimit: 'Le chapitre dépasse les limites d’export. Aucun EPUB demandé.',
             exportCancel: 'Annuler',
             exportDoneComplete: 'EPUB complet téléchargé. ({done} sur {total} paragraphes)',
             exportDonePartial: 'EPUB partiel téléchargé. ({done} sur {total} paragraphes ; {missing} manquants)',
@@ -993,6 +1012,11 @@
             exportFailedNote: 'Zuvor fehlgeschlagene Absätze, die erneut versucht werden: {n}',
             exportDownloadPartial: 'Teilweises EPUB herunterladen',
             exportTranslateMissing: 'Fehlende Absätze übersetzen',
+            exportTranslateParts: 'Fehlende Absätze für einen mehrteiligen Export übersetzen',
+            exportPart: 'Teil {i} von {n} herunterladen',
+            exportPartBody: 'Jeder Teil ist eine eigene EPUB-Datei. Lade die Teile der Reihe nach herunter.',
+            exportLimitsUnavailable: 'Exportgrenzen konnten nicht geprüft werden. Versuche es erneut.',
+            exportOverLimit: 'Das Kapitel überschreitet die Exportgrenzen. Es wurde keine EPUB-Datei angefordert.',
             exportCancel: 'Abbrechen',
             exportDoneComplete: 'Vollständiges EPUB heruntergeladen. ({done} von {total} Absätzen)',
             exportDonePartial: 'Teilweises EPUB heruntergeladen. ({done} von {total} Absätzen; {missing} fehlend)',
@@ -1045,6 +1069,11 @@
             exportFailedNote: 'Parágrafos que falharam antes e serão tentados novamente: {n}',
             exportDownloadPartial: 'Baixar EPUB parcial',
             exportTranslateMissing: 'Traduzir parágrafos faltantes',
+            exportTranslateParts: 'Traduzir os parágrafos em falta para exportar em várias partes',
+            exportPart: 'Descarregar parte {i} de {n}',
+            exportPartBody: 'Cada parte é um EPUB separado. Descarrega as partes por ordem.',
+            exportLimitsUnavailable: 'Não foi possível verificar os limites de exportação. Tenta novamente.',
+            exportOverLimit: 'O capítulo excede os limites de exportação. Nenhum EPUB foi solicitado.',
             exportCancel: 'Cancelar',
             exportDoneComplete: 'EPUB completo baixado. ({done} de {total} parágrafos)',
             exportDonePartial: 'EPUB parcial baixado. ({done} de {total} parágrafos; {missing} faltantes)',
@@ -2087,6 +2116,7 @@
         // 1. Filter for content, layout, and exclusions.
         const filtered = rawElements.filter(el => {
             if (isPluginNode(el) || isReaderChromeNode(el)) return false;
+            if (el.hasAttribute('data-original-text') && !originalContent.has(el)) return false;
             const text = (el.dataset.originalText ?? el.textContent).trim();
             if (text.length < 2) return false;
 
@@ -2325,7 +2355,7 @@
             }
         }
         const text = getParagraphText(anchor.element);
-        if (text) lastFirstVisibleHash = hashText(text);
+        if (text) lastPageMarker = hashText(text);
     }
 
     function withCwaReaderAnchor(write, visible) {
@@ -2573,7 +2603,7 @@
             return {
                 el, text, hash,
                 translation: isBadTranslation(cached) ? null : cached,
-                oversized: text.length > CLIENT_MAX_PARAGRAPH_CHARS,
+                oversized: paragraphTooLong(text),
                 failed: failedParagraphs.has(hash),
             };
         });
@@ -2630,7 +2660,7 @@
             && texts.every((text, index) => text === snap.texts[index]);
     }
 
-    function promptExportAction(snap) {
+    function promptExportAction(snap, { multipart = false, part = null } = {}) {
         return new Promise(resolve => {
             const gear = document.getElementById('bt-gear');
             const previousFocus = document.activeElement;
@@ -2643,32 +2673,45 @@
             dialog.setAttribute('dir', 'auto');
             const escText = (value) => String(value).replace(/[&<>"]/g,
                 c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const button = (action, label, primary = false) =>
+                `<button type="button" class="bt-export-btn${primary ? ' bt-export-primary' : ''}" data-export-action="${action}">${escText(label)}</button>`;
             const notes = [];
-            if (snap.oversized) notes.push(exportFill(t.exportOversizedNote, { n: snap.oversized }));
-            if (snap.failed) notes.push(exportFill(t.exportFailedNote, { n: snap.failed }));
+            const actions = [];
+            let title = t.exportPartialTitle;
+            let body = exportFill(t.exportPartialBody, {
+                done: snap.translated, total: snap.total, missing: snap.missing });
+            if (part) {
+                title = exportFill(t.exportPart, part);
+                body = t.exportPartBody;
+                actions.push(button('download-part', title, true));
+            } else {
+                if (snap.oversized) notes.push(exportFill(t.exportOversizedNote, { n: snap.oversized }));
+                if (snap.failed) notes.push(exportFill(t.exportFailedNote, { n: snap.failed }));
+                if (snap.translated) actions.push(button('download-partial', t.exportDownloadPartial, true));
+                if (snap.eligible) {
+                    const label = multipart ? t.exportTranslateParts : t.exportTranslateMissing;
+                    actions.push(button(multipart ? 'translate-parts' : 'translate-missing', `${label} (${snap.eligible})`));
+                }
+            }
+            actions.push(button('cancel', t.exportCancel));
             dialog.innerHTML =
-                `<div class="bt-export-title" id="bt-export-title">${escText(t.exportPartialTitle)}</div>` +
-                `<p class="bt-export-body" id="bt-export-body">${escText(exportFill(t.exportPartialBody, {
-                    done: snap.translated, total: snap.total, missing: snap.missing }))}</p>` +
+                `<div class="bt-export-title" id="bt-export-title">${escText(title)}</div>` +
+                `<p class="bt-export-body" id="bt-export-body">${escText(body)}</p>` +
                 notes.map(note => `<p class="bt-export-note">${escText(note)}</p>`).join('') +
-                `<div class="bt-export-actions">` +
-                (snap.translated > 0
-                    ? `<button type="button" class="bt-export-btn bt-export-primary" data-export-action="download-partial">${escText(t.exportDownloadPartial)}</button>` : '') +
-                (snap.eligible > 0
-                    ? `<button type="button" class="bt-export-btn" data-export-action="translate-missing">${escText(t.exportTranslateMissing)} (${snap.eligible})</button>` : '') +
-                `<button type="button" class="bt-export-btn" data-export-action="cancel">${escText(t.exportCancel)}</button>` +
-                `</div>`;
+                `<div class="bt-export-actions">${actions.join('')}</div>`;
             document.body.appendChild(dialog);
             let settled = false;
             const finish = (action) => {
                 if (settled) return;
                 settled = true;
+                cancelExportDialog = null;
                 document.removeEventListener('keydown', onKeydown, true);
                 dialog.remove();
                 const restore = gear && document.contains(gear) ? gear : previousFocus;
-                if (restore && typeof restore.focus === 'function') restore.focus();
+                if (readerRouteActive && restore && typeof restore.focus === 'function') restore.focus();
                 resolve(action);
             };
+            cancelExportDialog = () => finish('cancel');
             const onKeydown = (event) => {
                 if (event.key === 'Escape') {
                     event.preventDefault();
@@ -2689,60 +2732,116 @@
             dialog.querySelectorAll('[data-export-action]').forEach(button => {
                 button.onclick = () => finish(button.dataset.exportAction);
             });
-            const firstButton = dialog.querySelector('[data-export-action="download-partial"]')
+            // Prefer a download over an action that can submit missing text.
+            const firstButton = dialog.querySelector('[data-export-action="download-part"]')
+                || dialog.querySelector('[data-export-action="download-partial"]')
                 || dialog.querySelector('[data-export-action="translate-missing"]')
+                || dialog.querySelector('[data-export-action="translate-parts"]')
                 || dialog.querySelector('[data-export-action="cancel"]');
             if (firstButton) window.requestAnimationFrame(() => firstButton.focus());
         });
     }
 
-    function downloadExportedEpub(snap) {
-        if (!exportSnapshotIsCurrent(snap) || !exportTextsUnchanged(snap)) {
-            showToast(t.exportStale);
-            return Promise.resolve(false);
+    async function loadExportLimits(snap) {
+        const limits = await withRequestDeadline(12000, async signal => {
+            const response = await fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/limits`, {
+                method: 'GET', headers: apiRequestHeaders(),
+                credentials: apiRequestCredentials(), cache: 'no-store', signal,
+            }), { userAction: true, isCurrent: () => !signal.aborted && exportSnapshotIsCurrent(snap) });
+            return response?.ok ? response.json() : null;
+        });
+        const keys = ['max_paragraphs', 'max_paragraph_chars', 'max_total_chars',
+            'max_title_chars', 'max_content_bytes'];
+        if (!limits || !keys.every(key => Number.isSafeInteger(limits[key]) && limits[key] > 0)) return null;
+        // The managed nginx location also enforces a 3 MiB body limit.
+        return TRANSLATOR_URL === '/bt-api'
+            ? { ...limits, max_content_bytes: Math.min(limits.max_content_bytes, 3 * 1024 * 1024) }
+            : limits;
+    }
+
+    // Plan the entire download before sending a part. Count the UTF-8 bytes
+    // of escaped JSON exactly once per paragraph, including array separators.
+    function planExport(snap, limits) {
+        const payload = {
+            title: (document.title || t.exportTitleFallback).trim(),
+            source_lang: snap.token.source, target_lang: snap.token.target,
+            book_id: snap.token.book_id, chapter_id: snap.token.chapter_id,
+            paragraphs: [],
+        };
+        payload.title = Array.from(payload.title).slice(0, limits.max_title_chars).join('');
+        const size = value => new Blob([JSON.stringify(value)]).size;
+        const base = size(payload);
+        // Even a single nonempty string needs two quotes and one byte.
+        if (base + 3 > limits.max_content_bytes) return null;
+        const parts = [];
+        let bytes = base;
+        let chars = 0;
+        for (const text of snap.texts) {
+            const length = Array.from(text).length;
+            const encoded = size(text);
+            if (length > limits.max_paragraph_chars || length > limits.max_total_chars
+                    || base + encoded > limits.max_content_bytes) return null;
+            if (payload.paragraphs.length && (payload.paragraphs.length >= limits.max_paragraphs
+                    || chars + length > limits.max_total_chars
+                    || bytes + 1 + encoded > limits.max_content_bytes)) {
+                parts.push(JSON.stringify(payload));
+                payload.paragraphs = [];
+                bytes = base;
+                chars = 0;
+            }
+            bytes += encoded + (payload.paragraphs.length ? 1 : 0);
+            chars += length;
+            payload.paragraphs.push(text);
         }
-        const scope = { book_id: snap.token.book_id, chapter_id: snap.token.chapter_id };
-        return fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/epub`, {
-            method: 'POST',
-            headers: apiRequestHeaders({ json: true }),
-            credentials: apiRequestCredentials(),
-            body: JSON.stringify({
-                paragraphs: snap.texts,
-                title: (document.title || t.exportTitleFallback).slice(0, 200),
-                source_lang: SOURCE_LANG,
-                target_lang: TARGET_LANG,
-                book_id: scope.book_id,
-                chapter_id: scope.chapter_id,
-            }),
-        }), {
-            userAction: true,
-            isCurrent: () => readerBookIsCurrent() && currentBookId() === scope.book_id
-                && exportSnapshotIsCurrent(snap) && exportTextsUnchanged(snap),
-        }).then((resp) => {
-            if (!resp || !resp.ok) throw new Error(`HTTP ${resp ? resp.status : 401}`);
-            return resp.blob();
-        }).then((blob) => {
-            if (!exportSnapshotIsCurrent(snap) || !exportTextsUnchanged(snap)) {
+        if (payload.paragraphs.length) parts.push(JSON.stringify(payload));
+        return parts;
+    }
+
+    async function downloadExportedEpub(snap, parts) {
+        const current = () => exportSnapshotIsCurrent(snap) && exportTextsUnchanged(snap);
+        const name = snap.complete ? 'translation-complete' : 'translation-partial';
+        for (const [index, body] of parts.entries()) {
+            const part = { i: index + 1, n: parts.length };
+            if (parts.length > 1 && await promptExportAction(snap, { part }) !== 'download-part') {
+                showToast(t.exportCancelled);
+                return false;
+            }
+            if (!current()) {
+                showToast(t.exportStale);
+                return false;
+            }
+            const blob = await withRequestDeadline(REQUEST_TIMEOUT_MS, async signal => {
+                const response = await fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/export/epub`, {
+                    method: 'POST', headers: apiRequestHeaders({ json: true }),
+                    credentials: apiRequestCredentials(), body, signal,
+                }), { userAction: true, isCurrent: () => !signal.aborted && current() });
+                if (!response?.ok) throw new Error('EPUB export failed');
+                return response.blob();
+            });
+            if (!current()) {
                 showToast(t.exportStale);
                 return false;
             }
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
             anchor.href = url;
-            anchor.download = snap.complete ? 'translation-complete.epub' : 'translation-partial.epub';
+            const suffix = parts.length > 1 ? `-part-${part.i}-of-${part.n}` : '';
+            anchor.download = `${name}${suffix}.epub`;
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
             setTimeout(() => URL.revokeObjectURL(url), 5000);
-            showToast(snap.complete
-                ? exportFill(t.exportDoneComplete, { done: snap.translated, total: snap.total })
-                : exportFill(t.exportDonePartial, {
-                    done: snap.translated, total: snap.total, missing: snap.missing }));
-            return true;
-        }).catch(() => {
-            showToast(t.exportFailed);
-            return false;
-        });
+        }
+        showToast(snap.complete
+            ? exportFill(t.exportDoneComplete, { done: snap.translated, total: snap.total })
+            : exportFill(t.exportDonePartial, {
+                done: snap.translated, total: snap.total, missing: snap.missing }));
+        return true;
+    }
+
+    function releaseExportWork() {
+        exportWork?.onIdle?.();
+        exportWork = null;
     }
 
     async function completeMissingForExport(snap) {
@@ -2766,30 +2865,44 @@
         try {
             if (ui.mode === 'off') setMode('bilingual', { silent: true });
             else await translateCurrentPage();
-            // The pump pops an item only after visible work settles, so a
-            // concurrent visible request cannot cause duplicate submissions.
-            const deadline = Date.now() + REQUEST_TIMEOUT_MS;
-            while (exportWork === work && isPumpRunning && Date.now() < deadline) {
-                if (!exportScopeIsCurrent(snap)) return null;
-                await new Promise(resolve => setTimeout(resolve, 50));
+            // Each batch has its own deadline. A large chapter may take
+            // longer than one request, so wait for idle or invalidation.
+            if (exportWork === work && isPumpRunning) {
+                await new Promise(resolve => { work.onIdle = resolve; });
             }
             if (exportWork !== work || !exportSnapshotIsCurrent(snap)) return null;
             return buildExportSnapshot();
         } finally {
-            if (exportWork === work) exportWork = null;
+            if (exportWork === work) releaseExportWork();
         }
     }
 
     async function runExportFlow(snap) {
-        let current = snap;
+        const limits = await loadExportLimits(snap).catch(() => null);
+        if (!exportSnapshotIsCurrent(snap)) {
+            showToast(t.exportStale);
+            return false;
+        }
+        if (!limits) {
+            showToast(t.exportLimitsUnavailable);
+            return false;
+        }
+        paragraphLimit = Math.min(CLIENT_MAX_PARAGRAPH_CHARS, limits.max_paragraph_chars);
+        let current = buildExportSnapshot();
         for (;;) {
-            if (current.complete) return downloadExportedEpub(current);
-            const action = await promptExportAction(current);
+            const parts = planExport(current, limits);
+            if (!parts) {
+                showToast(t.exportOverLimit);
+                return false;
+            }
+            if (current.complete) return downloadExportedEpub(current, parts);
+            const multipart = parts.length > 1 || current.translated + current.eligible > limits.max_paragraphs;
+            const action = await promptExportAction(current, { multipart });
             if (action === 'cancel') {
                 showToast(t.exportCancelled);
                 return false;
             }
-            if (action === 'download-partial') return downloadExportedEpub(current);
+            if (action === 'download-partial') return downloadExportedEpub(current, parts);
             const after = await completeMissingForExport(current);
             if (!after) {
                 showToast(t.exportStale);
@@ -2819,7 +2932,13 @@
             return Promise.resolve(false);
         }
         exportInProgress = true;
-        return runExportFlow(snap).finally(() => { exportInProgress = false; });
+        return runExportFlow(snap).catch(() => {
+            showToast(exportScopeIsCurrent(snap) ? t.exportFailed : t.exportStale);
+            return false;
+        }).finally(() => {
+            paragraphLimit = CLIENT_MAX_PARAGRAPH_CHARS;
+            exportInProgress = false;
+        });
     }
 
     // ── Translation engine ─────────────────────────────────────────────
@@ -2834,6 +2953,12 @@
     // with a 413 that would fail the WHOLE batch. Skip oversized elements
     // client-side — they are almost always mis-detected wrappers, not prose.
     const CLIENT_MAX_PARAGRAPH_CHARS = 7500;
+    let paragraphLimit = CLIENT_MAX_PARAGRAPH_CHARS;
+
+    function paragraphTooLong(text) {
+        // Both engines count Unicode scalar values, not UTF-16 code units.
+        return text.length > paragraphLimit && Array.from(text).length > paragraphLimit;
+    }
 
     function apiRequestCredentials() {
         return configuredCredentials || (
@@ -2880,57 +3005,32 @@
             cloudFallbackBook = null;
             buildMenu();
         }
-        providerPolicyPromise = (async () => {
-            const controller = requests.start();
-            let timedOut = false;
-            let deadline = null;
-            const send = () => fetch(`${TRANSLATOR_URL}/provider-policy`, {
+        providerPolicyPromise = withRequestDeadline(PROVIDER_POLICY_TIMEOUT_MS, async signal => {
+            const response = await fetchWithSessionRefresh(() => fetch(`${TRANSLATOR_URL}/provider-policy`, {
                 method: 'GET', headers: apiRequestHeaders(),
-                credentials: apiRequestCredentials(), cache: 'no-store', signal: controller.signal,
-            });
-            const work = (async () => {
-                const response = await fetchWithSessionRefresh(send, {
-                    isCurrent: () => !timedOut && !controller.signal.aborted,
-                });
-                if (!response || !response.ok || timedOut || controller.signal.aborted) return false;
-                const policy = await response.json();
-                if (timedOut || controller.signal.aborted || !validProviderPolicy(policy)) return false;
-                if (policy.primary === 'local') remoteApprovalRequired = false;
-                else if (lastPrimaryLocality === 'local') remoteApprovalRequired = true;
-                lastPrimaryLocality = policy.primary;
-                providerPolicyState = policy;
-                if (policy.fallback !== 'remote') cloudFallbackBook = null;
-                else if (consentScope && readerScopeGeneration === consentGeneration
-                        && generation === requestGeneration && readerBookIsCurrent(consentScope)
-                        && previousPolicy?.generation === policy.generation
-                        && previousPolicy.primary === policy.primary
-                        && previousPolicy.fallback === policy.fallback) {
-                    cloudFallbackBook = consentScope;
-                }
-                buildMenu();
-                return true;
-            })().catch((e) => {
-                if (e.name !== 'AbortError') console.error('[BookTranslator] provider privacy policy unavailable');
-                return false;
-            });
-            try {
-                const aborted = new Promise(resolve => {
-                    controller.signal.addEventListener('abort', () => resolve(false), { once: true });
-                });
-                const timeout = new Promise(resolve => {
-                    deadline = setTimeout(() => {
-                        timedOut = true;
-                        controller.abort();
-                        resolve(false);
-                    }, PROVIDER_POLICY_TIMEOUT_MS);
-                });
-                return await Promise.race([work, timeout, aborted]);
-            } finally {
-                if (deadline !== null) clearTimeout(deadline);
-                requests.release(controller);
-                providerPolicyPromise = null;
+                credentials: apiRequestCredentials(), cache: 'no-store', signal,
+            }), { isCurrent: () => !signal.aborted });
+            if (!response?.ok || signal.aborted) return false;
+            const policy = await response.json();
+            if (signal.aborted || !validProviderPolicy(policy)) return false;
+            if (policy.primary === 'local') remoteApprovalRequired = false;
+            else if (lastPrimaryLocality === 'local') remoteApprovalRequired = true;
+            lastPrimaryLocality = policy.primary;
+            providerPolicyState = policy;
+            if (policy.fallback !== 'remote') cloudFallbackBook = null;
+            else if (consentScope && readerScopeGeneration === consentGeneration
+                    && generation === requestGeneration && readerBookIsCurrent(consentScope)
+                    && previousPolicy?.generation === policy.generation
+                    && previousPolicy.primary === policy.primary
+                    && previousPolicy.fallback === policy.fallback) {
+                cloudFallbackBook = consentScope;
             }
-        })();
+            buildMenu();
+            return true;
+        }).catch(e => {
+            if (e.name !== 'AbortError') console.error('[BookTranslator] provider privacy policy unavailable');
+            return false;
+        }).finally(() => { providerPolicyPromise = null; });
         return providerPolicyPromise;
     }
 
@@ -2947,7 +3047,7 @@
         for (const el of elements) {
             const text = getParagraphText(el);
             if (!text || text.length < 2) continue;
-            if (text.length > CLIENT_MAX_PARAGRAPH_CHARS) {
+            if (paragraphTooLong(text)) {
                 console.warn(`[BookTranslator] skipping oversized element (${text.length} chars) — likely a container, not a paragraph`);
                 continue;
             }
@@ -2959,22 +3059,43 @@
         return out;
     }
 
+    // Abort the consumer's wait even if a shared session refresh or body
+    // decoder is still pending. Other consumers retain their own deadlines.
+    async function withRequestDeadline(ms, work) {
+        const controller = requests.start();
+        const { signal } = controller;
+        let onAbort;
+        let btTimedOut = false;
+        const aborted = new Promise((_, reject) => {
+            onAbort = () => reject(new DOMException('Request interrupted',
+                btTimedOut ? 'TimeoutError' : 'AbortError'));
+            signal.addEventListener('abort', onAbort, { once: true });
+        });
+        const timer = setTimeout(() => { btTimedOut = true; controller.abort(); }, ms);
+        try {
+            return await Promise.race([work(signal), aborted]);
+        } finally {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', onAbort);
+            requests.release(controller);
+        }
+    }
+
     async function postBatch(texts, expectedGeneration = generation, stillAllowed = () => true) {
         if (!TRANSLATOR_URL) {
             console.error('[BookTranslator] HTTPS requires a same-origin or TLS apiUrl');
             return { error: 'configuration' };
         }
-        if (!await loadProviderPolicy() || remoteApprovalRequired || !requestStillCurrent(expectedGeneration)) {
+        const epoch = offlineEpoch;
+        const ready = await loadProviderPolicy();
+        // The policy request contains no paragraphs. Reconnect can safely
+        // rediscover this work even if the offline event was very brief.
+        if (isOffline || epoch !== offlineEpoch) return { error: 'aborted' };
+        if (!ready || remoteApprovalRequired || !requestStillCurrent(expectedGeneration)) {
             return { error: 'configuration' };
         }
         if (!stillAllowed()) return { error: 'aborted' };
-        const controller = requests.start();
-        // Distinguish OUR safety-net timeout from a deliberate abort
-        // (newGeneration on mode/language/page change): a timeout is an
-        // ambiguous terminal failure until the user explicitly retries; a
-        // deliberate abort means the work is stale and can be discarded.
-        const timer = setTimeout(() => { controller.btTimedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
-        try {
+        const submit = async signal => {
             const headers = apiRequestHeaders({ json: true });
             const scope = translationScope();
             const preferenceScope = bookScopeId();
@@ -2993,20 +3114,16 @@
                 headers,
                 credentials: requestCredentials,
                 body: requestBody(),
-                signal: controller.signal,
+                signal,
             });
             const resp = await fetchWithSessionRefresh(send, {
-                isCurrent: () => !controller.signal.aborted && stillAllowed()
+                isCurrent: () => !signal.aborted && stillAllowed()
                     && requestStillCurrent(expectedGeneration),
                 beforeRetry: async () => await loadProviderPolicy({ force: true, preserveConsent: true })
                     && !remoteApprovalRequired,
             });
-            if (!resp) {
-                if (controller.signal.aborted || !requestStillCurrent(expectedGeneration)) {
-                    return { error: controller.btTimedOut ? 'timeout' : 'aborted' };
-                }
-                return { error: 'configuration' };
-            }
+            if (signal.aborted) return { error: 'interrupted' };
+            if (!resp) return { error: 'configuration' };
             if (!resp.ok) {
                 if (resp.status === 409) {
                     providerPolicyState = null;
@@ -3033,14 +3150,13 @@
                 return null;
             }
             return await resp.json();
+        };
+        try {
+            return await withRequestDeadline(REQUEST_TIMEOUT_MS, submit);
         } catch (e) {
-            if (e.name === 'AbortError') {
-                return { error: controller.btTimedOut ? 'timeout' : 'aborted' };
-            }
+            if (e.name === 'TimeoutError') return { error: 'timeout' };
+            if (e.name === 'AbortError') return { error: 'interrupted' };
             throw e;
-        } finally {
-            clearTimeout(timer);
-            requests.release(controller);
         }
     }
 
@@ -3057,19 +3173,17 @@
                     continue;
                 }
                 
-                // Cleanup stale items and deduplicate
+                // Rediscovery may have queued the same paragraph while an
+                // earlier request was still pending. Recheck terminal failures.
                 const seenHash = new Set();
-                visibleQueue = visibleQueue.filter(x => {
-                    if (x.gen !== generation || translatedParagraphs[x.hash] || seenHash.has(x.hash)) return false;
+                const eligible = x => {
+                    if (x.gen !== generation || translatedParagraphs[x.hash]
+                            || failedParagraphs.has(x.hash) || seenHash.has(x.hash)) return false;
                     seenHash.add(x.hash);
                     return true;
-                });
-                prefetchQueue = prefetchQueue.filter(x => {
-                    if (!prefetchEnabled) return false;
-                    if (x.gen !== generation || translatedParagraphs[x.hash] || seenHash.has(x.hash)) return false;
-                    seenHash.add(x.hash);
-                    return true;
-                });
+                };
+                visibleQueue = visibleQueue.filter(eligible);
+                prefetchQueue = prefetchEnabled ? prefetchQueue.filter(eligible) : [];
                 
                 const work = exportWork;
                 const completing = work && work.pending.length && visibleQueue.length === 0;
@@ -3095,7 +3209,7 @@
                     isVisible = true;
                 } else if (completing) {
                     if (!exportScopeIsCurrent(work.snap)) {
-                        exportWork = null;
+                        releaseExportWork();
                         continue;
                     }
                     while (batch.length < PREFETCH_CHUNK && work.pending.length) {
@@ -3138,9 +3252,7 @@
                     errorCount++;
                 };
 
-                // A 429 is safe to retry because the server rejected admission
-                // before provider work. Bound both attempts and Retry-After so
-                // a broken proxy cannot hold the queue forever.
+                // Only an explicitly retry-safe admission 429 reaches this path.
                 const requeueRateLimited = (items) => {
                     const keep = [];
                     const dropped = [];
@@ -3164,6 +3276,7 @@
                         () => !completing || (exportWork === work && exportScopeIsCurrent(work.snap)
                             && batch.every(exportEntryIsCurrent)));
                 } catch (e) {
+                    if (batch[0].gen !== generation || ui.mode === 'off' || !readerRouteActive) continue;
                     console.error("Translation request failed:", e);
                     markBatchFailed(batch);
                     inflightCount = 0;
@@ -3183,8 +3296,7 @@
                 }
 
                 if (data && data.error === 'aborted') {
-                    // Deliberate cancel (mode/language/page change) — the items
-                    // belong to a stale generation and get filtered next pass.
+                    // No submission occurred. Reconnection rebuilds visible work.
                     continue;
                 }
 
@@ -3242,6 +3354,7 @@
             }
         } finally {
             isPumpRunning = false;
+            exportWork?.onIdle?.();
             isTranslating = false;
             isPrefetching = false;
             refreshStatus();
@@ -3299,6 +3412,10 @@
             renderMode(visibleEls, visibleEls);
         }
 
+        if (READER_TYPE === 'kavita') {
+            lastPageMarker = visibleEls[0] || null;
+            pendingPageMarker = null;
+        }
         visibleQueue = collectUncached(visibleEls).map(x => ({...x, gen: myGen}));
         
         prefetchQueue = [];
@@ -3337,11 +3454,6 @@
     function isCurrentReaderElement(el) {
         const root = getReaderRoot();
         return !!(el && el.isConnected && root && root.contains(el));
-    }
-
-    function triggerPrefetch() {
-        if (!prefetchEnabled || ui.mode === 'off') return;
-        pumpQueue();
     }
 
     // ── Iframe styling (parent-page CSS does not cascade into the EPUB iframe) ──
@@ -3412,6 +3524,22 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
     // markup through an innerHTML sink during restoration.
     const originalContent = new WeakMap();
     const movedReferenceLinks = new WeakMap();
+    const decorations = new WeakSet();
+
+    function ownedChild(el, className) {
+        // The overlay appends translation and feedback at the end. On a
+        // repaint, find them without copying or traversing the host's prose.
+        for (let child = el.lastElementChild; child; child = child.previousElementSibling) {
+            if (decorations.has(child) && child.classList.contains(className)) return child;
+        }
+        return null;
+    }
+
+    function removeDecorations(root) {
+        root.querySelectorAll('.bt-translation, .bt-feedback, .bt-original-links').forEach(node => {
+            if (decorations.has(node)) node.remove();
+        });
+    }
 
     function restoreReferenceLinks(el) {
         for (const { link, marker, attributes, label, listeners } of movedReferenceLinks.get(el) || []) {
@@ -3528,11 +3656,10 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
     }
 
     function restoreOriginal(el) {
-        if (el.dataset.originalText === undefined) return;
-        restoreReferenceLinks(el);
         const fragment = originalContent.get(el);
-        if (fragment !== undefined) el.replaceChildren(fragment);
-        else el.textContent = el.dataset.originalText; // fallback (pre-fix entries)
+        if (!fragment) return;
+        restoreReferenceLinks(el);
+        el.replaceChildren(fragment);
         originalContent.delete(el);
         delete el.dataset.originalText;
     }
@@ -3553,12 +3680,13 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
             restoreOriginal(el);
 
             // Idempotent: update the existing direct-child translation instead of duplicating.
-            let transEl = el.querySelector(':scope > .bt-translation');
+            let transEl = ownedChild(el, 'bt-translation');
             if (transEl) {
                 if (transEl.textContent !== translated) transEl.textContent = translated;
             } else {
                 const heading = isHeading(el);
                 transEl = el.ownerDocument.createElement(heading ? 'div' : 'span');
+                decorations.add(transEl);
                 transEl.className = 'bt-translation ' + (heading ? 'bt-heading-translation' : 'bt-translation-bilingual');
                 transEl.setAttribute('dir', 'auto');
                 if (heading && isCentered(el)) transEl.className += ' bt-center';
@@ -3610,9 +3738,10 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
         // translated string, which the frontend contract tests assert.
         const host = transEl.parentElement;
         if (!host) return;
-        let fb = host.querySelector(':scope > .bt-feedback');
+        let fb = ownedChild(host, 'bt-feedback');
         if (!fb) {
             fb = transEl.ownerDocument.createElement('span');
+            decorations.add(fb);
             fb.className = 'bt-feedback';
             const mk = (rating, glyph, label) => {
                 const btn = transEl.ownerDocument.createElement('button');
@@ -3649,9 +3778,10 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
             // Store the CLEAN original so toggling back restores correctly even
             // after bilingual rendering: plain text in dataset (marker + hash
             // source) and actual DOM nodes in the WeakMap (see restoreOriginal).
-            if (!el.dataset.originalText) {
+            if (!originalContent.has(el)) {
+                if (el.hasAttribute('data-original-text')) return;
                 el.dataset.originalText = text;
-                el.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(n => n.remove());
+                removeDecorations(el);
                 const fragment = el.ownerDocument.createDocumentFragment();
                 while (el.firstChild) fragment.appendChild(el.firstChild);
                 originalContent.set(el, fragment);
@@ -3668,6 +3798,7 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
             el.textContent = translated;
             if (original) {
                 const references = el.ownerDocument.createElement('span');
+                decorations.add(references);
                 references.className = 'bt-original-links';
                 links.forEach(sourceLink => {
                     const href = sourceLink.getAttribute('href')?.trim();
@@ -3695,17 +3826,12 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
     }
 
     function removeAllTranslations() {
-        document.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(el => el.remove());
-
-        const iframe = getReaderIframe();
-        if (iframe && iframe.contentDocument) {
-            iframe.contentDocument.querySelectorAll('.bt-translation, .bt-loading, .bt-feedback, .bt-original-links').forEach(el => el.remove());
-        }
-
         const restoreIn = (root) => {
+            removeDecorations(root);
             root.querySelectorAll('[data-original-text]').forEach(restoreOriginal);
         };
         restoreIn(document);
+        const iframe = getReaderIframe();
         if (iframe && iframe.contentDocument) restoreIn(iframe.contentDocument);
     }
 
@@ -3860,7 +3986,6 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
 
         if (forceRediscover) {
             newGeneration(); // Cancel stale work immediately if it's a chapter/page turn
-            lastFirstVisibleHash = null; // force the detector to pick up the new page
         }
 
         clearTimeout(translateTimeout);
@@ -4012,51 +4137,11 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
                 return;
             }
             attachReaderContentObserver({ rediscover: true });
-            // Position-based page turn detector.
-            // BUG (root cause of the status bar flicker): inserting a bilingual
-            // translation block under a paragraph increases that paragraph's
-            // rendered height, which reflows the layout and can shift WHICH
-            // paragraph counts as "first visible" — with no real page turn.
-            // That false positive used to call scheduleTranslate(forceRediscover:true)
-            // unconditionally, which hides the status pill (newGeneration resets
-            // isTranslating/isPrefetching -> refreshStatus) and immediately shows
-            // it again (translateCurrentPage sets isTranslating=true ->
-            // refreshStatus) in the same tick. Because our own rendering keeps
-            // shifting the layout throughout an active translation pass, this
-            // repeated every ~350ms poll for as long as work was in progress —
-            // the pill blinking on/off is that hide+show cycle repeating.
-            //
-            // Fix: only poll for page turns while genuinely idle (no
-            // translation/prefetch in flight), so our own layout shifts can't
-            // feed back into this detector. Real navigation while work is in
-            // flight is still caught immediately via the epub.js relocated/
-            // rendered hooks below (attachEpubHooks), which don't depend on
-            // visual position at all. Also require the new position to be seen
-            // on two consecutive polls (~700ms apart) before accepting it, as a
-            // second line of defense against any other transient layout blip.
-            // Check for page turns even while prefetching in background!
-            // Background prefetch does not shift visible layout.
+            // Ignore reflow during painting. Two idle observations distinguish
+            // a real turn from a transient layout shift.
             if (!epubRenditionHooksActive) {
                 if (!isTranslating && !isPrefetching) {
-                    const visible = getVisibleParagraphs();
-                    if (visible.length > 0) {
-                        const firstText = getParagraphText(visible[0]);
-                        if (firstText) {
-                            const hash = hashText(firstText);
-                            if (hash !== lastFirstVisibleHash) {
-                                if (hash === pendingFirstVisibleHash) {
-                                    // Seen on the previous poll too — confirmed, not a blip.
-                                    lastFirstVisibleHash = hash;
-                                    pendingFirstVisibleHash = null;
-                                    scheduleTranslate('page_turn', { immediate: true, forceRediscover: true });
-                                } else {
-                                    pendingFirstVisibleHash = hash;
-                                }
-                            } else {
-                                pendingFirstVisibleHash = null;
-                            }
-                        }
-                    }
+                    observePagePosition(getVisibleParagraphs(), 'page_turn');
                 }
             }
         }, 350);
@@ -4172,6 +4257,22 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
         }
     }
 
+    function observePagePosition(visible, reason) {
+        const first = visible[0];
+        // Equal prose at different positions is common in Kavita. Its
+        // paragraph nodes are stable until content replacement. CWA uses
+        // the text marker captured when restoring the EPUB.js anchor.
+        const marker = !first ? null : READER_TYPE === 'kavita'
+            ? first : hashText(getParagraphText(first));
+        if (marker === null || marker === lastPageMarker) {
+            pendingPageMarker = null;
+        } else if (reason === 'nav_key' || marker === pendingPageMarker) {
+            scheduleTranslate(reason, { immediate: true, forceRediscover: true });
+        } else {
+            pendingPageMarker = marker;
+        }
+    }
+
     function onNavKeydown(e) {
         if (ui.mode === 'off' || !readerRouteActive) return;
         if (READER_TYPE === 'cwa' && epubRenditionHooksActive) return;
@@ -4179,17 +4280,7 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
         if (navKeys.includes(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) {
             setTimeout(() => {
                 if (readerRouteActive && ui.mode !== 'off') {
-                    const visible = getVisibleParagraphs();
-                    if (visible.length > 0) {
-                        const firstText = getParagraphText(visible[0]);
-                        if (firstText) {
-                            const hash = hashText(firstText);
-                            if (hash !== lastFirstVisibleHash) {
-                                lastFirstVisibleHash = hash;
-                                scheduleTranslate('nav_key', { immediate: true, forceRediscover: true });
-                            }
-                        }
-                    }
+                    observePagePosition(getVisibleParagraphs(), 'nav_key');
                 }
             }, 80);
         }
@@ -4281,19 +4372,16 @@ html[data-bt-preset="large"] .bt-translation{line-height:1.8;}
         // beforeunload does not fire; persistCacheNow is idempotent.
         window.addEventListener('beforeunload', persistCacheNow);
         window.addEventListener('pagehide', persistCacheNow);
-            // Offline-first: stop issuing network work while offline (inflight
-        // requests abort into failedParagraphs, queues stay queued), then
-        // clear the failure marks and resume on reconnect. Persisted
-        // translations keep rendering throughout.
+        // Resume unsent work on reconnect. A submitted request may already
+        // be running at the provider, so its failure needs an explicit retry.
         window.addEventListener('offline', () => {
             isOffline = true;
+            offlineEpoch++;
             requests.cancel();
             refreshStatus();
         });
         window.addEventListener('online', () => {
             isOffline = false;
-            errorCount = 0;
-            failedParagraphs.clear();
             refreshStatus();
             if (ui.mode !== 'off') {
                 scheduleTranslate('reconnected', { immediate: true });

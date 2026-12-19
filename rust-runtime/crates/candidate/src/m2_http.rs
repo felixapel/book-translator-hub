@@ -232,6 +232,16 @@ pub(crate) async fn dispatch(
     tenant: &str,
 ) -> Response {
     let path = request.uri().path().to_owned();
+    if path == "/export/limits" {
+        return Json(json!({
+            "max_paragraphs": policy.export.paragraphs,
+            "max_paragraph_chars": policy.export.paragraph_chars,
+            "max_total_chars": policy.export.total_chars,
+            "max_title_chars": policy.export.title_chars,
+            "max_content_bytes": config.max_content_length,
+        }))
+        .into_response();
+    }
     let method = request.method().clone();
     let tenant = tenant.to_owned();
     let data = if method == Method::GET || method == Method::HEAD {

@@ -548,6 +548,44 @@ async fn cleanup_rejects_bad_bodies_without_deleting() {
 }
 
 #[tokio::test]
+async fn export_limits_require_auth_and_describe_the_active_policy() {
+    let pairs = [("BT_API_TOKEN", SECRET), ("BT_MAX_CONTENT_LENGTH", "4096")];
+    let mut h = Harness::start(&pairs).await;
+    let config = Config::parse(&environment(&pairs)).unwrap();
+    let policy = M2Policy {
+        store: StoreOptions::default(),
+        metadata: MetadataLimits::default(),
+        export: ExportLimits {
+            paragraphs: 7,
+            paragraph_chars: 111,
+            total_chars: 1234,
+            title_chars: 33,
+        },
+    };
+    h.app = router_with_m3(config, policy, h.storage.clone(), None);
+    let route = "/export/limits";
+    let auth = &[("x-bt-token", SECRET.as_bytes())];
+    let denied = h.get(route, &[]).await;
+    let allowed = h.get(route, auth).await;
+    let head = h.send("HEAD", route, auth, None, "127.0.0.1").await;
+    let post = h.post_json(route, auth, "{}").await;
+    h.finish().await;
+    assert_eq!(denied.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(allowed.0, StatusCode::OK);
+    assert_eq!(allowed.1["cache-control"], "no-store");
+    assert_eq!(
+        body_json(&allowed),
+        json!({
+            "max_paragraphs": 7, "max_paragraph_chars": 111,
+            "max_total_chars": 1234, "max_title_chars": 33, "max_content_bytes": 4096,
+        })
+    );
+    assert_eq!(head.0, StatusCode::OK);
+    assert!(head.2.is_empty());
+    assert_eq!(post.0, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn metadata_content_type_precedes_body_limit_except_cleanup() {
     let mut pairs = DISABLED.to_vec();
     pairs.extend([

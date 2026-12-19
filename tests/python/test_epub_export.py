@@ -143,6 +143,27 @@ class ExportEndpointTests(unittest.TestCase):
         body.update(overrides)
         return body
 
+    def test_export_limits_are_authenticated_and_match_active_caps(self):
+        server.AUTHENTICATOR = RequestAuthenticator(mode="token", api_token="export-secret")
+        route = "/export/limits"
+        self.assertEqual(self.client.get(route).status_code, 401)
+        headers = {"X-BT-Token": "export-secret"}
+        with mock.patch.multiple(
+            server, BT_MAX_EXPORT_PARAGRAPHS=7, BT_MAX_PARAGRAPH_CHARS=111,
+            BT_MAX_EXPORT_TOTAL_CHARS=1234, BT_MAX_EXPORT_TITLE_CHARS=33,
+        ), mock.patch.dict(server.app.config, MAX_CONTENT_LENGTH=4096):
+            response = self.client.get(route, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.get_json(), {
+                "max_paragraphs": 7, "max_paragraph_chars": 111,
+                "max_total_chars": 1234, "max_title_chars": 33, "max_content_bytes": 4096,
+            })
+        head = self.client.head(route, headers=headers)
+        self.assertEqual((head.status_code, head.data), (200, b""))
+        with mock.patch.object(server, "_check_rate_limit", return_value=False):
+            self.assertEqual(self.client.get(route, headers=headers).status_code, 429)
+
     def test_happy_path_returns_epub_attachment(self):
         response = self.client.post("/export/epub", json=self._payload())
         self.assertEqual(response.status_code, 200)
