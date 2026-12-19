@@ -1,0 +1,39 @@
+name: Alpine pins
+
+# Alpine withdraws superseded package builds from its mirrors, which breaks
+# exact apk pins (issue #133). Check weekly, and on pull requests that change
+# pins, so a withdrawn pin shows up here instead of in an unrelated pull
+# request's docker-smoke.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Dockerfile*"
+      - scripts/check_apk_pins.py
+      - scripts/repin-release-baseline.sh
+      - .gitea/workflows/apk-pins.yml
+
+permissions:
+  contents: read
+
+jobs:
+  apk-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the current Dockerfiles
+        run: python3 scripts/check_apk_pins.py Dockerfile Dockerfile.btctl Dockerfile.rust
+      # The engine-switch and CA-rollback smokes build v2.5.3 with its
+      # withdrawn pins replaced; check that re-pinned copy too.
+      - name: Check the re-pinned v2.5.3 baseline
+        run: |
+          baseline="$(mktemp -d)"
+          git show v2.5.3:Dockerfile >"$baseline/Dockerfile"
+          sh scripts/repin-release-baseline.sh "$baseline"
+          python3 scripts/check_apk_pins.py "$baseline/Dockerfile"
