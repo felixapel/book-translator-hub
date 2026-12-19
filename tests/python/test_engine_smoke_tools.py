@@ -943,7 +943,7 @@ class ReleaseBaselineTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(text, self.RELEASED.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0")
                          .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0")
-                         .replace("1.37.0-r32", "1.37.0-r34"))
+                         .replace("1.37.0-r32", "1.37.0-r35"))
         self.assertEqual(result.stderr.count("re-pinned"), 5)
 
     def test_baseline_without_the_withdrawn_pins_fails(self):
