@@ -141,6 +141,13 @@ Only an active maintenance-line tag runs the pinned Python-only workflow
 from its origin tree. The frozen v2.5.3 rehearsal baseline is retained
 until a separate reviewed baseline decision.
 
+Alpine drops superseded package builds from its mirrors, which breaks the
+exact apk pins in the Dockerfiles. The weekly `Alpine pins` workflow on Gitea
+checks every pin, including the re-pinned v2.5.3 baseline, against Alpine's
+package index and names the build that replaced a withdrawn one. When it
+fails, re-pin to that build in the Dockerfile and its contract tests, or in
+`scripts/repin-release-baseline.sh` for the baseline, before the next tag.
+
 ## Merge and required physical acceptance
 
 Open one scoped Gitea pull request and record the problem, risk, validation and
