@@ -94,7 +94,9 @@
             && ((managed.readerVersion === '0.9.0.2'
                     && managed.readerContractVersion === 'kavita-0.9.0.2-epub-v1')
                 || (managed.readerVersion === '0.9.1.4'
-                    && managed.readerContractVersion === 'kavita-0.9.1.4-epub-v1'));
+                    && managed.readerContractVersion === 'kavita-0.9.1.4-epub-v1')
+                || (managed.readerVersion === '0.9.2.0'
+                    && managed.readerContractVersion === 'kavita-0.9.2.0-epub-v1'));
         if (readerType === 'kavita') {
             if (managed.authMode !== 'reader_session' || !validKavitaContract) {
                 throw new Error('unsupported reader version contract');

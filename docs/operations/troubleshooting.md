@@ -130,8 +130,9 @@ failure without session-cookie contents.
 ## Translation requests return 401 with Kavita
 
 Kavita requires `BT_AUTH_PROFILE=reader-session`, an exact supported stock
-version, and an HTTPS public origin outside loopback. `0.9.0.2` and `0.9.1.4`
-are separate contracts; see the [compatibility matrix](../reference/compatibility.md).
+version, and an HTTPS public origin outside loopback. This checkout accepts
+`0.9.0.2`, `0.9.1.4` and `0.9.2.0` as separate contracts. Check the
+[compatibility matrix](../reference/compatibility.md) against your installed revision.
 Sign out and back in through that origin, open the exact EPUB route, and inspect
 `POST /bt-api/session` first.
 
@@ -426,7 +427,8 @@ reverse proxy compression and script injection attributes:
 
 1. **Check `/bt-config.json`:** Verify that `GET https://your-kavita-domain/bt-config.json`
    returns `"readerType":"kavita"` and the exact configured supported
-   `readerVersion` (`"0.9.0.2"` or `"0.9.1.4"`).
+   `readerVersion` with its matching `readerContractVersion`. For example,
+   `0.9.2.0` requires `kavita-0.9.2.0-epub-v1`.
    If `readerType` is missing or set to `cwa`, the loader stays inert on Kavita routes.
 2. **Supported routes:** The overlay activates exclusively when an EPUB is opened
    at `/library/:libraryId/series/:seriesId/book/:chapterId`. Non-EPUB views, manga,

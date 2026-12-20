@@ -267,9 +267,9 @@ Dark / Sepia themes (translation styling is injected into the reader
 `<iframe>` — see `ensureIframeStyles` in `translator.js`).
 
 For Kavita, use an exact supported stock version through the managed HTTPS
-origin. `0.9.0.2` and `0.9.1.4` are separate contracts: split smoke retains
-`0.9.0.2` by default, while hub smoke exercises `0.9.1.4` native-account
-coverage. The latter requires a positive `id` and matching `kavitaVersion` in
+origin. Split smoke defaults to `0.9.0.2`. Set `KAVITA_SMOKE_VERSION=0.9.2.0`
+to check that exact contract. Hub smoke exercises `0.9.1.4` native-account
+coverage. Each version requires a positive `id` and matching `kavitaVersion` in
 the isolated fixture; it is not live browser or OIDC verification. Open the
 exact `/library/.../series/.../book/...` EPUB route, exercise translation and
 chapter navigation, then navigate to manga, PDF and library pages and confirm

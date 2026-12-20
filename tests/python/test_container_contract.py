@@ -543,7 +543,7 @@ class ContainerContractTests(unittest.TestCase):
             "BT_AUTH_MODE=reader_session",
             "BT_READER_TYPE=kavita",
             'KAVITA_SMOKE_VERSION="${KAVITA_SMOKE_VERSION:-0.9.0.2}"',
-            "0.9.0.2|0.9.1.4",
+            "0.9.0.2|0.9.1.4|0.9.2.0) ;;",
             'KAVITA_SMOKE_CONTRACT="kavita-${KAVITA_SMOKE_VERSION}-epub-v1"',
             "test_kavita_auth_fixture.py",
             "/bt-api/session",
@@ -573,7 +573,7 @@ class ContainerContractTests(unittest.TestCase):
         source = fixture.read_text(encoding="utf-8")
         compile(source, str(fixture), "exec")
         self.assertIn('KAVITA_FIXTURE_VERSION', source)
-        self.assertIn('{"0.9.0.2", "0.9.1.4"}', source)
+        self.assertIn('{"0.9.0.2", "0.9.1.4", "0.9.2.0"}', source)
         self.assertIn('"kavitaVersion": KAVITA_VERSION', source)
         self.assertIn('class="book-content"', source.replace('\\"', '"'))
 

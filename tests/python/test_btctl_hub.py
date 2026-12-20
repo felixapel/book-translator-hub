@@ -234,18 +234,22 @@ class HubBtctlTests(unittest.TestCase):
         self.assertNotIn("fake-test-secret", json.dumps(payload))
         self.assertEqual(payload["resources"]["hub"]["published_ports"], [8385, 8386])
 
-    def test_kavita_0_9_1_4_hub_plan_keeps_the_exact_contract(self):
-        with tempfile.TemporaryDirectory() as directory:
-            values = hub_values(Path(directory))
-            values["BT_KAVITA_READER_VERSION"] = "0.9.1.4"
-            plan = HubPlan.from_config(
-                HubInstallConfig.from_mapping(values, IDENTITY)
-            )
+    def test_kavita_certified_versions_hub_plan_keep_their_exact_contract(self):
+        for version, contract in (
+            ("0.9.1.4", "kavita-0.9.1.4-epub-v1"),
+            ("0.9.2.0", "kavita-0.9.2.0-epub-v1"),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                values = hub_values(Path(directory))
+                values["BT_KAVITA_READER_VERSION"] = version
+                plan = HubPlan.from_config(
+                    HubInstallConfig.from_mapping(values, IDENTITY)
+                )
 
-        self.assertEqual(plan.readers["kavita"]["version"], "0.9.1.4")
-        self.assertEqual(
-            plan.readers["kavita"]["contract"], "kavita-0.9.1.4-epub-v1"
-        )
+            self.assertEqual(plan.readers["kavita"]["version"], version)
+            self.assertEqual(
+                plan.readers["kavita"]["contract"], contract
+            )
 
     def test_reader_upstream_must_match_declared_external_container(self):
         with tempfile.TemporaryDirectory() as directory:

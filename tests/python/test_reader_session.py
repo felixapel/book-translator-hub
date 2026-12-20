@@ -161,21 +161,50 @@ class ReaderSessionBrokerTests(unittest.TestCase):
         self.assertNotIn("refresh", repr(self.calls).lower())
         self.assertFalse(kwargs["allow_redirects"])
 
-    def test_native_kavita_0_9_1_4_bearer_exchange_uses_its_exact_contract(self):
-        broker = self.broker(reader_version="0.9.1.4")
+    def test_native_kavita_certified_versions_bearer_exchange_use_their_exact_contract(self):
+        for reader_version, prefix in (("0.9.1.4", "A"), ("0.9.2.0", "B")):
+            with self.subTest(reader_version=reader_version):
+                self.calls.clear()
+                broker = self.broker(reader_version=reader_version)
 
-        issue = broker.exchange(
-            {
-                "Origin": "https://books.example.test",
-                "Authorization": "Bearer access-token",
-            },
-            self.binding(),
-        )
+                issue = broker.exchange(
+                    {
+                        "Origin": "https://books.example.test",
+                        "Authorization": "Bearer access-token",
+                    },
+                    self.binding(),
+                )
 
-        self.assertEqual(issue.token, "A" * 43)
-        self.assertEqual(
-            self.calls[0][1]["headers"]["Authorization"], "Bearer access-token"
-        )
+                self.assertEqual(issue.token, prefix * 43)
+                self.assertEqual(
+                    self.calls[0][1]["headers"]["Authorization"],
+                    "Bearer access-token",
+                )
+
+    def test_native_kavita_certified_versions_reject_other_account_versions(self):
+        certified = ("0.9.0.2", "0.9.1.4", "0.9.2.0")
+        for reader_version in certified:
+            for account_version in certified:
+                if account_version == reader_version:
+                    continue
+                with self.subTest(
+                    reader_version=reader_version,
+                    account_version=account_version,
+                ), self.assertRaises(BrokerRejected):
+                    self.broker(
+                        reader_version=reader_version,
+                        transport=self.transport(
+                            json.dumps(
+                                {"id": 7, "kavitaVersion": account_version}
+                            ).encode()
+                        ),
+                    ).exchange(
+                        {
+                            "Origin": "https://books.example.test",
+                            "Authorization": "Bearer access-token",
+                        },
+                        self.binding(),
+                    )
 
     def test_oidc_chunks_are_exact_bounded_and_never_mixed_with_jwt(self):
         broker = self.broker()

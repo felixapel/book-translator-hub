@@ -310,6 +310,25 @@ fn prepare_runtime_renders_both_readers_and_preflights_before_start() {
 }
 
 #[test]
+fn hub_renders_exact_kavita_contract_for_each_supported_version() {
+    for version in ["0.9.0.2", "0.9.1.4", "0.9.2.0"] {
+        let state = preflight();
+        let hub = config(&[("BT_KAVITA_READER_VERSION", version)]);
+        prepare_runtime(&hub, &state.paths).unwrap();
+        let path = state.paths.runtime_dir.join("browser-config-kavita.json");
+        let browser: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(browser["readerVersion"], version);
+        assert_eq!(
+            browser["readerContractVersion"],
+            format!("kavita-{version}-epub-v1")
+        );
+    }
+    let mut env = dual_environment();
+    env.insert("BT_KAVITA_READER_VERSION".into(), "0.9.2.1".into());
+    assert!(HubConfig::from_environment(&env).is_err());
+}
+
+#[test]
 fn prepare_runtime_accepts_private_operator_group_data_root() {
     let state = preflight();
     fs::set_permissions(&state.paths.data_root, fs::Permissions::from_mode(0o2750)).unwrap();

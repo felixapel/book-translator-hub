@@ -279,7 +279,7 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' \
 # Preserve the older certified pair here; hub-container-smoke covers 0.9.1.4.
 KAVITA_SMOKE_VERSION="${KAVITA_SMOKE_VERSION:-0.9.0.2}"
 case "$KAVITA_SMOKE_VERSION" in
-    0.9.0.2|0.9.1.4) ;;
+    0.9.0.2|0.9.1.4|0.9.2.0) ;;
     *) echo "unsupported Kavita smoke version: $KAVITA_SMOKE_VERSION" >&2; exit 64 ;;
 esac
 KAVITA_SMOKE_CONTRACT="kavita-${KAVITA_SMOKE_VERSION}-epub-v1"

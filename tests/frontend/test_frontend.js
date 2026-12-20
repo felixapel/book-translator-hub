@@ -1289,7 +1289,7 @@ async function assertKavitaSessionLoaderContract() {
 }
 
 
-async function assertKavitaDirectLoaderContract() {
+async function assertKavitaDirectLoaderContract(readerVersion, readerContractVersion) {
     const loaderDom = new JSDOM(
         '<!DOCTYPE html><html><head></head><body><main>Library</main></body></html>',
         {
@@ -1312,8 +1312,8 @@ async function assertKavitaDirectLoaderContract() {
                     authMode: 'reader_session',
                     credentials: 'same-origin',
                     readerType: 'kavita',
-                    readerVersion: '0.9.1.4',
-                    readerContractVersion: 'kavita-0.9.1.4-epub-v1',
+                    readerVersion,
+                    readerContractVersion,
                     batchSize: 6,
                     prefetchGapMs: 0
                 })
@@ -1325,7 +1325,7 @@ async function assertKavitaDirectLoaderContract() {
             status: 200,
             json: async () => ({
                 status: 'ok', expires_in: 300,
-                reader_type: 'kavita', reader_version: '0.9.1.4'
+                reader_type: 'kavita', reader_version: readerVersion
             })
         };
     };
@@ -1348,13 +1348,13 @@ async function assertKavitaDirectLoaderContract() {
             && Date.now() < deadline) await wait(10);
 
     assert(loaderDom.window.document.querySelector('script[src*="translator.js"]'),
-        'The pinned 0.9.1.4 reader-session contract must load the Kavita overlay');
+        `The pinned ${readerVersion} reader-session contract must load the Kavita overlay`);
     assert.strictEqual(requests.length, 2, 'Kavita must exchange a reader session before loading');
     assert.strictEqual(loaderDom.window.BOOK_TRANSLATOR.readerType, 'kavita');
-    assert.strictEqual(loaderDom.window.BOOK_TRANSLATOR.readerVersion, '0.9.1.4');
+    assert.strictEqual(loaderDom.window.BOOK_TRANSLATOR.readerVersion, readerVersion);
     assert.strictEqual(
         loaderDom.window.BOOK_TRANSLATOR.readerContractVersion,
-        'kavita-0.9.1.4-epub-v1'
+        readerContractVersion
     );
     assert.strictEqual(loaderDom.window.BOOK_TRANSLATOR.batchSize, 6);
     loaderDom.window.close();
@@ -1372,7 +1372,15 @@ async function assertKavitaUnsupportedManagedConfigsAreRejected() {
         },
         {
             authMode: 'reader_session', credentials: 'same-origin',
-            readerVersion: '0.9.2.0', readerContractVersion: 'kavita-0.9.2.0-epub-v1'
+            readerVersion: '0.9.1.4', readerContractVersion: 'kavita-0.9.2.0-epub-v1'
+        },
+        {
+            authMode: 'reader_session', credentials: 'same-origin',
+            readerVersion: '0.9.2.0', readerContractVersion: 'kavita-0.9.1.4-epub-v1'
+        },
+        {
+            authMode: 'reader_session', credentials: 'same-origin',
+            readerVersion: '0.9.2.1', readerContractVersion: 'kavita-0.9.2.1-epub-v1'
         }
     ];
     for (const config of unsupportedConfigs) {
@@ -1380,10 +1388,9 @@ async function assertKavitaUnsupportedManagedConfigsAreRejected() {
             url: 'https://kavita.example.test/library/7/series/42/book/99', runScripts: 'dangerously'
         });
         loaderDom.window.console.error = () => {};
-        let configRequests = 0;
+        const requests = [];
         loaderDom.window.fetch = async (url) => {
-            assert.strictEqual(url, '/bt-config.json');
-            configRequests++;
+            requests.push(url);
             return {
                 ok: true, status: 200,
                 json: async () => Object.assign({ apiUrl: '/bt-api', readerType: 'kavita' }, config)
@@ -1393,14 +1400,15 @@ async function assertKavitaUnsupportedManagedConfigsAreRejected() {
         element.textContent = loaderCode;
         loaderDom.window.document.head.appendChild(element);
         await wait(30);
-        assert.strictEqual(configRequests, 1, 'The managed configuration must be fetched once');
+        assert.deepStrictEqual(requests, ['/bt-config.json'],
+            'An unsupported contract must never send a session request');
         assert.strictEqual(loaderDom.window.document.querySelectorAll('script[src*="translator.js"]').length, 0,
             `Unsupported Kavita configuration must fail closed: ${JSON.stringify(config)}`);
         loaderDom.window.close();
     }
 }
 
-async function assertKavitaReaderAdapterContract() {
+async function assertKavitaReaderAdapterContract(readerVersion, readerContractVersion) {
     const kavitaDom = new JSDOM(`<!DOCTYPE html><html><body>
       <main class="book-container">
         <div class="book-content" data-bt-book-language="en"><p id="kavita-one">Kavita paragraph one.</p></div>
@@ -1414,8 +1422,8 @@ async function assertKavitaReaderAdapterContract() {
         authMode: 'reader_session',
         credentials: 'same-origin',
         readerType: 'kavita',
-        readerVersion: '0.9.0.2',
-        readerContractVersion: 'kavita-0.9.0.2-epub-v1'
+        readerVersion,
+        readerContractVersion
     };
     kavitaDom.window.localStorage.setItem('bt_mode', 'bilingual');
     kavitaDom.window.localStorage.setItem('bt_prefetch', '0');
@@ -2918,9 +2926,11 @@ async function runTest() {
         'Cloud fallback consent must never persist across reader sessions');
 
     await assertKavitaSessionLoaderContract();
-    await assertKavitaDirectLoaderContract();
+    await assertKavitaDirectLoaderContract('0.9.1.4', 'kavita-0.9.1.4-epub-v1');
+    await assertKavitaDirectLoaderContract('0.9.2.0', 'kavita-0.9.2.0-epub-v1');
     await assertKavitaUnsupportedManagedConfigsAreRejected();
-    await assertKavitaReaderAdapterContract();
+    await assertKavitaReaderAdapterContract('0.9.0.2', 'kavita-0.9.0.2-epub-v1');
+    await assertKavitaReaderAdapterContract('0.9.2.0', 'kavita-0.9.2.0-epub-v1');
     await assertReaderSafetyAndLanguageResolution();
     await assertCwaUsesEpubPackageLanguage();
     await assertBookPreferencesFollowSpaNavigation();
