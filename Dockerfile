@@ -27,7 +27,7 @@ RUN addgroup -S -g 102 appuser \
 RUN apk add --no-cache \
     busybox=1.37.0-r35 \
     busybox-binsh=1.37.0-r35 \
-    krb5-libs=1.22.4-r0 \
+    krb5-libs=1.22.5-r0 \
     libcrypto3=3.5.10-r0 \
     libgomp=15.2.0-r5 \
     libssl3=3.5.10-r0 \
