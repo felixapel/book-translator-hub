@@ -5,7 +5,7 @@ set -eu
 dockerfile="${1:?usage: repin-release-baseline.sh CHECKOUT_DIR}/Dockerfile"
 set -- \
     nginx=1.30.8-r2:1.30.9-r0 \
-    krb5-libs=1.22.3-r0:1.22.4-r0 \
+    krb5-libs=1.22.3-r0:1.22.5-r0 \
     busybox=1.37.0-r32:1.37.0-r35 \
     busybox-binsh=1.37.0-r32:1.37.0-r35 \
     ssl_client=1.37.0-r32:1.37.0-r35

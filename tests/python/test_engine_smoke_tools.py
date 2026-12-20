@@ -942,7 +942,7 @@ class ReleaseBaselineTests(unittest.TestCase):
         result, text = self.run_helper(self.RELEASED)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(text, self.RELEASED.replace("nginx=1.30.8-r2", "nginx=1.30.9-r0")
-                         .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0")
+                         .replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.5-r0")
                          .replace("1.37.0-r32", "1.37.0-r35"))
         self.assertEqual(result.stderr.count("re-pinned"), 5)
 
@@ -953,7 +953,7 @@ class ReleaseBaselineTests(unittest.TestCase):
         self.assertEqual(text, current)
 
     def test_baseline_missing_one_withdrawn_pin_fails_unchanged(self):
-        partial = self.RELEASED.replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.4-r0")
+        partial = self.RELEASED.replace("krb5-libs=1.22.3-r0", "krb5-libs=1.22.5-r0")
         result, text = self.run_helper(partial)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("krb5-libs=1.22.3-r0", result.stderr)
