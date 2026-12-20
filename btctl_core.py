@@ -109,6 +109,7 @@ LEGACY_LABEL_SOURCE_KEY = label_key(LABEL_SOURCE_SUFFIX, legacy=True)
 KAVITA_CERTIFIED_CONTRACTS = {
     "0.9.0.2": "kavita-0.9.0.2-epub-v1",
     "0.9.1.4": "kavita-0.9.1.4-epub-v1",
+    "0.9.2.0": "kavita-0.9.2.0-epub-v1",
 }
 KAVITA_CERTIFIED_VERSION = "0.9.0.2"
 KAVITA_CERTIFIED_COMMIT = "6bcd5689385d0e96824982d843c54f15ce784ddc"

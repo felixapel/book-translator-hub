@@ -2948,6 +2948,7 @@ async fn native_kavita_exchange_forwards_only_access_jwt() {
     for (version, body) in [
         ("0.9.0.2", KAVITA_BODY),
         ("0.9.1.4", r#"{"id":7,"kavitaVersion":"0.9.1.4"}"#),
+        ("0.9.2.0", r#"{"id":7,"kavitaVersion":"0.9.2.0"}"#),
     ] {
         let rig = Rig::with(
             Base::Kavita,
@@ -3006,6 +3007,29 @@ async fn native_kavita_exchange_forwards_only_access_jwt() {
                 KAVITA_7
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn kavita_oidc_requires_the_exact_configured_account_version() {
+    for (version, body, matches) in [
+        ("0.9.2.0", r#"{"id":7,"kavitaVersion":"0.9.2.0"}"#, true),
+        ("0.9.2.0", r#"{"id":7,"kavitaVersion":"0.9.1.4"}"#, false),
+        ("0.9.1.4", r#"{"id":7,"kavitaVersion":"0.9.2.0"}"#, false),
+    ] {
+        let rig = Rig::with(
+            Base::Kavita,
+            &[("BT_READER_VERSION", version)],
+            move |_, _| Act::Respond(Fake::json(body)),
+        );
+        let proof = [("origin", ORIGIN), ("cookie", ".AspNetCore.Cookies=value")];
+        let result = rig.exchange(&proof, &binding()).await;
+        if matches {
+            assert_eq!(token_of(&result.unwrap()), TOKEN_A);
+        } else {
+            assert_eq!(rejected(result), BrokerError::Rejected);
+        }
+        assert_eq!(rig.call_count(), 1);
     }
 }
 

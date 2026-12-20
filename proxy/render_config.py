@@ -35,6 +35,7 @@ _READER_CONTRACTS = {"cwa": "cwa-epub-v1", "kavita": None}
 _KAVITA_CERTIFIED_CONTRACTS = {
     "0.9.0.2": "kavita-0.9.0.2-epub-v1",
     "0.9.1.4": "kavita-0.9.1.4-epub-v1",
+    "0.9.2.0": "kavita-0.9.2.0-epub-v1",
 }
 RESOLV_CONF = Path("/etc/resolv.conf")
 HOSTS_FILE = Path("/etc/hosts")

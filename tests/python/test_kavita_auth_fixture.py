@@ -14,7 +14,7 @@ app = Flask(__name__)
 NATIVE_TOKEN = "container-smoke-kavita-access"
 OIDC_COOKIE = "container-smoke-kavita-oidc"
 KAVITA_VERSION = os.environ.get("KAVITA_FIXTURE_VERSION", "0.9.0.2")
-if KAVITA_VERSION not in {"0.9.0.2", "0.9.1.4"}:
+if KAVITA_VERSION not in {"0.9.0.2", "0.9.1.4", "0.9.2.0"}:
     raise RuntimeError("KAVITA_FIXTURE_VERSION is not a certified fixture contract")
 
 

@@ -92,7 +92,7 @@ managed proxy. See the [architecture](docs/reference/architecture.md).
 
 | | |
 |---|---|
-| **Readers** | Stock [Calibre-Web-Automated](https://github.com/crocodilestick/Calibre-Web-Automated) 4.x (`4.0.6` contract reference, `4.0.8` browser-accepted) and stock [Kavita](https://www.kavitareader.com/) `0.9.0.2` / `0.9.1.4`, EPUB web reader only. Manga, PDF and library writeback are not supported. Exact boundaries: [compatibility matrix](docs/reference/compatibility.md). |
+| **Readers** | Stock [Calibre-Web-Automated](https://github.com/crocodilestick/Calibre-Web-Automated) 4.x (`4.0.6` contract reference, `4.0.8` browser-accepted) and stock [Kavita](https://www.kavitareader.com/) `0.9.0.2` / `0.9.1.4`, plus `0.9.2.0` in this checkout only. EPUB web reader only. Manga, PDF and library writeback are not supported. See the [compatibility matrix](docs/reference/compatibility.md). |
 | **LLM providers** | Any local OpenAI-compatible server; OpenAI, Anthropic, Gemini, Groq, Together, DeepSeek, MiniMax and OpenRouter; or a custom OpenAI-compatible endpoint. |
 | **Installation** | `btctl` universal hub on Unraid or Linux with Docker (CWA, Kavita or both), or the CWA-only Community Applications template on Unraid. |
 | **Runtime engines** | Fresh `btctl` installs run the Rust runtime. The 2.5 maintenance line, installs that started on it and the Community Applications image run the Python engine. See [runtime engine selection](docs/install/btctl.md#runtime-engine-selection). |

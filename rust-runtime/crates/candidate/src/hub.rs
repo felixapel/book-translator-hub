@@ -66,9 +66,10 @@ const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(4);
 const PROVIDER_PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 
 const READERS: [&str; 2] = ["cwa", "kavita"];
-const KAVITA_CERTIFIED_CONTRACTS: [(&str, &str); 2] = [
+const KAVITA_CERTIFIED_CONTRACTS: [(&str, &str); 3] = [
     ("0.9.0.2", "kavita-0.9.0.2-epub-v1"),
     ("0.9.1.4", "kavita-0.9.1.4-epub-v1"),
+    ("0.9.2.0", "kavita-0.9.2.0-epub-v1"),
 ];
 const PROVIDER_OVERRIDES: [(&str, &str); 12] = [
     ("LLM_PROVIDER", "LLM_PROVIDER"),

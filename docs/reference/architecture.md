@@ -36,7 +36,7 @@ deployment profiles:
    single `<script src="/bt-static/loader.js">` tag injected before `</head>`;
    `loader.js` self-guards to one certified reader route and loads the overlay.
    CWA uses its `/read/` EPUB route and iframe/EPUB.js adapter. Kavita
-   `0.9.0.2` and `0.9.1.4` have separate exact contracts for the
+   `0.9.0.2`, `0.9.1.4` and `0.9.2.0` have separate exact contracts for the
    `/library/:libraryId/series/:seriesId/book/:chapterId` route and top-level
    `.book-content` adapter; see the [compatibility matrix](compatibility.md).
    The `0.9.1.4` native account/broker fixture is isolated-container coverage;

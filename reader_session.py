@@ -41,7 +41,7 @@ _CONNECTOR_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
 _KAVITA_COOKIE = ".AspNetCore.Cookies"
-_KAVITA_CERTIFIED_VERSIONS = frozenset({"0.9.0.2", "0.9.1.4"})
+_KAVITA_CERTIFIED_VERSIONS = frozenset({"0.9.0.2", "0.9.1.4", "0.9.2.0"})
 _MAX_COOKIE_HEADER = 16_384
 _MAX_AUTH_HEADER = 8_192
 _MAX_CHUNKS = 16

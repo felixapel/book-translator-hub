@@ -23,12 +23,13 @@ The project tracks the stable CWA reader contract using the
 |---|---|---|
 | Stock Kavita `0.9.0.2` | Contract-supported | This is the managed hub example default and the exact established EPUB connector contract. Use the [Kavita guide](../install/kavita.md). |
 | Stock Kavita `0.9.1.4` | Contract-supported; OIDC browser-accepted | Browser-accepted in October 2026 on the managed hub with stock OIDC (Authentik) login through the public HTTPS origin. Native-password login is covered by an isolated-container fixture that requires a positive account `id` and matching `kavitaVersion`; it has no live browser acceptance. |
+| Stock Kavita `0.9.2.0` | Contract-supported in this checkout | Requires `kavita-0.9.2.0-epub-v1` and a matching account version. The `v3.0.1` tag lacks this contract. Public-origin browser acceptance remains pending for both native and OIDC login. |
 | Other Kavita versions | Not established | Do not treat a `0.9.x` range or a mutable tag as supported. Add an exact versioned contract and the required acceptance checks first. |
 | DRM-free EPUB web reader | Candidate support | Only `/library/:libraryId/series/:seriesId/book/:chapterId` with `.book-content`; translations are a live browser overlay and are not written to Kavita or the EPUB. |
 | Kavita manga, PDF, OPDS, mobile/offline clients and writeback | Rejected or inactive | The loader remains inert on non-EPUB routes. No file mutation or alternate client integration is implemented. |
 | Forked/custom Kavita frontend or authentication plugin | Not certified | The connector targets the stock route, DOM and `/api/Account` behavior only. |
 
-The source boundary is the
+The original `0.9.0.2` contract uses the
 [Kavita v0.9.0.2 release](https://github.com/Kareadita/Kavita/releases/tag/v0.9.0.2)
 at the [exact reviewed commit](https://github.com/Kareadita/Kavita/commit/6bcd5689385d0e96824982d843c54f15ce784ddc).
 CWA and Kavita connectors may share one universal hub container, but always
@@ -73,6 +74,7 @@ those exact contracts.
 | DRM-free EPUB in the CWA web reader | Supported | DRM-encrypted content cannot be parsed by CWA or this overlay. |
 | DRM-free EPUB in stock Kavita `0.9.0.2` | Contract-supported | The connector targets the exact top-level `.book-content` reader and route-derived scope. Browser acceptance remains an exact candidate and deployment check. |
 | DRM-free EPUB in stock Kavita `0.9.1.4` | Browser-accepted with OIDC login | Translated through the managed hub's public HTTPS origin with stock OIDC login. Native-password login is covered only by the isolated-container contract fixture. |
+| DRM-free EPUB in stock Kavita `0.9.2.0` | Contract-supported in this checkout | The adapter requires the same top-level `.book-content` element on the EPUB route. Verify both login methods on the intended deployment. |
 
 ## Authentication and reverse proxies
 

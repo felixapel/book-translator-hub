@@ -21,7 +21,7 @@ use std::{
 };
 
 const KAVITA_COOKIE: &str = ".AspNetCore.Cookies";
-const KAVITA_CERTIFIED: [&str; 2] = ["0.9.0.2", "0.9.1.4"];
+const KAVITA_CERTIFIED: [&str; 3] = ["0.9.0.2", "0.9.1.4", "0.9.2.0"];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|_| std::process::abort())

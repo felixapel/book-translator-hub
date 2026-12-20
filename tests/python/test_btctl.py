@@ -552,7 +552,7 @@ class InstallConfigTests(unittest.TestCase):
                     {**values, "BT_READER_IMAGE_ID": image_id}, self.identity
                 )
 
-    def test_kavita_0_9_1_4_preserves_the_old_pair_and_projects_exact_cors(self):
+    def test_kavita_versions_preserve_exact_contract_and_cors(self):
         values = {
             **self.base,
             "BT_INSTALL_NAME": "kavita-translate",
@@ -561,7 +561,6 @@ class InstallConfigTests(unittest.TestCase):
             "BT_READER_UPSTREAM": "http://kavita:5000",
             "BT_READER_CONTAINER": "kavita",
             "BT_READER_NETWORK": "kavita_default",
-            "BT_READER_VERSION": "0.9.1.4",
             "BT_STATE_DIR": "/srv/kavita-translate/state",
             "BT_DATA_DIR": "/srv/kavita-translate/data",
             "BT_BACKUP_DIR": "/srv/kavita-translate/backups",
@@ -571,15 +570,15 @@ class InstallConfigTests(unittest.TestCase):
         ):
             values.pop(legacy_name)
 
-        config = InstallConfig.from_mapping(values, self.identity)
-
-        self.assertEqual(config.reader_contract_version, "kavita-0.9.1.4-epub-v1")
-        self.assertEqual(
-            config.api_environment()["BT_ALLOWED_ORIGINS"], "https://books.example.test"
-        )
-        self.assertEqual(
-            config.api_environment()["BT_PUBLIC_ORIGIN"], "https://books.example.test"
-        )
+        for version in ("0.9.1.4", "0.9.2.0"):
+            with self.subTest(version=version):
+                config = InstallConfig.from_mapping(
+                    {**values, "BT_READER_VERSION": version}, self.identity
+                )
+                self.assertEqual(config.reader_contract_version, f"kavita-{version}-epub-v1")
+                api = config.api_environment()
+                self.assertEqual(api["BT_ALLOWED_ORIGINS"], "https://books.example.test")
+                self.assertEqual(api["BT_PUBLIC_ORIGIN"], "https://books.example.test")
 
     def test_kavita_forbids_cwa_only_inputs_and_non_reader_auth(self):
         base = {

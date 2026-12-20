@@ -332,7 +332,9 @@
         && ((cfg.readerVersion === '0.9.0.2'
                 && cfg.readerContractVersion === 'kavita-0.9.0.2-epub-v1')
             || (cfg.readerVersion === '0.9.1.4'
-                && cfg.readerContractVersion === 'kavita-0.9.1.4-epub-v1'));
+                && cfg.readerContractVersion === 'kavita-0.9.1.4-epub-v1')
+            || (cfg.readerVersion === '0.9.2.0'
+                && cfg.readerContractVersion === 'kavita-0.9.2.0-epub-v1'));
     if (configuredReaderType && configuredReaderType !== 'cwa'
             && configuredReaderType !== 'kavita') {
         console.error('[BookTranslator] disabled: unsupported reader type');

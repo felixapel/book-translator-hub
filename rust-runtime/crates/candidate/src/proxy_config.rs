@@ -531,6 +531,7 @@ fn validated_browser_config(env: &Environ) -> Result<BrowserConfig, ProxyError> 
             let expected = match version.as_str() {
                 "0.9.0.2" => "kavita-0.9.0.2-epub-v1",
                 "0.9.1.4" => "kavita-0.9.1.4-epub-v1",
+                "0.9.2.0" => "kavita-0.9.2.0-epub-v1",
                 _ => return config("BT_READER_VERSION is not certified for Kavita"),
             };
             if contract != expected {

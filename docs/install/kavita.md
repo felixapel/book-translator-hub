@@ -5,14 +5,13 @@ same `btctl` split deployment as CWA: one stock reader,
 one injection proxy and one private translation API. It does not fork Kavita,
 mount files into its container or write translated text back to the library.
 
-This integration accepts only the following exact stock
-[Kavita](https://www.kavitareader.com/) contracts: `0.9.0.2`, the established
-managed default, and `0.9.1.4`, whose native `/api/Account` and broker exchange
-were verified in an isolated container. The `0.9.1.4` fixture requires a
-positive account `id` and matching `kavitaVersion`. `0.9.1.4` with stock OIDC
-(Authentik) login was also browser-accepted on the managed hub through its
-public HTTPS origin. Do not infer support for another `0.9.x` version or a
-mutable tag from either check.
+This checkout accepts three exact stock [Kavita](https://www.kavitareader.com/)
+versions. The managed default is `0.9.0.2`. Version `0.9.1.4` has public HTTPS
+browser acceptance with stock OIDC (Authentik) on the managed hub. Version
+`0.9.2.0` requires the new `kavita-0.9.2.0-epub-v1` contract, which is absent
+from the `v3.0.1` tag. Its public-origin browser checks are still pending.
+Every exchange requires a positive account `id` and an exact `kavitaVersion`
+from `/api/Account`. A mutable image tag alone cannot establish compatibility.
 
 Only the web EPUB route
 `/library/<libraryId>/series/<seriesId>/book/<chapterId>` and its
@@ -48,8 +47,7 @@ BT_READER_TYPE=kavita
 BT_READER_UPSTREAM=http://kavita:5000
 BT_READER_CONTAINER=kavita
 BT_READER_NETWORK=kavita_default
-# Default established contract. Use 0.9.1.4 only for that exact deployed
-# version; do not substitute a broad 0.9.x value.
+# Use the exact deployed version. This checkout also accepts 0.9.1.4 and 0.9.2.0.
 BT_READER_VERSION=0.9.0.2
 BT_READER_IMAGE_ID=sha256:<64 lowercase hex from docker inspect>
 BT_CWA_IDENTITY_HEADER=
@@ -128,7 +126,7 @@ internal Kavita upstream; custom authentication plugins are not certified.
 Before relying on the connector:
 
 1. Confirm stock Kavita reports the exact configured `BT_READER_VERSION` and
-   `doctor` is fully green. `0.9.0.2` and `0.9.1.4` are separate contracts.
+   `doctor` is fully green. Each supported version has its own contract.
 2. Record the exact deployed checkout commit and immutable hub image digest,
    then sign in through the configured HTTPS origin. After reinstalling or
    replacing the image, force a hard reload and sign in again because the
@@ -136,9 +134,9 @@ Before relying on the connector:
 3. Open a DRM-free EPUB at the exact
    `/library/<positive-id>/series/<positive-id>/book/<positive-id>` route.
    In DevTools, verify `GET /bt-config.json` is `200` with
-   `Cache-Control: no-store`, the config says `reader_type: kavita` and
-   `reader_version` equals the configured exact version, and exactly one loader
-   is mounted.
+   `Cache-Control: no-store`, the config says `readerType: kavita`, and
+   `readerVersion` and `readerContractVersion` match the configured pair.
+   Confirm that exactly one loader is mounted.
 4. Verify `POST /bt-api/session` returns `200` with the exact Kavita identity
    and an opaque expiry of at most five minutes. The provider key, native
    Kavita token, refresh token and book text must not appear in the response,
@@ -146,8 +144,8 @@ Before relying on the connector:
 5. Translate one short, non-sensitive paragraph through the same-origin
    `POST /bt-api/translate/batch`, change language/display mode, move between
    chapters and reload the page.
-6. Navigate to a manga, PDF or non-reader page and confirm no translator
-   loader, toolbar or translation request is sent.
+6. Navigate to a manga, PDF or non-reader page. Confirm the loader stays
+   inactive, the toolbar disappears and no translation request is sent.
 7. Confirm a separate CWA installation, if present, still has its own names,
    network attachment, state/data directories, SQLite database, session key,
    cookie and lifecycle state.
